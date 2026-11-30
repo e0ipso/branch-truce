@@ -128,6 +128,8 @@ Three code panes in a `SplitView`: the two read-only sources around the editable
 
 Each source header ends with "Use this side" (`arrow-right` on the left source, `arrow-left` on the right, pointing at the result). It resolves the current conflict using that side, the same command as the section's "Resolve using this side" menu entry, so it accepts that side and ignores the other. The current conflict is the undecided conflict at the result cursor, its marker lines included; else the conflict stepper's undecided stop; else the next undecided conflict after the cursor, wrapping to the first. Folded marker blocks move the cursor past them, so the fallbacks keep the headers useful on a newly opened file and after each resolution, and repeated clicks walk the conflicts in order. Hovering the button highlights the region it would take, and its tooltip names it. The button is disabled when no undecided conflict is left or that side cannot take the command, and its tooltip says why. It shows its label only when the title and full identity fit beside it, and is otherwise a compact icon with a small inset. When even that does not fit beside the full title and identity, the title elides first and keeps its full text in its tooltip; the identity stays complete. It fills the header's text row and leaves the header height unchanged.
 
+The conflict targeted by "Use this side" has a thick `highlightColor` edge at the gutter and a light tint in the result and in each contributing source range. A present but empty range gets a short rule at its line boundary. The cue follows wrapped rows and scrolls with the text. Line descriptions identify the current conflict. Hovering or focusing a choice can highlight another passage while the current-conflict edge stays visible.
+
 The earlier version (common ancestor) is not a fourth column. It opens on demand with Show earlier version, over or beside the panes, and closing it restores the editor state and selection (`PRD.md:37`).
 
 Code panes have a continuous, flat View background across the gutter, text and side insets. There is no permanent input-field outline or vertical rule between numbers and code. The native TextArea background appears while its editor has active focus so the selected desktop style still draws its focus indication. Header and connector hairlines remain independent of that focus decoration.
@@ -177,6 +179,7 @@ The result buffer keeps the Git marker lines (`<<<<<<<`, `|||||||`, `=======`, `
 
 - The view folds each marker block into one row. The row carries the `!` glyph on `negativeBackgroundColor`, the label "Unresolved conflict" in `negativeTextColor` and DemiBold in the default font, and a small framed Take both button (`merge`). The line numbers skip the folded lines (11 then 18 in the mockup), so a conflict that still has markers stays visible and red marks only ranges that need a decision.
 - Show conflict markers in the file toolbar's overflow menu shows the raw marker lines. Toggling changes presentation only; it never edits the buffer.
+- A folded row carries the current-conflict cue when it contains the current section. Its accessible description identifies the current conflict. When several sections share the row, the source panes mark only the current section's contributions. With Show conflict markers enabled, the cue follows the laid-out marker span.
 - Markers leave the buffer only when their section is fully decided, by a confirmed source choice that replaces the mapped range (`TECH_SPEC.md:90`). Folding, unfolding and scrolling never remove them.
 - Reading aids never alter serialisation (`TECH_SPEC.md:182`). Save and Mark resolved write the buffer as it is, whether the markers are folded or shown.
 
@@ -331,7 +334,7 @@ An icon alone never carries meaning. Icon-only buttons set `text` (shown as a to
 | Conflict markers remain | `negativeBackgroundColor` | `negativeTextColor` | `negativeTextColor` at 0.4 |
 | Selected row | `highlightColor` | `highlightedTextColor` | none |
 
-Band tints are `Qt.alpha(role, a)` with the alpha shown. A removed or ignored range gets no background fill, only `disabledTextColor` on its text. The negative roles are reserved for conflicts, so red marks only ranges that need a decision. Outside the panes, `neutralTextColor` is the warning colour for outside-app work.
+Band tints are `Qt.alpha(role, a)` with the alpha shown. The removed and ignored states tint the text with `disabledTextColor`. The current-conflict tint is independent of the status fill. The negative roles are reserved for conflicts, so red marks only ranges that need a decision. Outside the panes, `neutralTextColor` is the warning colour for outside-app work.
 
 Colour never carries meaning alone (`PRD.md:35`, `PRD.md:73`). Every coloured range also has a glyph in the gutter's glyph column, drawn bold in the range's text colour:
 

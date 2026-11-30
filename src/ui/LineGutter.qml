@@ -38,8 +38,40 @@ Item {
     property var marks: ({lines: {}, gaps: {}, letters: {}})
     property var folds: ({})
     property var decisions: ({})
+    property var currentConflictRanges: []
     readonly property int digits: Math.max(2, String(blocks.blockCount).length)
     readonly property real numberWidth: Math.ceil(digits * gutterFont.averageCharacterWidth)
+    PaneMarks { id: paneMarks }
+    function isCurrentConflictLine(line: int): bool {
+        const fold = folds[line]
+        return fold ? paneMarks.overlaps(currentConflictRanges, line, fold.last)
+            : paneMarks.contains(currentConflictRanges, line)
+    }
+    function currentConflictBoundary(line: int): int {
+        if (paneMarks.gap(currentConflictRanges, line))
+            return line
+        // An unterminated last line has no following row to carry its end boundary.
+        const last = folds[line] ? folds[line].last : line
+        return last === blocks.blockCount && paneMarks.gap(currentConflictRanges, last + 1) ? last + 1 : 0
+    }
+    function currentConflictMark(row: var): var {
+        if (row.number <= 0)
+            return null
+        if (isCurrentConflictLine(row.number))
+            return {line: row.number, top: row.top, height: row.extent}
+        const boundary = currentConflictBoundary(row.number)
+        if (!boundary)
+            return null
+        const height = Kirigami.Units.smallSpacing
+        const top = boundary === row.number ? row.top : row.top + row.extent
+        return {line: boundary, top: top - height / 2, height: height}
+    }
+    function currentConflictDescription(line: int): string {
+        if (isCurrentConflictLine(line))
+            return qsTr("Current conflict")
+        const boundary = currentConflictBoundary(line)
+        return boundary ? qsTr("Current conflict at line boundary %1").arg(boundary) : ""
+    }
     function lineKind(line: int): string {
         if (folds[line])
             return "markers"
@@ -65,6 +97,9 @@ Item {
             parts.push(qsTr("Unmatched lines at this boundary"))
         if (folds[line])
             parts.push(qsTr("Folded conflict markers, lines %1 through %2").arg(line).arg(folds[line].last))
+        const currentConflict = currentConflictDescription(line)
+        if (currentConflict)
+            parts.push(currentConflict)
         return parts.join("\n")
     }
     // The editor range, with one view height either side, that rows covers.
@@ -161,7 +196,30 @@ Item {
             y: modelData.top
             width: gutter.width
             height: modelData.extent
-            color: Kirigami.Theme.negativeBackgroundColor
+            color: gutter.isCurrentConflictLine(modelData.number)
+                ? Qt.tint(Kirigami.Theme.negativeBackgroundColor,
+                    Qt.alpha(Kirigami.Theme.highlightColor, DiffStyle.currentConflictTint))
+                : Kirigami.Theme.negativeBackgroundColor
+        }
+    }
+    Item {
+        objectName: gutter.objectName + "CurrentConflict"
+        anchors.fill: parent
+        enabled: false
+        Repeater {
+            model: gutter.rowSlots
+            delegate: Rectangle {
+                required property int index
+                readonly property var mark: gutter.currentConflictMark(gutter.rows[index] || gutter.noRow)
+                readonly property int line: mark ? mark.line : 0
+                visible: !!mark
+                y: mark ? mark.top : 0
+                width: Kirigami.Units.smallSpacing
+                height: mark ? mark.height : 0
+                Kirigami.Theme.colorSet: Kirigami.Theme.View
+                Kirigami.Theme.inherit: false
+                color: Kirigami.Theme.highlightColor
+            }
         }
     }
     Repeater {

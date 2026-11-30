@@ -2,7 +2,8 @@
 // character formats. The layer sits in the pane's Flickable below the
 // TextArea, takes its rows and marks from the pane's gutter and scrolls
 // with the text. A gap is a thin rule on a line boundary. current lists
-// the [first, end) line ranges of the navigation target, drawn on top.
+// the [first, end) line ranges of the transient decoration target, drawn
+// above the current-conflict fill.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -61,6 +62,25 @@ Item {
                 width: backgrounds.width
                 height: backgrounds.rule
                 color: DiffStyle.textColor(kind, gapFill)
+            }
+        }
+    }
+    Item {
+        objectName: backgrounds.objectName + "CurrentConflict"
+        anchors.fill: parent
+        Repeater {
+            model: backgrounds.gutter.rowSlots
+            delegate: Fill {
+                required property int index
+                readonly property var mark: backgrounds.gutter.currentConflictMark(
+                    backgrounds.gutter.rows[index] || backgrounds.gutter.noRow)
+                readonly property int line: mark ? mark.line : 0
+                visible: !!mark
+                y: mark ? mark.top : 0
+                width: backgrounds.width
+                height: mark ? mark.height : 0
+                color: Kirigami.Theme.highlightColor
+                opacity: DiffStyle.currentConflictTint
             }
         }
     }

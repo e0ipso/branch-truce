@@ -52,8 +52,18 @@ Item {
                     color: Kirigami.Theme.negativeBackgroundColor
                     Accessible.role: Accessible.StaticText
                     Accessible.name: conflictLabel.text
-                    Accessible.description: qsTr("Lines %1 to %2 are folded. Show conflict markers shows them.")
-                        .arg(slot.line).arg(slot.fold ? slot.fold.last : slot.line)
+                    Accessible.description: {
+                        const folded = qsTr("Lines %1 to %2 are folded. Show conflict markers shows them.")
+                            .arg(slot.line).arg(slot.fold ? slot.fold.last : slot.line)
+                        const currentConflict = foldedRows.gutter.currentConflictDescription(slot.line)
+                        return currentConflict ? folded + "\n" + currentConflict : folded
+                    }
+                    Rectangle {
+                        anchors.fill: parent
+                        visible: foldedRows.gutter.isCurrentConflictLine(slot.line)
+                        color: Kirigami.Theme.highlightColor
+                        opacity: DiffStyle.currentConflictTint
+                    }
                     Rectangle {
                         anchors.fill: parent
                         visible: !!slot.fold && paneMarks.overlaps(foldedRows.current, slot.line, slot.fold.last)

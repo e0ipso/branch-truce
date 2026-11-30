@@ -140,6 +140,9 @@ ColumnLayout {
     readonly property var resultSections: paneMarks.sections
     readonly property var activeConflict: presentation.activeConflict(
         resultPane.blocks.lineAt(resultPane.editor.cursorPosition), navigator.target, presentation.generation)
+    function currentConflictRanges(pane: string): var {
+        return activeConflict.ranges ? (activeConflict.ranges[pane] || []) : []
+    }
     function resolvable(side: string): bool {
         const choice = activeConflict[side]
         return !!choice && !!choice.id && !!choice.available
@@ -293,6 +296,7 @@ ColumnLayout {
             ? (leftSide ? comparison.loader.stage2Name : comparison.loader.stage3Name) : ""
         marks: paneMarks.lineMarks[paneName]
         current: comparison.navigationRanges(paneName, comparison.decorationTarget)
+        currentConflictRanges: comparison.currentConflictRanges(paneName)
         tabStop: comparison.tabStop
         wrapLines: comparison.wrapLines
         showWhitespace: comparison.showWhitespace
@@ -335,6 +339,7 @@ ColumnLayout {
                 editorAdapter: comparison.editorAdapter
                 marks: paneMarks.lineMarks.result
                 current: comparison.navigationRanges("result", comparison.decorationTarget)
+                currentConflictRanges: comparison.currentConflictRanges("result")
                 fold: comparison.markerFold
                 decisions: comparison.resultSections.decisions
                 combinations: comparison.showChoices ? comparison.resultSections.combinations : ({})
