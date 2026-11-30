@@ -125,7 +125,6 @@ public:
     QString generation() const { return QString::number(generation_); }
     Q_INVOKABLE QVariantMap choiceTarget(const QString &id) const;
     Q_INVOKABLE QVariantMap targetAt(const QString &side, int line) const;
-    Q_INVOKABLE QVariantMap activeConflict(int line, const QVariantMap &navigation, const QString &generation) const;
     Q_INVOKABLE QVariantMap resultSections(bool markersShown) const;
     Q_INVOKABLE bool accepts(const QVariantMap &target) const;
 Q_SIGNALS:
@@ -137,8 +136,7 @@ private:
     struct Section {
         QString id;
         ComparisonContribution left, right;
-        int begin = -1, end = -1;
-        bool marked = false;
+        int begin = -1;
     };
     Data data_;
     quint64 generation_ = 0;

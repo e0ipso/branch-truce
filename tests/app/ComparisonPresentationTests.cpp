@@ -66,14 +66,12 @@ int main(int argc, char **argv)
         CHECK(p.resultSections(false).value("combinations").toMap().value("1").toList()[0].toMap().value("label")
               == "left and right");
         CHECK(p.resultSections(true).value("combinations").toMap().isEmpty());
-        CHECK(p.activeConflict(5, {}, p.generation()).value("section") == "section");
         d.contributions[2].state = "accepted";
         d.contributions[1].state = "ignored";
         p.publish(d);
         const auto decisions = p.resultSections(false).value("decisions").toMap();
         CHECK(decisions.value("1").toMap().value("label") == "Left accepted, Right ignored");
         CHECK(decisions.value("1").toMap().value("state") == "accepted");
-        CHECK(p.activeConflict(2, {}, p.generation()).isEmpty());
         d.contributions[1].state = "manual";
         d.contributions.removeAt(2);
         p.publish(d);
@@ -102,7 +100,6 @@ int main(int argc, char **argv)
             p.publish(d);
             CHECK(!p.accepts(old) && !p.accepts(navigation));
             CHECK(marks.current("stage2", navigation, p.fileId(), {}, p.contributions(), nullptr).isEmpty());
-            CHECK(p.activeConflict(2, old, old.value("generation").toString()).isEmpty());
         }
     });
     suite.run("unchanged source commands and result offers keep their notification identity", [] {
