@@ -32,6 +32,7 @@ ColumnLayout {
     property bool showChoices: true
     // A choice of action for a source scope; the owner previews it when it needs confirming.
     signal choiceChosen(target: string, action: int)
+    signal wholeFileChosen(side: int)
     readonly property bool choosing: !!file.canEdit && !inputMethodComposing
     readonly property ComparisonPresentation presentation: file.comparison
     readonly property var markerFold: paneMarks.fold
@@ -138,27 +139,6 @@ ColumnLayout {
     BandProjection { id: leftBands; pane: leftPane }
     BandProjection { id: rightBands; pane: rightPane }
     readonly property var resultSections: paneMarks.sections
-    readonly property var activeConflict: presentation.activeConflict(
-        resultPane.blocks.lineAt(resultPane.editor.cursorPosition), navigator.target, presentation.generation)
-    function resolvable(side: string): bool {
-        const choice = activeConflict[side]
-        return !!choice && !!choice.id && !!choice.available
-    }
-    function resolveText(side: string): string {
-        return side === "stage2" ? qsTr("Resolve the current conflict using Left")
-            : qsTr("Resolve the current conflict using Right")
-    }
-    // The conflict the header would resolve, or why it cannot.
-    function resolveHint(side: string): string {
-        if (!activeConflict.section)
-            return qsTr("No undecided conflict is left in this file.")
-        const choice = activeConflict[side]
-        if (!choice || !choice.id)
-            return qsTr("This side has no contribution to the conflict.")
-        if (!choice.available)
-            return choice.detail || qsTr("This side of the conflict is already decided.")
-        return choice.label
-    }
     function followEarlier(): void {
         panesByRole.paneShown(earlierPane.paneName)
     }
@@ -278,16 +258,9 @@ ColumnLayout {
         SplitView.minimumWidth: Kirigami.Units.gridUnit * 8
         SplitView.preferredWidth: panes.defaultPaneWidth
         choiceEdge: leftSide ? "right" : "left"
-        resolveText: comparison.resolveText(paneName)
-        resolveHint: comparison.resolveHint(paneName)
-        resolveEnabled: comparison.choosing && comparison.resolvable(paneName)
-        onResolveChosen: {
-            const id = comparison.activeConflict[paneName].id
-            comparison.setHover(paneName + "Resolve", null)
-            comparison.choiceChosen(id, ChoicePreviewFlow.ResolveUsingSide)
-        }
-        onResolveHovered: hovered => comparison.setHover(paneName + "Resolve", hovered && comparison.resolvable(paneName)
-            ? comparison.presentation.choiceTarget(comparison.activeConflict[paneName].id) : null)
+        wholeFileActionName: leftSide ? qsTr("Preview whole file from Left") : qsTr("Preview whole file from Right")
+        wholeFileEnabled: comparison.choosing && !!sourcePane.source.available
+        onWholeFileChosen: comparison.wholeFileChosen(leftSide ? ChoicePreviewFlow.LeftSide : ChoicePreviewFlow.RightSide)
         source: leftSide ? comparison.file.stage2 : comparison.file.stage3
         versionName: source.commitId === (leftSide ? comparison.loader.stage2CommitId : comparison.loader.stage3CommitId)
             ? (leftSide ? comparison.loader.stage2Name : comparison.loader.stage3Name) : ""

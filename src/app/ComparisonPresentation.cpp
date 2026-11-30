@@ -98,24 +98,19 @@ void ComparisonPresentation::publish(Data data)
         if (choice.scope != QLatin1String("section")) continue;
         if (!sections.contains(choice.section)) {
             sections.insert(choice.section, sections_.size());
-            sections_.append({choice.section, {}, {}});
+            sections_.append(Section{choice.section, {}, {}});
         }
         auto &section = sections_[sections.value(choice.section)];
         (choice.side == QLatin1String("stage2") ? section.left : section.right) = choice;
-        if (choice.mapped && choice.resultLineBegin > 0) {
+        if (choice.mapped && choice.resultLineBegin > 0)
             section.begin =
                 section.begin < 0 ? choice.resultLineBegin : std::min(section.begin, choice.resultLineBegin);
-            section.end = std::max(section.end, std::max(choice.resultLineBegin + 1, choice.resultLineEnd));
-        }
     }
     for (const auto &value : data_.markerBlocks) {
         const auto block = value.toMap();
         for (const auto &id : block.value("sections").toStringList()) {
             if (!sections.contains(id)) continue;
-            auto &section = sections_[sections.value(id)];
-            section.marked = true;
-            section.begin = block.value("resultLineBegin").toInt();
-            section.end = block.value("resultLineEnd").toInt();
+            sections_[sections.value(id)].begin = block.value("resultLineBegin").toInt();
         }
     }
     std::stable_sort(sections_.begin(), sections_.end(),
@@ -184,37 +179,10 @@ QVariantMap ComparisonPresentation::targetAt(const QString &side, int line) cons
     }
     return {};
 }
-QVariantMap ComparisonPresentation::activeConflict(int line, const QVariantMap &navigation,
-                                                   const QString &generation) const
-{
-    if (generation != this->generation()) return {};
-    QList<const Section *> conflicts;
-    for (const auto &s : sections_)
-        if ((s.marked || (!s.left.id.isEmpty() && !s.right.id.isEmpty()))
-            && (s.left.undecided() || s.right.undecided()))
-            conflicts.append(&s);
-    const auto view = [](const Section *s) -> QVariantMap {
-        return s ? QVariantMap{{"section", s->id},
-                               {"stage2", QVariant::fromValue(s->left)},
-                               {"stage3", QVariant::fromValue(s->right)}}
-                 : QVariantMap{};
-    };
-    for (const auto *s : conflicts)
-        if (s->begin > 0 && line >= s->begin && line < s->end) return view(s);
-    if (accepts(navigation)) {
-        const auto owner = byId_.value(navigation.value("contributionId").toString()).section;
-        for (const auto *s : conflicts)
-            if (s->id == owner) return view(s);
-    }
-    for (const auto *s : conflicts)
-        if (s->begin >= line) return view(s);
-    return view(conflicts.isEmpty() ? nullptr : conflicts.first());
-}
 QVariantMap ComparisonPresentation::resultSections(bool markersShown) const
 {
     QVariantMap decisions, combinations;
-    // Result actions use the mapped contribution range, not the wider marker
-    // span used to select the active conflict at the editor cursor.
+    // Result actions are anchored to the first mapped contribution.
     for (const auto &s : sections_) {
         int first = -1;
         for (const auto *c : {&s.left, &s.right})
