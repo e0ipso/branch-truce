@@ -105,7 +105,10 @@ void ComparisonPresentation::publish(Data data)
         if (choice.mapped && choice.resultLineBegin > 0) {
             section.begin =
                 section.begin < 0 ? choice.resultLineBegin : std::min(section.begin, choice.resultLineBegin);
-            section.end = std::max(section.end, std::max(choice.resultLineBegin + 1, choice.resultLineEnd));
+            section.end = std::max(section.end, choice.resultLineEnd);
+            // The cursor can select an empty mapping at its line boundary.
+            section.selectionEnd =
+                std::max(section.selectionEnd, std::max(choice.resultLineBegin + 1, choice.resultLineEnd));
         }
     }
     for (const auto &value : data_.markerBlocks) {
@@ -115,7 +118,7 @@ void ComparisonPresentation::publish(Data data)
             auto &section = sections_[sections.value(id)];
             section.marked = true;
             section.begin = block.value("resultLineBegin").toInt();
-            section.end = block.value("resultLineEnd").toInt();
+            section.end = section.selectionEnd = block.value("resultLineEnd").toInt();
         }
     }
     std::stable_sort(sections_.begin(), sections_.end(),
@@ -193,14 +196,27 @@ QVariantMap ComparisonPresentation::activeConflict(int line, const QVariantMap &
         if ((s.marked || (!s.left.id.isEmpty() && !s.right.id.isEmpty()))
             && (s.left.undecided() || s.right.undecided()))
             conflicts.append(&s);
-    const auto view = [](const Section *s) -> QVariantMap {
-        return s ? QVariantMap{{"section", s->id},
-                               {"stage2", QVariant::fromValue(s->left)},
-                               {"stage3", QVariant::fromValue(s->right)}}
-                 : QVariantMap{};
+    const auto view = [this, &generation](const Section *s) -> QVariantMap {
+        if (!s) return {};
+        QVariantMap ranges;
+        const auto addRange = [&ranges](const QString &pane, int begin, int end) {
+            if (begin > 0 && end >= begin)
+                ranges.insert(pane, QVariantList{QVariant::fromValue(QVariantList{begin, end})});
+        };
+        addRange(QStringLiteral("result"), s->begin, s->end);
+        for (const auto *choice : {&s->left, &s->right})
+            if (!choice->id.isEmpty()) addRange(choice->side, choice->sourceLineBegin, choice->sourceLineEnd);
+        return {{"section", s->id},
+                {"stage2", QVariant::fromValue(s->left)},
+                {"stage3", QVariant::fromValue(s->right)},
+                {"fileId", fileId()},
+                {"revision", revision()},
+                {"correspondence", correspondence()},
+                {"generation", generation},
+                {"ranges", ranges}};
     };
     for (const auto *s : conflicts)
-        if (s->begin > 0 && line >= s->begin && line < s->end) return view(s);
+        if (s->begin > 0 && line >= s->begin && line < s->selectionEnd) return view(s);
     if (accepts(navigation)) {
         const auto owner = byId_.value(navigation.value("contributionId").toString()).section;
         for (const auto *s : conflicts)
