@@ -98,7 +98,7 @@ void ComparisonPresentation::publish(Data data)
         if (choice.scope != QLatin1String("section")) continue;
         if (!sections.contains(choice.section)) {
             sections.insert(choice.section, sections_.size());
-            sections_.append({choice.section, {}, {}});
+            sections_.append(Section{choice.section, {}, {}});
         }
         auto &section = sections_[sections.value(choice.section)];
         (choice.side == QLatin1String("stage2") ? section.left : section.right) = choice;
