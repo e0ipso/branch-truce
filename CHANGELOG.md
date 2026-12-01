@@ -1,3 +1,9 @@
+## [1.7.0](https://github.com/e0ipso/branch-truce/compare/v1.6.4...v1.7.0) (2026-12-01)
+
+### Features
+
+* highlight current conflict ([#28](https://github.com/e0ipso/branch-truce/issues/28)) ([36d2ccb](https://github.com/e0ipso/branch-truce/commit/36d2ccba3d0cdb2f0e16028d9755946bb1e468c1)), closes [#27](https://github.com/e0ipso/branch-truce/issues/27)
+
 ## [1.6.4](https://github.com/e0ipso/branch-truce/compare/v1.6.3...v1.6.4) (2026-12-01)
 
 ### Bug Fixes
