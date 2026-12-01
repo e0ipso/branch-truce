@@ -61,7 +61,7 @@ Item {
                     Rectangle {
                         anchors.fill: parent
                         visible: foldedRows.gutter.isCurrentConflictLine(slot.line)
-                        color: Kirigami.Theme.highlightColor
+                        color: foldedRows.gutter.currentConflictColor
                         opacity: DiffStyle.currentConflictTint
                     }
                     Rectangle {

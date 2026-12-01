@@ -39,6 +39,8 @@ Item {
     property var folds: ({})
     property var decisions: ({})
     property var currentConflictRanges: []
+    // The paint-only layers use the pane's enabled palette.
+    readonly property color currentConflictColor: Kirigami.Theme.highlightColor
     readonly property int digits: Math.max(2, String(blocks.blockCount).length)
     readonly property real numberWidth: Math.ceil(digits * gutterFont.averageCharacterWidth)
     PaneMarks { id: paneMarks }
@@ -198,7 +200,7 @@ Item {
             height: modelData.extent
             color: gutter.isCurrentConflictLine(modelData.number)
                 ? Qt.tint(Kirigami.Theme.negativeBackgroundColor,
-                    Qt.alpha(Kirigami.Theme.highlightColor, DiffStyle.currentConflictTint))
+                    Qt.alpha(gutter.currentConflictColor, DiffStyle.currentConflictTint))
                 : Kirigami.Theme.negativeBackgroundColor
         }
     }
@@ -216,9 +218,7 @@ Item {
                 y: mark ? mark.top : 0
                 width: Kirigami.Units.smallSpacing
                 height: mark ? mark.height : 0
-                Kirigami.Theme.colorSet: Kirigami.Theme.View
-                Kirigami.Theme.inherit: false
-                color: Kirigami.Theme.highlightColor
+                color: gutter.currentConflictColor
             }
         }
     }

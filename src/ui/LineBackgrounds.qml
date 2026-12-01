@@ -79,7 +79,7 @@ Item {
                 y: mark ? mark.top : 0
                 width: backgrounds.width
                 height: mark ? mark.height : 0
-                color: Kirigami.Theme.highlightColor
+                color: backgrounds.gutter.currentConflictColor
                 opacity: DiffStyle.currentConflictTint
             }
         }
