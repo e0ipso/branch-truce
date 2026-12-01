@@ -139,7 +139,7 @@ ColumnLayout {
     BandProjection { id: rightBands; pane: rightPane }
     readonly property var resultSections: paneMarks.sections
     readonly property var activeConflict: presentation.activeConflict(
-        resultPane.blocks.lineAt(resultPane.editor.cursorPosition), navigator.target, presentation.generation)
+        resultPane.blocks.lineAt(resultPane.editor.cursorPosition), navigator.target, presentation.generation, showMarkers)
     function currentConflictRanges(pane: string): var {
         return activeConflict.ranges ? (activeConflict.ranges[pane] || []) : []
     }

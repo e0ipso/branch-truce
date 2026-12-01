@@ -128,6 +128,23 @@ void addCurrentConflictCases(Group &scenes)
         checkUnchanged(fixture, *controller.selectedFile(), before);
     });
 
+    scenes.run("current conflict in a shared marker block marks only its expanded sections", [] {
+        Application controller(test_support::windowConfig());
+        Fixture fixture(controller, test_support::splitFile());
+        settlePanes(fixture);
+        settleFor("the shared folded row carries the current conflict",
+                  [&] { return conflictEdges(fixture, "result").keys() == QList<int>{2}; });
+        CHECK(QMetaObject::invokeMethod(fixture.object("showConflictMarkers"), "trigger"));
+        settleFor("the shared marker block is expanded", [&] { return foldedLines(fixture).isEmpty(); });
+        const auto cursor = static_cast<int>(fixture.text().indexOf("left one"));
+        CHECK(cursor >= 0);
+        select(fixture, cursor, cursor);
+        settleFor("only the chosen section's two result spans are marked",
+                  [&] { return conflictEdges(fixture, "result").keys() == QList<int>({3, 7}); });
+        CHECK(conflictEdges(fixture, "stage2").keys() == QList<int>{2});
+        CHECK(conflictEdges(fixture, "stage3").keys() == QList<int>{2});
+    });
+
     scenes.run("current conflict edge follows a wrapped raw line through viewport clipping", [] {
         std::string longLine = "left first ";
         for (int word = 0; word < 400; ++word) longLine += "wrapped ";

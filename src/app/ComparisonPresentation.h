@@ -127,7 +127,8 @@ public:
     Q_INVOKABLE QVariantMap targetAt(const QString &side, int line) const;
     // The header choices and pane ranges share a section and snapshot identity.
     // Each pane's ranges are lists of one-based, end-exclusive pairs.
-    Q_INVOKABLE QVariantMap activeConflict(int line, const QVariantMap &navigation, const QString &generation) const;
+    Q_INVOKABLE QVariantMap activeConflict(int line, const QVariantMap &navigation, const QString &generation,
+                                           bool markersShown = false) const;
     Q_INVOKABLE QVariantMap resultSections(bool markersShown) const;
     Q_INVOKABLE bool accepts(const QVariantMap &target) const;
 Q_SIGNALS:
@@ -141,6 +142,7 @@ private:
         ComparisonContribution left, right;
         int begin = -1, end = -1, selectionEnd = -1;
         bool marked = false;
+        bool sharesMarkerBlock = false;
     };
     Data data_;
     quint64 generation_ = 0;

@@ -179,7 +179,7 @@ The result buffer keeps the Git marker lines (`<<<<<<<`, `|||||||`, `=======`, `
 
 - The view folds each marker block into one row. The row carries the `!` glyph on `negativeBackgroundColor`, the label "Unresolved conflict" in `negativeTextColor` and DemiBold in the default font, and a small framed Take both button (`merge`). The line numbers skip the folded lines (11 then 18 in the mockup), so a conflict that still has markers stays visible and red marks only ranges that need a decision.
 - Show conflict markers in the file toolbar's overflow menu shows the raw marker lines. Toggling changes presentation only; it never edits the buffer.
-- A folded row carries the current-conflict cue when it contains the current section. Its accessible description identifies the current conflict. When several sections share the row, the source panes mark only the current section's contributions. With Show conflict markers enabled, the cue follows the laid-out marker span.
+- A folded row carries the current-conflict cue when it contains the current section. Its accessible description identifies the current conflict. With Show conflict markers enabled, the cue follows the laid-out marker span for a single-section block. In a shared block, the expanded result and both source panes mark only the current section's contributions.
 - Markers leave the buffer only when their section is fully decided, by a confirmed source choice that replaces the mapped range (`TECH_SPEC.md:90`). Folding, unfolding and scrolling never remove them.
 - Reading aids never alter serialisation (`TECH_SPEC.md:182`). Save and Mark resolved write the buffer as it is, whether the markers are folded or shown.
 
