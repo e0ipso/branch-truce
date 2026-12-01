@@ -17,6 +17,7 @@ ColumnLayout {
     // Line marks for the gutter and backgrounds, and the navigation target's line ranges.
     required property var marks
     required property var current
+    required property var currentConflictRanges
     // The folded conflict-marker blocks: hidden for the blocks, rows for the gutter and rows.
     required property var fold
     // The gutter's section decisions by line; see LineGutter.
@@ -192,6 +193,7 @@ ColumnLayout {
                 blocks: resultBlocks
                 viewport: resultViewport
                 marks: resultPane.marks
+                currentConflictRanges: resultPane.currentConflictRanges
                 folds: resultPane.fold.rows
                 decisions: resultPane.decisions
             }

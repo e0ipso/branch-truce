@@ -130,6 +130,8 @@ Each source header ends with "Use whole file" (`arrow-right` on the left source,
 
 The header button shows its label only when the title and full identity fit beside it, and is otherwise a compact icon with a small inset. When even that does not fit beside the full title and identity, the title elides first and keeps its full text in its tooltip; the identity stays complete. It fills the header's text row and leaves the header height unchanged.
 
+The current conflict has a thick `highlightColor` edge at the gutter and a light tint in the result and in each contributing source range. Moving the result cursor highlights the conflict at the cursor or the next one in result order, wrapping to the first at the end of the file. Previous conflict and Next conflict highlight the conflict they select. A present but empty range gets a short rule at its line boundary. The cue follows wrapped rows and scrolls with the text. Line descriptions identify the current conflict. Hovering or focusing a choice can highlight another passage while the current-conflict edge stays visible.
+
 The earlier version (common ancestor) is not a fourth column. It opens on demand with Show earlier version, over or beside the panes, and closing it restores the editor state and selection (`PRD.md:37`).
 
 Code panes have a continuous, flat View background across the gutter, text and side insets. There is no permanent input-field outline or vertical rule between numbers and code. The native TextArea background appears while its editor has active focus so the selected desktop style still draws its focus indication. Header and connector hairlines remain independent of that focus decoration.
@@ -179,6 +181,7 @@ The result buffer keeps the Git marker lines (`<<<<<<<`, `|||||||`, `=======`, `
 
 - The view folds each marker block into one row. The row carries the `!` glyph on `negativeBackgroundColor`, the label "Unresolved conflict" in `negativeTextColor` and DemiBold in the default font, and a small framed Take both button (`merge`). The line numbers skip the folded lines (11 then 18 in the mockup), so a conflict that still has markers stays visible and red marks only ranges that need a decision.
 - Show conflict markers in the file toolbar's overflow menu shows the raw marker lines. Toggling changes presentation only; it never edits the buffer.
+- A folded row carries the current-conflict cue when it contains the current section. Its accessible description identifies the current conflict. With Show conflict markers enabled, the cue follows the laid-out marker span for a single-section block. In a shared block, the expanded result and both source panes mark only the current section's contributions.
 - Markers leave the buffer only when their section is fully decided, by a confirmed source choice that replaces the mapped range (`TECH_SPEC.md:90`). Folding, unfolding and scrolling never remove them.
 - Reading aids never alter serialisation (`TECH_SPEC.md:182`). Save and Mark resolved write the buffer as it is, whether the markers are folded or shown.
 
@@ -333,7 +336,7 @@ An icon alone never carries meaning. Icon-only buttons set `text` (shown as a to
 | Conflict markers remain | `negativeBackgroundColor` | `negativeTextColor` | `negativeTextColor` at 0.4 |
 | Selected row | `highlightColor` | `highlightedTextColor` | none |
 
-Band tints are `Qt.alpha(role, a)` with the alpha shown. A removed or ignored range gets no background fill, only `disabledTextColor` on its text. The negative roles are reserved for conflicts, so red marks only ranges that need a decision. Outside the panes, `neutralTextColor` is the warning colour for outside-app work.
+Band tints are `Qt.alpha(role, a)` with the alpha shown. The removed and ignored states tint the text with `disabledTextColor`. The current-conflict tint is independent of the status fill. The negative roles are reserved for conflicts, so red marks only ranges that need a decision. Outside the panes, `neutralTextColor` is the warning colour for outside-app work.
 
 Colour never carries meaning alone (`PRD.md:35`, `PRD.md:73`). Every coloured range also has a glyph in the gutter's glyph column, drawn bold in the range's text colour:
 

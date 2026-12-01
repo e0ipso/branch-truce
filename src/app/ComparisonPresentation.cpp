@@ -17,6 +17,15 @@ QString sideState(const ComparisonContribution &c)
                     : ComparisonPresentation::tr("Right edited by hand");
     return left ? ComparisonPresentation::tr("Left undecided") : ComparisonPresentation::tr("Right undecided");
 }
+void appendPaneRange(QVariantMap &ranges, const QString &pane, int begin, int end)
+{
+    if (begin <= 0 || end < begin) return;
+    auto spans = ranges.value(pane).toList();
+    const auto span = QVariant::fromValue(QVariantList{begin, end});
+    if (spans.contains(span)) return;
+    spans.append(span);
+    ranges.insert(pane, spans);
+}
 struct FoldedRow {
     int row = 0;
     QStringList sections;
@@ -102,15 +111,25 @@ void ComparisonPresentation::publish(Data data)
         }
         auto &section = sections_[sections.value(choice.section)];
         (choice.side == QLatin1String("stage2") ? section.left : section.right) = choice;
-        if (choice.mapped && choice.resultLineBegin > 0)
+        if (choice.mapped && choice.resultLineBegin > 0) {
             section.begin =
                 section.begin < 0 ? choice.resultLineBegin : std::min(section.begin, choice.resultLineBegin);
+            section.end = std::max(section.end, choice.resultLineEnd);
+            // The cursor can select an empty mapping at its line boundary.
+            section.selectionEnd =
+                std::max(section.selectionEnd, std::max(choice.resultLineBegin + 1, choice.resultLineEnd));
+        }
     }
     for (const auto &value : data_.markerBlocks) {
         const auto block = value.toMap();
-        for (const auto &id : block.value("sections").toStringList()) {
+        const auto owners = block.value("sections").toStringList();
+        for (const auto &id : owners) {
             if (!sections.contains(id)) continue;
-            sections_[sections.value(id)].begin = block.value("resultLineBegin").toInt();
+            auto &section = sections_[sections.value(id)];
+            section.marked = true;
+            section.sharesMarkerBlock = owners.size() > 1;
+            section.begin = block.value("resultLineBegin").toInt();
+            section.end = section.selectionEnd = block.value("resultLineEnd").toInt();
         }
     }
     std::stable_sort(sections_.begin(), sections_.end(),
@@ -178,6 +197,36 @@ QVariantMap ComparisonPresentation::targetAt(const QString &side, int line) cons
         if (line >= begin && line < std::max(begin + 1, end)) return choiceTarget(c.id);
     }
     return {};
+}
+QVariantMap ComparisonPresentation::activeConflict(int line, const QString &generation, bool markersShown) const
+{
+    if (generation != this->generation()) return {};
+    QList<const Section *> conflicts;
+    for (const auto &s : sections_)
+        if ((s.marked || (!s.left.id.isEmpty() && !s.right.id.isEmpty()))
+            && (s.left.undecided() || s.right.undecided()))
+            conflicts.append(&s);
+    const auto view = [this, &generation, markersShown](const Section *s) -> QVariantMap {
+        if (!s) return {};
+        QVariantMap ranges;
+        const auto resultPane = QStringLiteral("result");
+        const bool sharedRawBlock = markersShown && s->sharesMarkerBlock;
+        if (!sharedRawBlock) appendPaneRange(ranges, resultPane, s->begin, s->end);
+        for (const auto *choice : {&s->left, &s->right}) {
+            if (choice->id.isEmpty()) continue;
+            appendPaneRange(ranges, choice->side, choice->sourceLineBegin, choice->sourceLineEnd);
+            if (sharedRawBlock && choice->mapped)
+                appendPaneRange(ranges, resultPane, choice->resultLineBegin, choice->resultLineEnd);
+        }
+        return {{"section", s->id},         {"fileId", fileId()},
+                {"revision", revision()},   {"correspondence", correspondence()},
+                {"generation", generation}, {"ranges", ranges}};
+    };
+    for (const auto *s : conflicts)
+        if (s->begin > 0 && line >= s->begin && line < s->selectionEnd) return view(s);
+    for (const auto *s : conflicts)
+        if (s->begin >= line) return view(s);
+    return view(conflicts.isEmpty() ? nullptr : conflicts.first());
 }
 QVariantMap ComparisonPresentation::resultSections(bool markersShown) const
 {

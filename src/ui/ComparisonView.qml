@@ -139,6 +139,19 @@ ColumnLayout {
     BandProjection { id: leftBands; pane: leftPane }
     BandProjection { id: rightBands; pane: rightPane }
     readonly property var resultSections: paneMarks.sections
+    readonly property var activeConflict: {
+        const editor = resultPane.editor
+        const step = navigator.target
+        // A conflict step selects through the final newline, so its caret can sit on the following line.
+        const stepped = step.mode === "conflict" && step.scope === "result" && presentation.accepts(step)
+            && editor.selectionStart === step.utf16Begin && editor.selectionEnd === step.utf16End
+            && editor.cursorPosition === step.utf16End
+        const position = stepped ? step.utf16Begin : editor.cursorPosition
+        return presentation.activeConflict(resultPane.blocks.lineAt(position), presentation.generation, showMarkers)
+    }
+    function currentConflictRanges(pane: string): var {
+        return activeConflict.ranges ? (activeConflict.ranges[pane] || []) : []
+    }
     function followEarlier(): void {
         panesByRole.paneShown(earlierPane.paneName)
     }
@@ -266,6 +279,7 @@ ColumnLayout {
             ? (leftSide ? comparison.loader.stage2Name : comparison.loader.stage3Name) : ""
         marks: paneMarks.lineMarks[paneName]
         current: comparison.navigationRanges(paneName, comparison.decorationTarget)
+        currentConflictRanges: comparison.currentConflictRanges(paneName)
         tabStop: comparison.tabStop
         wrapLines: comparison.wrapLines
         showWhitespace: comparison.showWhitespace
@@ -308,6 +322,7 @@ ColumnLayout {
                 editorAdapter: comparison.editorAdapter
                 marks: paneMarks.lineMarks.result
                 current: comparison.navigationRanges("result", comparison.decorationTarget)
+                currentConflictRanges: comparison.currentConflictRanges("result")
                 fold: comparison.markerFold
                 decisions: comparison.resultSections.decisions
                 combinations: comparison.showChoices ? comparison.resultSections.combinations : ({})

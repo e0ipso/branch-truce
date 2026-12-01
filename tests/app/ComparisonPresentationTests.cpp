@@ -81,6 +81,76 @@ int main(int argc, char **argv)
         p.publish(d);
         CHECK(p.resultSections(false).value("decisions").toMap().isEmpty());
     });
+    suite.run("current conflict projects the section at or after the result line from the current snapshot", [] {
+        ComparisonPresentation p;
+        auto d = data();
+        d.contributions[2].sourceLineBegin = 6;
+        d.contributions[2].sourceLineEnd = 8;
+        auto nextLeft = contribution("next-left", "stage2", "section", 10, 12);
+        auto nextRight = contribution("next-right", "stage3", "section", 11, 13);
+        nextLeft.section = nextRight.section = "next";
+        d.contributions.append({nextLeft, nextRight});
+        p.publish(d);
+        const auto active = p.activeConflict(3, p.generation());
+        CHECK(active.value("section") == "section");
+        const auto ranges = active.value("ranges").toMap();
+        CHECK(ranges.value("result").toList() == (QVariantList{QVariantList{2, 4}}));
+        CHECK(ranges.value("stage2").toList() == (QVariantList{QVariantList{6, 8}}));
+        CHECK(ranges.value("stage3").toList() == (QVariantList{QVariantList{2, 4}}));
+        CHECK(p.accepts(active) && active.value("generation") == p.generation());
+        CHECK(p.activeConflict(1, p.generation()).value("section") == "section");
+        CHECK(p.activeConflict(5, p.generation()).value("ranges").toMap().value("result").toList()
+              == (QVariantList{QVariantList{10, 13}}));
+        CHECK(p.activeConflict(14, p.generation()) == active);
+
+        p.publish(d);
+        CHECK(!p.accepts(active));
+        CHECK(p.activeConflict(1, active.value("generation").toString()).isEmpty());
+        CHECK(p.activeConflict(1, p.generation()).value("section") == "section");
+        p.publish({});
+        CHECK(p.activeConflict(1, p.generation()).isEmpty());
+    });
+    suite.run("current conflict keeps a source boundary and omits the missing side of a marker section", [] {
+        ComparisonPresentation p;
+        const PaneMarks marks;
+        auto d = data();
+        d.contributions.removeAt(1);
+        auto &left = d.contributions[1];
+        left.sourceLineBegin = left.sourceLineEnd = 7;
+        left.mapped = left.available = false;
+        d.markerBlocks = {
+            QVariantMap{{"resultLineBegin", 1}, {"resultLineEnd", 6}, {"sections", QStringList{"section"}}}};
+        d.passages = {QVariantMap{{"side", "stage3"},
+                                  {"kind", "changed"},
+                                  {"resultLineBegin", 2},
+                                  {"resultLineEnd", 3},
+                                  {"sourceLineBegin", 8},
+                                  {"sourceLineEnd", 9}}};
+        p.publish(d);
+        const auto active = p.activeConflict(5, p.generation());
+        const auto ranges = active.value("ranges").toMap();
+        CHECK(ranges.value("result").toList() == (QVariantList{QVariantList{1, 6}}));
+        CHECK(marks.gap(ranges.value("stage2").toList(), 7));
+        CHECK(!ranges.contains("stage3") && !ranges.contains("earlier"));
+    });
+    suite.run("current conflict preserves a zero-width result span and omits an unmapped result", [] {
+        ComparisonPresentation p;
+        const PaneMarks marks;
+        auto d = data();
+        d.contributions[1].resultLineEnd = d.contributions[1].resultLineBegin;
+        d.contributions[2].resultLineEnd = d.contributions[2].resultLineBegin;
+        p.publish(d);
+        auto active = p.activeConflict(2, p.generation());
+        CHECK(active.value("section") == "section");
+        CHECK(marks.gap(active.value("ranges").toMap().value("result").toList(), 2));
+
+        d.contributions[1].mapped = d.contributions[2].mapped = false;
+        p.publish(d);
+        active = p.activeConflict(2, p.generation());
+        CHECK(active.value("section") == "section");
+        CHECK(active.value("ranges").toMap().size() == 2);
+        CHECK(!active.value("ranges").toMap().contains("result"));
+    });
     suite.run("revision and correspondence swaps reject cached decorations and navigation ranges", [] {
         ComparisonPresentation p;
         PaneMarks marks;

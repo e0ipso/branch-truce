@@ -18,6 +18,7 @@ ColumnLayout {
     // Line marks for the gutter and backgrounds, and the navigation target's line ranges.
     required property var marks
     required property var current
+    property var currentConflictRanges: []
     required property real tabStop
     required property bool wrapLines
     required property bool showWhitespace
@@ -262,6 +263,7 @@ ColumnLayout {
                 blocks: sourceBlocks
                 viewport: sourceViewport
                 marks: sourcePane.marks
+                currentConflictRanges: sourcePane.currentConflictRanges
                 // Compose the fill here so LineGutter does not depend on a
                 // component whose gutter property is itself typed LineGutter.
                 // Keep it above the opaque cover and below numbers and glyphs.
