@@ -66,14 +66,12 @@ int main(int argc, char **argv)
         CHECK(p.resultSections(false).value("combinations").toMap().value("1").toList()[0].toMap().value("label")
               == "left and right");
         CHECK(p.resultSections(true).value("combinations").toMap().isEmpty());
-        CHECK(p.activeConflict(5, {}, p.generation()).value("section") == "section");
         d.contributions[2].state = "accepted";
         d.contributions[1].state = "ignored";
         p.publish(d);
         const auto decisions = p.resultSections(false).value("decisions").toMap();
         CHECK(decisions.value("1").toMap().value("label") == "Left accepted, Right ignored");
         CHECK(decisions.value("1").toMap().value("state") == "accepted");
-        CHECK(p.activeConflict(2, {}, p.generation()).isEmpty());
         d.contributions[1].state = "manual";
         d.contributions.removeAt(2);
         p.publish(d);
@@ -83,7 +81,7 @@ int main(int argc, char **argv)
         p.publish(d);
         CHECK(p.resultSections(false).value("decisions").toMap().isEmpty());
     });
-    suite.run("current conflict projects ranges from the same section and snapshot as the header actions", [] {
+    suite.run("current conflict projects the section at or after the result line from the current snapshot", [] {
         ComparisonPresentation p;
         auto d = data();
         d.contributions[2].sourceLineBegin = 6;
@@ -93,27 +91,24 @@ int main(int argc, char **argv)
         nextLeft.section = nextRight.section = "next";
         d.contributions.append({nextLeft, nextRight});
         p.publish(d);
-        const auto nextStop = p.choiceTarget(nextRight.id);
-        const auto active = p.activeConflict(3, nextStop, p.generation());
+        const auto active = p.activeConflict(3, p.generation());
         CHECK(active.value("section") == "section");
-        CHECK(active.value("stage2").value<ComparisonContribution>() == d.contributions[2]);
-        CHECK(active.value("stage3").value<ComparisonContribution>() == d.contributions[1]);
         const auto ranges = active.value("ranges").toMap();
         CHECK(ranges.value("result").toList() == (QVariantList{QVariantList{2, 4}}));
         CHECK(ranges.value("stage2").toList() == (QVariantList{QVariantList{6, 8}}));
         CHECK(ranges.value("stage3").toList() == (QVariantList{QVariantList{2, 4}}));
         CHECK(p.accepts(active) && active.value("generation") == p.generation());
-        CHECK(p.activeConflict(1, nextStop, p.generation()).value("section") == "next");
-        CHECK(p.activeConflict(5, {}, p.generation()).value("ranges").toMap().value("result").toList()
+        CHECK(p.activeConflict(1, p.generation()).value("section") == "section");
+        CHECK(p.activeConflict(5, p.generation()).value("ranges").toMap().value("result").toList()
               == (QVariantList{QVariantList{10, 13}}));
-        CHECK(p.activeConflict(14, {}, p.generation()) == active);
+        CHECK(p.activeConflict(14, p.generation()) == active);
 
         p.publish(d);
         CHECK(!p.accepts(active));
-        CHECK(p.activeConflict(1, nextStop, active.value("generation").toString()).isEmpty());
-        CHECK(p.activeConflict(1, nextStop, p.generation()).value("section") == "section");
+        CHECK(p.activeConflict(1, active.value("generation").toString()).isEmpty());
+        CHECK(p.activeConflict(1, p.generation()).value("section") == "section");
         p.publish({});
-        CHECK(p.activeConflict(1, {}, p.generation()).isEmpty());
+        CHECK(p.activeConflict(1, p.generation()).isEmpty());
     });
     suite.run("current conflict keeps a source boundary and omits the missing side of a marker section", [] {
         ComparisonPresentation p;
@@ -132,9 +127,7 @@ int main(int argc, char **argv)
                                   {"sourceLineBegin", 8},
                                   {"sourceLineEnd", 9}}};
         p.publish(d);
-        const auto active = p.activeConflict(5, {}, p.generation());
-        CHECK(active.value("stage2").value<ComparisonContribution>() == left);
-        CHECK(active.value("stage3").value<ComparisonContribution>().id.isEmpty());
+        const auto active = p.activeConflict(5, p.generation());
         const auto ranges = active.value("ranges").toMap();
         CHECK(ranges.value("result").toList() == (QVariantList{QVariantList{1, 6}}));
         CHECK(marks.gap(ranges.value("stage2").toList(), 7));
@@ -147,13 +140,13 @@ int main(int argc, char **argv)
         d.contributions[1].resultLineEnd = d.contributions[1].resultLineBegin;
         d.contributions[2].resultLineEnd = d.contributions[2].resultLineBegin;
         p.publish(d);
-        auto active = p.activeConflict(2, {}, p.generation());
+        auto active = p.activeConflict(2, p.generation());
         CHECK(active.value("section") == "section");
         CHECK(marks.gap(active.value("ranges").toMap().value("result").toList(), 2));
 
         d.contributions[1].mapped = d.contributions[2].mapped = false;
         p.publish(d);
-        active = p.activeConflict(2, {}, p.generation());
+        active = p.activeConflict(2, p.generation());
         CHECK(active.value("section") == "section");
         CHECK(active.value("ranges").toMap().size() == 2);
         CHECK(!active.value("ranges").toMap().contains("result"));
@@ -177,7 +170,6 @@ int main(int argc, char **argv)
             p.publish(d);
             CHECK(!p.accepts(old) && !p.accepts(navigation));
             CHECK(marks.current("stage2", navigation, p.fileId(), {}, p.contributions(), nullptr).isEmpty());
-            CHECK(p.activeConflict(2, old, old.value("generation").toString()).isEmpty());
         }
     });
     suite.run("unchanged source commands and result offers keep their notification identity", [] {

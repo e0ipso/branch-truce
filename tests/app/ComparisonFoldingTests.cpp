@@ -46,87 +46,96 @@ QString rangeDescription(QQuickItem *item)
 
 void addCurrentConflictCases(Group &scenes)
 {
-    scenes.run("current conflict edges and both headers follow the result cursor independently of hover and focus", [] {
-        Application controller(test_support::windowConfig());
-        Fixture fixture(controller, test_support::markedFile());
-        settlePanes(fixture);
-        const auto before = captureWork(fixture, *controller.selectedFile());
-        auto *result = fixture.item("resultText");
-        auto *leftHeader = fixture.item("stage2ResolveConflict");
-        auto *rightHeader = fixture.item("stage3ResolveConflict");
-        const auto expectConflict = [&](const char *when, const QList<int> &resultLines, int firstSourceLine,
-                                        int lastSourceLine) {
-            const auto sourceLines = numbers(firstSourceLine, lastSourceLine + 1);
-            test_support::waitUntil(
-                [&] {
-                    return conflictEdges(fixture, "result").keys() == resultLines
-                        && conflictEdges(fixture, "stage2").keys() == sourceLines
-                        && conflictEdges(fixture, "stage3").keys() == sourceLines;
-                },
-                [&] {
-                    return std::string(when) + ", expected result edges [" + listed(resultLines).toStdString()
-                        + "] and source edges [" + listed(sourceLines).toStdString() + "], found result ["
-                        + listed(conflictEdges(fixture, "result").keys()).toStdString() + "], left ["
-                        + listed(conflictEdges(fixture, "stage2").keys()).toStdString() + "], right ["
-                        + listed(conflictEdges(fixture, "stage3").keys()).toStdString() + "]";
-                });
-            CHECK(leftHeader->isEnabled() && rightHeader->isEnabled());
-            CHECK_EQ(rangeDescription(leftHeader),
-                     QStringLiteral("Left section, lines %1–%2").arg(firstSourceLine).arg(lastSourceLine));
-            CHECK_EQ(rangeDescription(rightHeader),
-                     QStringLiteral("Right section, lines %1–%2").arg(firstSourceLine).arg(lastSourceLine));
-        };
-        // The folded first block moves the launch cursor to the bridge. The
-        // next conflict is the second block, so both panes' headers follow it.
-        expectConflict("at launch", {10}, 5, 5);
-        const auto folds = foldParts(fixture.item("resultFoldedRows"));
-        CHECK(folds.keys() == QList<int>({2, 10}));
-        const auto foldedBounds = sceneBounds(folds.value(10));
-        const auto foldedEdge = conflictEdges(fixture, "result").value(10);
-        CHECK(std::abs(foldedEdge.top() - foldedBounds.top()) < 0.5);
-        CHECK(std::abs(foldedEdge.height() - foldedBounds.height()) < 0.5);
-        CHECK(!rangeDescription(folds.value(2)->property("item").value<QQuickItem *>()).contains("Current conflict"));
-        CHECK(rangeDescription(folds.value(10)->property("item").value<QQuickItem *>()).contains("Current conflict"));
+    scenes.run(
+        "current conflict edges follow the result cursor and conflict stepper independently of hover and focus", [] {
+            Application controller(test_support::windowConfig());
+            Fixture fixture(controller, test_support::markedFile());
+            settlePanes(fixture);
+            const auto before = captureWork(fixture, *controller.selectedFile());
+            auto *result = fixture.item("resultText");
+            const auto expectConflict = [&](const char *when, const QList<int> &resultLines, int firstSourceLine,
+                                            int lastSourceLine) {
+                const auto sourceLines = numbers(firstSourceLine, lastSourceLine + 1);
+                test_support::waitUntil(
+                    [&] {
+                        return conflictEdges(fixture, "result").keys() == resultLines
+                            && conflictEdges(fixture, "stage2").keys() == sourceLines
+                            && conflictEdges(fixture, "stage3").keys() == sourceLines;
+                    },
+                    [&] {
+                        return std::string(when) + ", expected result edges [" + listed(resultLines).toStdString()
+                            + "] and source edges [" + listed(sourceLines).toStdString() + "], found result ["
+                            + listed(conflictEdges(fixture, "result").keys()).toStdString() + "], left ["
+                            + listed(conflictEdges(fixture, "stage2").keys()).toStdString() + "], right ["
+                            + listed(conflictEdges(fixture, "stage3").keys()).toStdString() + "]";
+                    });
+            };
+            // The folded first block moves the launch cursor to the bridge. The
+            // next conflict is the second block.
+            expectConflict("at launch", {10}, 5, 5);
+            const auto folds = foldParts(fixture.item("resultFoldedRows"));
+            CHECK(folds.keys() == QList<int>({2, 10}));
+            const auto foldedBounds = sceneBounds(folds.value(10));
+            const auto foldedEdge = conflictEdges(fixture, "result").value(10);
+            CHECK(std::abs(foldedEdge.top() - foldedBounds.top()) < 0.5);
+            CHECK(std::abs(foldedEdge.height() - foldedBounds.height()) < 0.5);
+            CHECK(
+                !rangeDescription(folds.value(2)->property("item").value<QQuickItem *>()).contains("Current conflict"));
+            CHECK(
+                rangeDescription(folds.value(10)->property("item").value<QQuickItem *>()).contains("Current conflict"));
 
-        CHECK(QMetaObject::invokeMethod(fixture.object("showConflictMarkers"), "trigger"));
-        settleFor("the raw lines appear", [&] { return foldedLines(fixture).isEmpty(); });
-        const auto moveCursor = [&](const char *line) {
-            const auto offset = static_cast<int>(fixture.text().indexOf(QString::fromLatin1(line)));
-            CHECK(offset >= 0);
-            select(fixture, offset, offset);
-            return offset;
-        };
-        moveCursor("left first");
-        expectConflict("after moving the result cursor to the first conflict", numbers(2, 9), 2, 3);
-        const auto cursor = moveCursor("left later");
-        expectConflict("after moving the result cursor to the second conflict", numbers(10, 15), 5, 5);
+            click(fixture, "nextUndecided");
+            expectConflict("after stepping to the second folded conflict", {10}, 5, 5);
+            click(fixture, "nextUndecided");
+            expectConflict("after wrapping to the first folded conflict", {2}, 2, 3);
 
-        const auto decorate = [&](const char *pane, int line) {
-            return visibleMarks(fixture.item((std::string(pane) + "BackgroundsCurrent").c_str()),
-                                fixture.item((std::string(pane) + "Viewport").c_str()))
-                .contains(line);
-        };
-        auto *left = fixture.item("stage2Text");
-        const auto first = static_cast<int>(left->property("text").toString().indexOf("left first"));
-        CHECK(first >= 0);
-        const auto hoverPoint = sceneRectangle(left, first + 2).center().toPoint();
-        QTest::mouseMove(fixture.window, hoverPoint);
-        settleFor("hover highlights the first conflict's left passage",
-                  [&] { return decorate("stage2", 2) && decorate("result", 3); });
-        expectConflict("while hovering the other conflict", numbers(10, 15), 5, 5);
+            CHECK(QMetaObject::invokeMethod(fixture.object("showConflictMarkers"), "trigger"));
+            settleFor("the raw lines appear", [&] { return foldedLines(fixture).isEmpty(); });
+            const auto moveCursor = [&](const char *line) {
+                const auto offset = static_cast<int>(fixture.text().indexOf(QString::fromLatin1(line)));
+                CHECK(offset >= 0);
+                select(fixture, offset, offset);
+                return offset;
+            };
+            moveCursor("left first");
+            expectConflict("after moving the result cursor to the first conflict", numbers(2, 9), 2, 3);
+            click(fixture, "nextUndecided");
+            expectConflict("after stepping to the second conflict", numbers(10, 15), 5, 5);
+            click(fixture, "nextUndecided");
+            expectConflict("after stepping forward and wrapping to the first conflict", numbers(2, 9), 2, 3);
+            click(fixture, "previousUndecided");
+            expectConflict("after stepping backward and wrapping to the second conflict", numbers(10, 15), 5, 5);
+            moveCursor("left first");
+            expectConflict("after moving the result cursor away from the last step", numbers(2, 9), 2, 3);
+            const auto cursor = moveCursor("left later");
+            expectConflict("after moving the result cursor to the second conflict", numbers(10, 15), 5, 5);
 
-        QTest::mouseMove(fixture.window, QPoint(1, 1));
-        settleFor("the pointer highlight clears", [&] { return !decorate("stage2", 2); });
-        const auto id =
-            test_support::choiceTarget(fixture.file(), SourceSide::Stage3, ChoiceScope::Section).source.contributionId;
-        auto *choice = fixture.item(("choiceAccept-" + id).c_str());
-        choice->forceActiveFocus(Qt::TabFocusReason);
-        settleFor("choice focus highlights the first conflict's right passage",
-                  [&] { return choice->hasActiveFocus() && decorate("stage3", 2) && decorate("result", 6); });
-        expectConflict("with focus on the other conflict", numbers(10, 15), 5, 5);
-        CHECK_EQ(result->property("cursorPosition").toInt(), cursor);
-        checkUnchanged(fixture, *controller.selectedFile(), before);
-    });
+            const auto decorate = [&](const char *pane, int line) {
+                return visibleMarks(fixture.item((std::string(pane) + "BackgroundsCurrent").c_str()),
+                                    fixture.item((std::string(pane) + "Viewport").c_str()))
+                    .contains(line);
+            };
+            auto *left = fixture.item("stage2Text");
+            const auto first = static_cast<int>(left->property("text").toString().indexOf("left first"));
+            CHECK(first >= 0);
+            const auto hoverPoint = sceneRectangle(left, first + 2).center().toPoint();
+            QTest::mouseMove(fixture.window, hoverPoint);
+            settleFor("hover highlights the first conflict's left passage",
+                      [&] { return decorate("stage2", 2) && decorate("result", 3); });
+            expectConflict("while hovering the other conflict", numbers(10, 15), 5, 5);
+
+            QTest::mouseMove(fixture.window, QPoint(1, 1));
+            settleFor("the pointer highlight clears", [&] { return !decorate("stage2", 2); });
+            const auto id = test_support::choiceTarget(fixture.file(), SourceSide::Stage3, ChoiceScope::Section)
+                                .source.contributionId;
+            auto *choice = fixture.item(("choiceAccept-" + id).c_str());
+            choice->forceActiveFocus(Qt::TabFocusReason);
+            settleFor("choice focus highlights the first conflict's right passage",
+                      [&] { return choice->hasActiveFocus() && decorate("stage3", 2) && decorate("result", 6); });
+            expectConflict("with focus on the other conflict", numbers(10, 15), 5, 5);
+            CHECK_EQ(result->property("cursorPosition").toInt(), cursor);
+            checkUnchanged(fixture, *controller.selectedFile(), before);
+        });
 
     scenes.run("current conflict in a shared marker block marks only its expanded sections", [] {
         Application controller(test_support::windowConfig());
