@@ -97,6 +97,8 @@ public:
     QProcess process;
     QTimer deadline;
     QTimer escalation;
+    // The Git the caller asked for, as given; executable is its canonical path when trusted.
+    QString requestedExecutable;
     QString executable;
     GitEnvironment environment;
     int deadlineMs = kGitRequestDeadlineMs;

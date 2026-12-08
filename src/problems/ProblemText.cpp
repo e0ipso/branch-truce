@@ -152,7 +152,7 @@ Sentence format(ProblemCode code)
         return Text::tr("Recovery session is already open or unavailable; close its other window before retrying.");
     case ProblemCode::RecoveryStoreUnavailable: return Text::tr("Recovery storage is unavailable or unsafe.");
     case ProblemCode::GitInvalidRequest:
-        return Text::tr("An absolute directory and trusted executable outside it are required");
+        return Text::tr("Git needs a trusted executable outside an absolute directory, not \"%1\" in \"%2\"");
     case ProblemCode::GitUnknownOperation: return Text::tr("Unknown Git operation");
     case ProblemCode::GitInvalidOperands: return Text::tr("Invalid operands for the named Git operation");
     case ProblemCode::GitInputTooLarge:

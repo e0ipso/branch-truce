@@ -191,6 +191,7 @@ int GitProcesses::graceMs(int normalMs) const
 
 GitAdapter::State::State(GitAdapter *owner, GitProgram selected)
     : q(owner),
+      requestedExecutable(selected.executable),
       environment(std::move(selected.environment)),
       deadlineMs(selected.deadlineMs),
       processes(std::move(selected.processes))

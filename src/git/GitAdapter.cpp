@@ -46,7 +46,7 @@ void GitAdapter::State::begin()
     directory = QFileInfo(r.directory).canonicalFilePath();
     if (!executableValid || directory.isEmpty() || !QDir(directory).exists() || !QDir::isAbsolutePath(r.directory)
         || !exactPath(r.directory) || executable.startsWith(directory + QLatin1Char('/'))) {
-        reject(ProblemCode::GitInvalidRequest);
+        reject({ProblemCode::GitInvalidRequest, {requestedExecutable, r.directory}});
         return;
     }
     spec = detail::operationSpec(r.operation);
