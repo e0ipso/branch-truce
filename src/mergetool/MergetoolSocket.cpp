@@ -130,11 +130,19 @@ bool prepareMergetoolSocketDirectory(const QString &directory, Problem *error)
 
 bool mergetoolPeerIsCurrentUser(qintptr descriptor)
 {
+#if defined(Q_OS_LINUX)
     struct ucred peer{};
     socklen_t size = sizeof(peer);
     if (descriptor < 0 || ::getsockopt(static_cast<int>(descriptor), SOL_SOCKET, SO_PEERCRED, &peer, &size) != 0
         || size != sizeof(peer))
         return false;
     return peer.uid == ::geteuid();
+#else
+    // macOS and the BSDs give the peer's effective uid through getpeereid.
+    auto uid = static_cast<uid_t>(-1);
+    auto gid = static_cast<gid_t>(-1);
+    if (descriptor < 0 || ::getpeereid(static_cast<int>(descriptor), &uid, &gid) != 0) return false;
+    return uid == ::geteuid();
+#endif
 }
 }

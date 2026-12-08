@@ -1,6 +1,7 @@
 // Destination writing preserves file identity and metadata while safely publishing reviewed result bytes.
 #include "DestinationWriter.h"
 #include "storage/FileDescriptors.h"
+#include "storage/FileTimes.h"
 
 #include <QFile>
 #include <QUuid>
@@ -70,10 +71,10 @@ Failure systemFailure(ProblemCode call)
 bool sameMetadata(const struct stat &a, const struct stat &b, bool exchanged = false)
 {
     return sameInode(a, b) && a.st_mode == b.st_mode && a.st_uid == b.st_uid && a.st_gid == b.st_gid
-        && a.st_nlink == b.st_nlink && a.st_size == b.st_size && a.st_mtim.tv_sec == b.st_mtim.tv_sec
-        && a.st_mtim.tv_nsec == b.st_mtim.tv_nsec
-        // renameat2 updates ctime. All other baseline fields and bytes still match.
-        && (exchanged || (a.st_ctim.tv_sec == b.st_ctim.tv_sec && a.st_ctim.tv_nsec == b.st_ctim.tv_nsec));
+        && a.st_nlink == b.st_nlink && a.st_size == b.st_size
+        && sameTime(modificationTime(a), modificationTime(b))
+        // The exchange updates ctime. All other baseline fields and bytes still match.
+        && (exchanged || sameTime(changeTime(a), changeTime(b)));
 }
 bool relativePath(const QByteArray &path)
 {
@@ -194,33 +195,16 @@ Failure checkFile(const DestinationSnapshot::State &state, int parent, const QBy
     if (bytes != state.contents) return {DestinationFailure::ContentChanged, ProblemCode::DestinationContentChanged};
     return {};
 }
+#if defined(__APPLE__)
+// macOS has no SELinux. Publication preserves no extended attribute, so every
+// one fails closed.
+bool preservedAttribute(const QByteArray &) { return false; }
+Failure preserveLabel(const FileSystem &, int, int) { return {}; }
+#else
 // The only extended attribute publication preserves: the SELinux label, which
 // every file carries on a system with SELinux enabled.
 constexpr char selinuxLabel[] = "security.selinux";
-
-Failure checkMetadata(const FileSystem &files, int fd, const struct stat &identity)
-{
-    if (identity.st_uid != files.effectiveUser() || identity.st_nlink != 1 || (identity.st_mode & 07000U) != 0)
-        return {DestinationFailure::UnsupportedMetadata, ProblemCode::PublicationOwnership};
-    QByteArray names;
-    for (;;) {
-        const auto size = files.listAttributes(fd, nullptr, 0);
-        if (size < 0) return systemFailure(ProblemCode::SystemInspectAttributes);
-        names.resize(static_cast<qsizetype>(size));
-        const auto listed = files.listAttributes(fd, names.data(), static_cast<std::size_t>(names.size()));
-        if (listed >= 0) {
-            names.truncate(static_cast<qsizetype>(listed));
-            break;
-        }
-        // The list grew between the two calls.
-        if (errno != ERANGE) return systemFailure(ProblemCode::SystemInspectAttributes);
-    }
-    for (const auto &name : names.split('\0')) {
-        if (!name.isEmpty() && name != selinuxLabel)
-            return {DestinationFailure::UnsupportedMetadata, ProblemCode::PublicationExtendedAttributes};
-    }
-    return {};
-}
+bool preservedAttribute(const QByteArray &name) { return name == selinuxLabel; }
 
 // The SELinux label of fd: empty when it has none, nullopt when it cannot be read.
 std::optional<QByteArray> label(const FileSystem &files, int fd)
@@ -253,6 +237,31 @@ Failure preserveLabel(const FileSystem &files, int destination, int replacement)
             != 0
         || label(files, replacement) != wanted)
         return {DestinationFailure::UnsupportedMetadata, ProblemCode::PublicationSelinuxLabel};
+    return {};
+}
+#endif
+
+Failure checkMetadata(const FileSystem &files, int fd, const struct stat &identity)
+{
+    if (identity.st_uid != files.effectiveUser() || identity.st_nlink != 1 || (identity.st_mode & 07000U) != 0)
+        return {DestinationFailure::UnsupportedMetadata, ProblemCode::PublicationOwnership};
+    QByteArray names;
+    for (;;) {
+        const auto size = files.listAttributes(fd, nullptr, 0);
+        if (size < 0) return systemFailure(ProblemCode::SystemInspectAttributes);
+        names.resize(static_cast<qsizetype>(size));
+        const auto listed = files.listAttributes(fd, names.data(), static_cast<std::size_t>(names.size()));
+        if (listed >= 0) {
+            names.truncate(static_cast<qsizetype>(listed));
+            break;
+        }
+        // The list grew between the two calls.
+        if (errno != ERANGE) return systemFailure(ProblemCode::SystemInspectAttributes);
+    }
+    for (const auto &name : names.split('\0')) {
+        if (!name.isEmpty() && !preservedAttribute(name))
+            return {DestinationFailure::UnsupportedMetadata, ProblemCode::PublicationExtendedAttributes};
+    }
     return {};
 }
 Failure reopenDestination(const DestinationSnapshot::State &state, int parent, const QByteArray &name,
@@ -310,10 +319,12 @@ const QByteArray &DestinationSnapshot::bytes() const { return d->contents; }
 namespace {
 SnapshotFileIdentity fileIdentity(const struct stat &info)
 {
-    return {static_cast<std::uint64_t>(info.st_dev),        static_cast<std::uint64_t>(info.st_ino),
-            static_cast<std::uint32_t>(info.st_mode),       static_cast<std::int64_t>(info.st_size),
-            static_cast<std::int64_t>(info.st_mtim.tv_sec), static_cast<std::int64_t>(info.st_mtim.tv_nsec),
-            static_cast<std::int64_t>(info.st_ctim.tv_sec), static_cast<std::int64_t>(info.st_ctim.tv_nsec)};
+    const auto modified = modificationTime(info);
+    const auto changed = changeTime(info);
+    return {static_cast<std::uint64_t>(info.st_dev),    static_cast<std::uint64_t>(info.st_ino),
+            static_cast<std::uint32_t>(info.st_mode),   static_cast<std::int64_t>(info.st_size),
+            static_cast<std::int64_t>(modified.tv_sec), static_cast<std::int64_t>(modified.tv_nsec),
+            static_cast<std::int64_t>(changed.tv_sec),  static_cast<std::int64_t>(changed.tv_nsec)};
 }
 
 } // namespace

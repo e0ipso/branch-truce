@@ -15,6 +15,11 @@
 #include <cerrno>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(Q_OS_MACOS)
+#include <libproc.h>
+#include <limits>
+#include <sys/proc_info.h>
+#endif
 
 namespace branch_truce {
 namespace {
@@ -46,6 +51,7 @@ bool privateDirectory(const QString &path)
         && (info.st_mode & 077U) == 0;
 }
 
+#if defined(Q_OS_LINUX)
 // When process pid started, in clock ticks after boot, as /proc/<pid>/stat
 // reports it. Empty when the process is gone.
 QByteArray processStartTime(qint64 pid)
@@ -60,6 +66,23 @@ QByteArray processStartTime(qint64 pid)
     const auto fields = bytes.mid(end + 2).split(' ');
     return fields.size() > 19 ? fields[19] : QByteArray{};
 }
+#elif defined(Q_OS_MACOS)
+// When process pid started, as the wall-clock "<seconds>.<microseconds>" that
+// proc_pidinfo reports. Linux gives clock ticks after boot instead. Both stay
+// the same for one process and differ for a later process with the same pid.
+// Empty when the process is gone.
+QByteArray processStartTime(qint64 pid)
+{
+    if (pid <= 0 || pid > std::numeric_limits<pid_t>::max()) return {};
+    struct proc_bsdinfo info{};
+    constexpr auto size = static_cast<int>(sizeof(info));
+    if (::proc_pidinfo(static_cast<pid_t>(pid), PROC_PIDTBSDINFO, 0, &info, size) != size) return {};
+    return QByteArray::number(static_cast<qulonglong>(info.pbi_start_tvsec)) + '.'
+        + QByteArray::number(static_cast<qulonglong>(info.pbi_start_tvusec)).rightJustified(6, '0');
+}
+#else
+#error "processStartTime needs this platform's process start time"
+#endif
 
 QByteArray ownerRecord(qint64 pid) { return QByteArray::number(pid) + ' ' + processStartTime(pid) + '\n'; }
 

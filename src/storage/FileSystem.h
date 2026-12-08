@@ -23,7 +23,8 @@ public:
     [[nodiscard]] virtual int sync(int fd) const;
     // fstat.
     [[nodiscard]] virtual int status(int fd, struct stat *result) const;
-    // renameat2 with RENAME_EXCHANGE.
+    // Swaps two entries atomically: renameat2 with RENAME_EXCHANGE on Linux,
+    // renameatx_np with RENAME_SWAP on macOS.
     [[nodiscard]] virtual int exchange(int fromDirectory, const char *from, int toDirectory, const char *to) const;
     // renameat, replacing to.
     [[nodiscard]] virtual int rename(int fromDirectory, const char *from, int toDirectory, const char *to) const;

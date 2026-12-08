@@ -58,6 +58,11 @@ add_test(NAME tooling.icon-name-collection
         "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/icon-name-tests"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/IconNameCollectionTests.cmake")
 set_tests_properties(tooling.icon-name-collection PROPERTIES TIMEOUT 30)
+add_test(NAME tooling.breeze-icon-staging
+    COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+        "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/breeze-icon-staging-tests"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/BreezeIconStagingTests.cmake")
+set_tests_properties(tooling.breeze-icon-staging PROPERTIES TIMEOUT 30)
 add_test(NAME lifecycle.cli-guards
     COMMAND "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/cli/SetupGuards.sh")
 set_tests_properties(lifecycle.cli-guards PROPERTIES TIMEOUT 30)
@@ -150,6 +155,7 @@ endif()
 if(BRANCH_TRUCE_BUILD_DESKTOP)
     branch_truce_add_unit_test(storage.text-format storage/TextFormatTests.cpp LIBS branch_truce_storage)
     branch_truce_add_unit_test(storage.recovery-store storage/RecoveryStoreTests.cpp LIBS branch_truce_storage)
+    branch_truce_add_unit_test(storage.pipe storage/PipeTests.cpp LIBS branch_truce_storage)
     branch_truce_add_unit_test(recovery.resources storage/RecoveryResourceTests.cpp
         LIBS branch_truce_recovery PRIVATE_XDG)
     # Faults and exchange races go in through the snapshot's FileSystem. Its read-only cases skip
@@ -157,6 +163,13 @@ if(BRANCH_TRUCE_BUILD_DESKTOP)
     branch_truce_add_unit_test(storage.destination-writer storage/DestinationWriterTests.cpp
         LIBS branch_truce_storage TIMEOUT 30)
 
+    # The style the app picks when its style is present (Appearance.cpp). Craft's macOS build has no
+    # org.kde.desktop, so other platforms test with Fusion.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set(branch_truce_test_style org.kde.desktop)
+    else()
+        set(branch_truce_test_style Fusion)
+    endif()
     find_package(Qt6 6.6 REQUIRED COMPONENTS Test QuickTest)
     if(Python3_Interpreter_FOUND)
         add_library(branch_truce_native_replay_driver MODULE "${CMAKE_CURRENT_SOURCE_DIR}/../tools/native-replay/Driver.cpp")
@@ -211,13 +224,13 @@ if(BRANCH_TRUCE_BUILD_DESKTOP)
     #   QT_QPA_PLATFORM=wayland tests/with-private-xdg.sh build/desktop/tests/branch_truce_comparison_tests display
     # with WAYLAND_DISPLAY naming the compositor socket by absolute path, because the wrapper
     # replaces XDG_RUNTIME_DIR. "boundary" is the two Backspace and Delete fixtures that edit 262144-byte lines and an
-    # 8388608-byte buffer in the real editor. Scenes use the app's org.kde.desktop style.
+    # 8388608-byte buffer in the real editor. Scenes use branch_truce_test_style.
     # Each timeout must be at least twice the slowest measured run.
     add_test(NAME app.comparison-view COMMAND ${private_xdg} $<TARGET_FILE:branch_truce_comparison_tests> scenes)
     add_test(NAME app.comparison-view-boundary
         COMMAND ${private_xdg} $<TARGET_FILE:branch_truce_comparison_tests> boundary)
     set_tests_properties(app.comparison-view PROPERTIES TIMEOUT 450 LABELS app
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=org.kde.desktop")
+        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;QT_QUICK_CONTROLS_STYLE=${branch_truce_test_style}")
     set_tests_properties(app.comparison-view-boundary PROPERTIES TIMEOUT 60 LABELS app
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
@@ -307,9 +320,9 @@ if(BRANCH_TRUCE_BUILD_DESKTOP)
     # The handoff group runs two more mergetool and recovery journeys than when 120 s was set.
     set_tests_properties(acceptance.journeys-handoff PROPERTIES TIMEOUT 180)
     set_tests_properties(acceptance.journeys-window PROPERTIES ENVIRONMENT
-        "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;LC_ALL=C.UTF-8;QT_QUICK_CONTROLS_STYLE=org.kde.desktop")
+        "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;LC_ALL=C.UTF-8;QT_QUICK_CONTROLS_STYLE=${branch_truce_test_style}")
     set_tests_properties(acceptance.journeys-platform PROPERTIES ENVIRONMENT
-        "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;LC_ALL=C.UTF-8;QT_QUICK_CONTROLS_STYLE=org.kde.desktop;QT_SCALE_FACTOR=1.5")
+        "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;LC_ALL=C.UTF-8;QT_QUICK_CONTROLS_STYLE=${branch_truce_test_style};QT_SCALE_FACTOR=1.5")
 
     # One executable from the startup route files; StartupRouteTests.cpp selects the group, and each
     # group is its own CTest entry so they can run in parallel.

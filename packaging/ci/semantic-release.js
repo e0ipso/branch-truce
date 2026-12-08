@@ -1,11 +1,12 @@
 /**
- * Publishes only the native packages validated by this workflow run, one per
- * row of packaging/formats.tsv. verifyRelease checks candidates before any
+ * Publishes only the packages validated by this workflow run: one native
+ * package per row of packaging/formats.tsv, plus the macOS .dmg. verifyRelease checks candidates before any
  * prepare hook can edit release metadata. prepare repeats the gate before
  * @semantic-release/git pushes. A dry analysis validates packageable versions
  * without requiring artifacts. Every package identity comes from
  * packaging/scripts/package-info.sh, and every package's own metadata is read
- * by packaging/scripts/package-identity.sh, as the builders do.
+ * by packaging/scripts/package-identity.sh, as the builders do. Linux cannot
+ * read the .dmg's Info.plist, so its digest and manifest are its gate.
  */
 import { run } from './metadata-command.js';
 import { createHash } from 'node:crypto';
@@ -31,7 +32,36 @@ const OUTPUT_DIR = 'dist/kde';
  * @property {string} nativeVersion
  * @property {string} filename
  * @property {string} architecture
+ *
+ * The macOS image's identity. The image is
+ * dist/kde/branch-truce-<version>-arm64.dmg.
+ * @typedef {object} MacosIdentity
+ * @property {'macos-dmg'} format
+ * @property {string} version
+ * @property {'arm64'} architecture
+ * @property {string} filename
+ *
+ * dist/kde/macos-dmg.json, written by the macOS CI job next to the image.
+ * Every field is required and compared with ===.
+ * @typedef {object} MacosManifest
+ * @property {'macos-dmg'} format
+ * @property {string} version the release version, as nextRelease.version
+ * @property {'arm64'} architecture
+ * @property {string} revision the full commit SHA the image was built from
+ * @property {string} runId the workflow run id (BRANCH_TRUCE_KDE_RELEASE_RUN_ID)
+ * @property {string} package the image file name, without a directory
+ * @property {string} sha256 the image's lowercase hex SHA-256 digest
  */
+
+const MACOS_MANIFEST = 'macos-dmg.json';
+
+/**
+ * @param {string} version
+ * @returns {MacosIdentity}
+ */
+export function macosIdentity(version) {
+  return { format: 'macos-dmg', version, architecture: 'arm64', filename: `branch-truce-${version}-arm64.dmg` };
+}
 
 /**
  * @param {string} version
@@ -73,6 +103,29 @@ function errorMessage(error) {
 }
 
 /**
+ * Checks that a manifest has exactly the wanted values and that the digest
+ * in want matches the package bytes.
+ * @param {string} output
+ * @param {string} manifestFile
+ * @param {Record<string, string>} want
+ */
+function checkManifest(output, manifestFile, want) {
+  let manifest;
+  try { manifest = JSON.parse(readFileSync(join(output, manifestFile), 'utf8')); }
+  catch (error) { throw new Error(`${OUTPUT_DIR}/${manifestFile} is not valid JSON: ${errorMessage(error)}`); }
+  for (const [key, value] of Object.entries(want)) {
+    if (manifest?.[key] !== value) {
+      throw new Error(`${OUTPUT_DIR}/${manifestFile} has ${key} ${JSON.stringify(manifest?.[key])}, expected ${JSON.stringify(value)}`);
+    }
+  }
+}
+
+/** @param {string} file */
+function digest(file) {
+  return createHash('sha256').update(readFileSync(file)).digest('hex');
+}
+
+/**
  * @param {Context} context
  * @param {Identity[]} info
  */
@@ -91,7 +144,8 @@ async function validateArtifacts(context, info) {
   let files = [];
   try { files = readdirSync(output).sort(); }
   catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error; }
-  const expected = info.flatMap(item => [item.filename, `kde-${item.format}.json`]);
+  const macos = macosIdentity(nextRelease.version);
+  const expected = [...info.flatMap(item => [item.filename, `kde-${item.format}.json`]), macos.filename, MACOS_MANIFEST];
   if (files.length !== expected.length || !expected.every(name => files.includes(name))) {
     throw new Error(`Expected ${expected.join(', ')} in ${OUTPUT_DIR}, found: ${files.join(', ') || 'nothing'}`);
   }
@@ -99,22 +153,16 @@ async function validateArtifacts(context, info) {
     if (!lstatSync(join(output, name)).isFile()) throw new Error(`${OUTPUT_DIR}/${name} must be a regular file`);
   }
   for (const item of info) {
-    const manifestFile = `kde-${item.format}.json`;
-    let manifest;
-    try { manifest = JSON.parse(readFileSync(join(output, manifestFile), 'utf8')); }
-    catch (error) { throw new Error(`${OUTPUT_DIR}/${manifestFile} is not valid JSON: ${errorMessage(error)}`); }
     const file = join(output, item.filename);
-    const sha256 = createHash('sha256').update(readFileSync(file)).digest('hex');
-    const want = { format: item.format, version: nextRelease.version, nativeVersion: item.nativeVersion,
-      architecture: item.architecture, revision, runId, package: item.filename, sha256 };
-    for (const [key, value] of Object.entries(want)) {
-      if (manifest?.[key] !== value) {
-        throw new Error(`${OUTPUT_DIR}/${manifestFile} has ${key} ${JSON.stringify(manifest?.[key])}, expected ${JSON.stringify(value)}`);
-      }
-    }
+    checkManifest(output, `kde-${item.format}.json`, { format: item.format, version: nextRelease.version,
+      nativeVersion: item.nativeVersion, architecture: item.architecture, revision, runId, package: item.filename,
+      sha256: digest(file) });
     await checkMetadata(file, item, context);
   }
-  logger.log('Releasing %s, built and checked from %s in run %s', info.map(item => item.filename).join(', '), revision, runId);
+  checkManifest(output, MACOS_MANIFEST, { format: macos.format, version: macos.version,
+    architecture: macos.architecture, revision, runId, package: macos.filename, sha256: digest(join(output, macos.filename)) });
+  logger.log('Releasing %s, built and checked from %s in run %s',
+    [...info.map(item => item.filename), macos.filename].join(', '), revision, runId);
 }
 
 /**
@@ -126,7 +174,7 @@ export async function verifyRelease(pluginConfig, context) {
   checkCandidateVersion(context);
   const info = await identities(context.nextRelease.version, context);
   if (!context.options?.dryRun || context.env.BRANCH_TRUCE_KDE_RELEASE_VERSION) await validateArtifacts(context, info);
-  else context.logger.log('Native packages accept version %s', context.nextRelease.version);
+  else context.logger.log('Native packages and the macOS image accept version %s', context.nextRelease.version);
 }
 
 /**

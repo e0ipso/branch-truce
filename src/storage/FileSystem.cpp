@@ -25,7 +25,11 @@ int FileSystem::sync(int fd) const { return ::fsync(fd); }
 int FileSystem::status(int fd, struct stat *result) const { return ::fstat(fd, result); }
 int FileSystem::exchange(int fromDirectory, const char *from, int toDirectory, const char *to) const
 {
+#if defined(__APPLE__)
+    return ::renameatx_np(fromDirectory, from, toDirectory, to, RENAME_SWAP);
+#else
     return ::renameat2(fromDirectory, from, toDirectory, to, RENAME_EXCHANGE);
+#endif
 }
 int FileSystem::rename(int fromDirectory, const char *from, int toDirectory, const char *to) const
 {
@@ -33,17 +37,32 @@ int FileSystem::rename(int fromDirectory, const char *from, int toDirectory, con
 }
 int FileSystem::unlink(int directory, const char *name, int flags) const { return ::unlinkat(directory, name, flags); }
 uid_t FileSystem::effectiveUser() const { return ::geteuid(); }
+// Darwin's calls take extra arguments: options, and for get and set a position
+// that only the resource fork uses. Both are 0 here; XATTR_NOFOLLOW applies
+// only to path calls.
 ssize_t FileSystem::listAttributes(int fd, char *names, std::size_t size) const
 {
+#if defined(__APPLE__)
+    return ::flistxattr(fd, names, size, 0);
+#else
     return ::flistxattr(fd, names, size);
+#endif
 }
 ssize_t FileSystem::attribute(int fd, const char *name, void *value, std::size_t size) const
 {
+#if defined(__APPLE__)
+    return ::fgetxattr(fd, name, value, size, 0, 0);
+#else
     return ::fgetxattr(fd, name, value, size);
+#endif
 }
 int FileSystem::setAttribute(int fd, const char *name, const void *value, std::size_t size) const
 {
+#if defined(__APPLE__)
+    return ::fsetxattr(fd, name, value, size, 0, 0);
+#else
     return ::fsetxattr(fd, name, value, size, 0);
+#endif
 }
 
 std::shared_ptr<const FileSystem> systemFileSystem()

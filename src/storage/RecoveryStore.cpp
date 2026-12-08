@@ -1,6 +1,7 @@
 // The recovery store persists app-owned journals and text payloads; a lease is the only way to append.
 #include "RecoveryStore.h"
 #include "core/ResourceLimits.h"
+#include "storage/FileTimes.h"
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
@@ -414,7 +415,7 @@ std::optional<RecoveryStore::FileStamp> RecoveryStore::stampOf(const QFile &file
 {
     struct stat status{};
     if (files_->status(file.handle(), &status) != 0) return std::nullopt;
-    return FileStamp{status.st_dev, status.st_ino, status.st_size, status.st_mtim, status.st_ctim};
+    return FileStamp{status.st_dev, status.st_ino, status.st_size, modificationTime(status), changeTime(status)};
 }
 
 // Reads and verifies the whole journal unless fstat still describes it as

@@ -450,31 +450,43 @@ void oneListenerOwnsTheSocketAndAStaleOneIsReplaced()
     waitUntil([&] { return replacement.connections() == 1; }, "the replacement accepts");
 }
 
-void theSocketDirectoryIgnoresTemporaryDirectories()
+// A merge whose socket name can be made.
+git::RepositoryContext mergeInProgress()
 {
-    const auto fallback = mergetoolSocketDirectory({});
-    // The fallback directory and its link go when the case ends; the private cache holds the link.
-    const auto removeFallback = qScopeGuard([&fallback] { ::rmdir(QFile::encodeName(fallback).constData()); });
     git::RepositoryContext repository;
     repository.operation = git::RepositoryOperation::Merge;
     repository.supported = true;
     repository.worktreeRoot = QStringLiteral("/srv/worktree");
     repository.stage2.commitId = QByteArray(40, 'a');
     repository.stage3.commitId = QByteArray(40, 'b');
+    return repository;
+}
+
+// The longest socket path the session uses: sun_path less two bytes, as Qt on Linux reserves one
+// for the abstract namespace. 106 bytes on Linux, 102 on macOS.
+constexpr auto kSocketPathLimit = static_cast<qsizetype>(sizeof(sockaddr_un::sun_path)) - 2;
+
+void theSocketDirectoryIgnoresTemporaryDirectories()
+{
+    const auto fallback = mergetoolSocketDirectory({});
+    // The fallback directory and its link go when the case ends; the private cache holds the link.
+    const auto removeFallback = qScopeGuard([&fallback] { ::rmdir(QFile::encodeName(fallback).constData()); });
+    auto repository = mergeInProgress();
     const auto shortDirectory = mergetoolSocketDirectory("/run/user/7/");
     CHECK_EQ(shortDirectory, QStringLiteral("/run/user/7/branch-truce"));
     CHECK_EQ(mergetoolSocketDirectory("/run/user/7"), shortDirectory);
     const auto shortSocket = mergetoolServerName(shortDirectory, repository);
     CHECK(shortSocket.startsWith(shortDirectory + QStringLiteral("/bt-mt-")));
     CHECK_EQ(shortSocket.size(), shortDirectory.size() + 1 + 6 + 32);
-    // The longest runtime directory whose socket path stays within Qt's 106 bytes.
-    const auto boundary = QByteArray("/r") + QByteArray(52, 'x');
+    // The longest runtime directory whose socket path stays within the limit: "/r", the x's,
+    // "/branch-truce", "/bt-mt-" and 32 key characters.
+    const auto boundary = QByteArray("/r") + QByteArray(kSocketPathLimit - 2 - 13 - 7 - 32, 'x');
     const auto fitDirectory = mergetoolSocketDirectory(boundary);
     CHECK_EQ(fitDirectory, QString::fromLatin1(boundary) + QStringLiteral("/branch-truce"));
-    CHECK_EQ(QFile::encodeName(mergetoolServerName(fitDirectory, repository)).size(), 106);
+    CHECK_EQ(QFile::encodeName(mergetoolServerName(fitDirectory, repository)).size(), kSocketPathLimit);
     CHECK_EQ(mergetoolSocketDirectory(boundary + 'x'), fallback);
     CHECK_EQ(mergetoolSocketDirectory("run/user/7"), fallback);
-    CHECK(QFile::encodeName(mergetoolServerName(fallback, repository)).size() <= 106);
+    CHECK(QFile::encodeName(mergetoolServerName(fallback, repository)).size() <= kSocketPathLimit);
     CHECK_EQ(mergetoolIntakeRoot(shortDirectory), shortDirectory + QStringLiteral("/intake"));
     repository.supported = false;
     CHECK(mergetoolServerName(shortDirectory, repository).isEmpty());
@@ -507,6 +519,52 @@ void theFallbackSocketDirectoryIsPrivateAndUnpredictable()
     CHECK(third.startsWith(prefix) && third != second);
     CHECK(!prepareMergetoolSocketDirectory({}, &error));
     CHECK(error.code == ProblemCode::MergetoolNoSocketDirectory);
+}
+
+// macOS sets no XDG_RUNTIME_DIR, so there the fallback is the usual socket directory. Looked up as
+// the app does, it is a real directory of this user's with mode 0700, and its socket path fits in
+// macOS's 104-byte sun_path, so a listener can bind it. A link or another user's directory is refused.
+void withoutXdgRuntimeDirTheSocketDirectoryIsPrivateAndFits()
+{
+    const bool wasSet = qEnvironmentVariableIsSet("XDG_RUNTIME_DIR");
+    const auto previous = qgetenv("XDG_RUNTIME_DIR");
+    const auto restore = qScopeGuard([wasSet, previous] {
+        if (wasSet) qputenv("XDG_RUNTIME_DIR", previous);
+    });
+    CHECK(qunsetenv("XDG_RUNTIME_DIR"));
+    const auto prefix = QStringLiteral("/tmp/branch-truce-%1-").arg(::geteuid());
+    const auto directory = mergetoolSocketDirectory(qgetenv("XDG_RUNTIME_DIR"));
+    const auto native = QFile::encodeName(directory);
+    const auto removeDirectory = qScopeGuard([&native] { ::rmdir(native.constData()); });
+    CHECK(directory.startsWith(prefix));
+    struct stat info{};
+    CHECK(::lstat(native.constData(), &info) == 0);
+    CHECK(!S_ISLNK(info.st_mode) && S_ISDIR(info.st_mode));
+    CHECK_EQ(info.st_uid, ::geteuid());
+    CHECK_EQ(info.st_mode & 07777U, 0700U);
+    Problem error;
+    CHECK(prepareMergetoolSocketDirectory(directory, &error));
+    const auto socket = mergetoolServerName(directory, mergeInProgress());
+    CHECK(socket.startsWith(directory + QLatin1Char('/')));
+    CHECK_LT(QFile::encodeName(socket).size(), 104);
+    {
+        MergetoolServer server;
+        QString listenError;
+        CHECK(server.listen(socket, &listenError) == MergetoolServer::Listen::Listening);
+    }
+    // A link in the directory's place is not used, even one to a private directory.
+    const SocketDirectory elsewhere;
+    CHECK(::rmdir(native.constData()) == 0);
+    CHECK(::symlink(QFile::encodeName(elsewhere.path()).constData(), native.constData()) == 0);
+    const auto removeLink = qScopeGuard([&native] { ::unlink(native.constData()); });
+    CHECK(!prepareMergetoolSocketDirectory(directory, &error));
+    CHECK(error.code == ProblemCode::MergetoolSocketNotDirectory);
+    const auto replacement = mergetoolSocketDirectory(qgetenv("XDG_RUNTIME_DIR"));
+    const auto removeReplacement = qScopeGuard([&replacement] { ::rmdir(QFile::encodeName(replacement).constData()); });
+    CHECK(replacement.startsWith(prefix) && replacement != directory);
+    // Root owns the shared temporary directory, which every user can write.
+    CHECK(!prepareMergetoolSocketDirectory(QFileInfo(QStringLiteral("/tmp")).canonicalFilePath(), &error));
+    CHECK(error.code == ProblemCode::MergetoolSocketNotPrivate);
 }
 
 void intakesArePrivateCheckedAndRemoved()
@@ -627,6 +685,8 @@ int main(int argc, char **argv)
     suite.run("the socket directory ignores temporary directories", theSocketDirectoryIgnoresTemporaryDirectories);
     suite.run("the fallback socket directory is private and unpredictable",
               theFallbackSocketDirectoryIsPrivateAndUnpredictable);
+    suite.run("without XDG_RUNTIME_DIR the socket directory is private and fits",
+              withoutXdgRuntimeDirTheSocketDirectoryIsPrivateAndFits);
     suite.run("intakes are private, checked and removed", intakesArePrivateCheckedAndRemoved);
     suite.run("a restore replaces the file whole and keeps its mode", aRestoreReplacesTheFileWholeAndKeepsItsMode);
     return suite.report();

@@ -1,6 +1,8 @@
 // Process control for GitAdapter: launching Git with a fixed argv and
 // environment, reading its bounded output, and stopping its process group.
 #include "GitAdapterState.h"
+#include "storage/FileTimes.h"
+#include "storage/Pipe.h"
 
 #include <QDir>
 #include <QFile>
@@ -10,7 +12,6 @@
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
-#include <fcntl.h>
 #include <pwd.h>
 #include <system_error>
 #include <unistd.h>
@@ -24,6 +25,9 @@ using detail::inspectionMs;
 using detail::killGraceMs;
 using detail::outputLimit;
 using detail::secureExecutable;
+using storage::changeTime;
+using storage::modificationTime;
+using storage::sameTime;
 // A larger GIT_CONFIG_COUNT is not taken at all.
 constexpr int kMaxConfigEntries = 1024;
 
@@ -54,9 +58,8 @@ QString accountHome()
 bool sameExecutable(const struct stat &a, const struct stat &b)
 {
     return a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_mode == b.st_mode && a.st_uid == b.st_uid
-        && a.st_gid == b.st_gid && a.st_size == b.st_size && a.st_mtim.tv_sec == b.st_mtim.tv_sec
-        && a.st_mtim.tv_nsec == b.st_mtim.tv_nsec && a.st_ctim.tv_sec == b.st_ctim.tv_sec
-        && a.st_ctim.tv_nsec == b.st_ctim.tv_nsec;
+        && a.st_gid == b.st_gid && a.st_size == b.st_size && sameTime(modificationTime(a), modificationTime(b))
+        && sameTime(changeTime(a), changeTime(b));
 }
 QProcessEnvironment childEnvironment(const GitEnvironment &selected)
 {
@@ -350,7 +353,7 @@ void GitAdapter::State::launch(Phase next, const QList<QByteArray> &arguments, b
     nativeDirectory = QFile::encodeName(directory);
     nativeLaunchFailed = false;
     closeLaunchPipe();
-    if (::pipe2(launchPipe, O_CLOEXEC | O_NONBLOCK) != 0) {
+    if (!storage::openPipe(launchPipe, storage::PipeMode::NonBlocking)) {
         result.outcome = Outcome::LaunchFailure;
         result.problem = ProblemCode::GitLaunchPipe;
         afterProcess(false, -1);
