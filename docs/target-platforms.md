@@ -11,6 +11,8 @@ version. There is no separate Tuxedo release build.
 | Fedora 44, x86_64 | `branch-truce-<native-version>-1.fc44.x86_64.rpm` | [fedora.Dockerfile](../packaging/ci/fedora.Dockerfile) |
 | Arch Linux rolling, x86_64 | `branch-truce-<native-version>-1-x86_64.pkg.tar.zst` | [arch.Dockerfile](../packaging/ci/arch.Dockerfile) |
 
+The macOS arm64 target has its own artifact; see [macOS arm64](#macos-arm64).
+
 The definitions pin base-image digests. Arch uses the official x86_64 base
 manifest and a full `pacman -Syu`; Fedora uses native rpmbuild and Arch uses
 unprivileged makepkg. All recipes retain QML bytecode, distro hardening, Git,
@@ -50,6 +52,24 @@ headless XCB initialization; a fresh correctly configured runtime probe passed.
 This container result remains separate from that desktop report. Historical
 per-base developer artifacts and headless desktop checks below use different
 bytes and do not prove the current Kubuntu DEB works on Tuxedo.
+
+## macOS arm64
+
+| Target | Artifact | Build |
+| --- | --- | --- |
+| macOS 13.3 or later, Apple silicon | `branch-truce-<version>-arm64.dmg` | [packaging/macos](../packaging/macos) |
+
+The `macos` job in `.github/workflows/ci.yml` builds it on GitHub's `macos-latest`
+runner with KDE Craft, runs CTest and the bundle check, and attaches the image to
+the GitHub release. The deployment target of Craft sets the minimum system version
+(`LSMinimumSystemVersion` 13.3). The bundle is `Branch Truce.app`, with identifier
+`com.canpicasoft.branch-truce`. The image is unsigned unless all six `APPLE_*`
+secrets are set. See [build.md](build.md#build-on-macos) for the build and
+[README](../README.md#macos) for the first start.
+
+Validation status: CI has built and tested the macOS arm64 app (79 CTest suites and
+the bundle check). No person has validated it on a real Mac. Treat it as a CI-validated
+target until that happens. See [platform-validation.md](platform-validation.md#macos-arm64).
 
 ## Historical and developer per-base Debian tooling
 

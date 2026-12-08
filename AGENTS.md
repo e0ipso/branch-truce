@@ -2,6 +2,8 @@ Sift ticket references belong only inside Sift. Never include ticket IDs or link
 individual tickets in source, tests, documentation, knowledge nodes, commit messages
 or other repository metadata. Describe the behavior or requirement directly.
 
+The desktop stack targets Linux with KDE and macOS arm64. On macOS the app uses the Fusion style and Breeze icons compiled into the binary, and `packaging/macos` builds a `.dmg` with KDE Craft. See [docs/build.md](docs/build.md#build-on-macos).
+
 <!-- >>> kenkeep:kk-index >>> -->
 You are required to load [.ai/kenkeep/ENTRY.md](.ai/kenkeep/ENTRY.md), the small curated entry catalog for this repo. Enter there and descend using progressive disclosure principles.
 

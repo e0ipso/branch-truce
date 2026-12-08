@@ -62,6 +62,40 @@ Some details matter:
 You can also set `merge.tool` to `truce` so that a plain `git mergetool`
 picks it. The tests always pass `--tool=truce` instead.
 
+## Use it on macOS
+
+Install the app from the `.dmg` ([README](../README.md#macos)). The executable
+is inside the bundle, and its name has a space. Use the same `git config` lines
+as on Linux, with that path between the single quotes:
+
+```sh
+git config --global mergetool.truce.cmd \
+    "MERGED=\"\$MERGED\" BASE=\"\$BASE\" LOCAL=\"\$LOCAL\" REMOTE=\"\$REMOTE\" '/Applications/Branch Truce.app/Contents/MacOS/Branch Truce' --mergetool"
+git config --global mergetool.truce.trustExitCode true
+git config --global mergetool.keepBackup false
+git config --global mergetool.keepTemporaries false
+```
+
+One space in the path is safe. Git turns a run of two or more spaces into one,
+so keep the path free of such runs.
+
+- Use Apple's Git, `/usr/bin/git`. It runs the Command Line Tools or Xcode Git.
+  The trust rule accepts a root-owned directory that only the `admin` group may
+  also write, such as `/Applications` for Xcode (see
+  [Process and trust policy](../TECH_SPEC.md#process-and-trust-policy)).
+- Homebrew Git under `/opt/homebrew` is normally owned by you and writable by
+  the `admin` group. Branch Truce probably refuses it. This is not verified on
+  a real Mac. If you see `Git needs a trusted executable outside an absolute
+  directory, not ... in ...`, use Apple's Git.
+- When `mergetool.writeToTemp` is `true`, Git writes its files to `$TMPDIR`,
+  and the launcher reads them there. On macOS it follows only root-owned
+  system links such as `/var` and `/tmp`.
+- Publishing a result accepts the system attribute `com.apple.provenance` and
+  refuses every other extended attribute. See
+  [destination-publication.md](destination-publication.md).
+
+Only CI has run this on macOS, not a real Mac.
+
 ## Run it
 
 Start from a merge or rebase that stopped with conflicts:
