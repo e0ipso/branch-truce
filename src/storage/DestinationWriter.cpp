@@ -13,6 +13,9 @@
 #include <optional>
 #include <sys/stat.h>
 #include <sys/xattr.h>
+#if defined(__APPLE__)
+#include <sys/acl.h>
+#endif
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -196,6 +199,18 @@ Failure checkFile(const DestinationSnapshot::State &state, int parent, const QBy
     return {};
 }
 #if defined(__APPLE__)
+// Whether fd has an access control list. Darwin keeps ACLs apart from extended
+// attributes, so listing those does not show them. Empty when it cannot be read.
+std::optional<bool> accessList(int fd)
+{
+    const acl_t acl = ::acl_get_fd_np(fd, ACL_TYPE_EXTENDED);
+    if (!acl) return errno == ENOENT ? std::optional<bool>(false) : std::nullopt;
+    acl_entry_t entry{};
+    const bool any = ::acl_get_entry(acl, ACL_FIRST_ENTRY, &entry) == 0;
+    ::acl_free(acl);
+    return any;
+}
+
 // macOS has no SELinux. It sets com.apple.provenance itself on files that an app
 // opened from a quarantined download writes, the replacement included, so that
 // one attribute needs no copy. Every other attribute fails closed.
@@ -263,6 +278,12 @@ Failure checkMetadata(const FileSystem &files, int fd, const struct stat &identi
         if (!name.isEmpty() && !preservedAttribute(name))
             return {DestinationFailure::UnsupportedMetadata, ProblemCode::PublicationExtendedAttributes};
     }
+#if defined(__APPLE__)
+    // Linux lists a POSIX ACL as the system.posix_acl_access attribute, which the loop above refuses.
+    const auto acl = accessList(fd);
+    if (!acl) return systemFailure(ProblemCode::SystemInspectAttributes);
+    if (*acl) return {DestinationFailure::UnsupportedMetadata, ProblemCode::PublicationExtendedAttributes};
+#endif
     return {};
 }
 Failure reopenDestination(const DestinationSnapshot::State &state, int parent, const QByteArray &name,

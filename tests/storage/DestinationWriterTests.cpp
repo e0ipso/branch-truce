@@ -18,6 +18,10 @@
 #include <string_view>
 #include <sys/stat.h>
 #include <sys/xattr.h>
+#if defined(__APPLE__)
+#include <membership.h>
+#include <sys/acl.h>
+#endif
 #include <unistd.h>
 #include <vector>
 
@@ -379,8 +383,8 @@ void addMetadataAndWriteCases(test_support::Suite &suite)
 #if defined(__linux__)
         const auto scenarios = {"hardlink", "special-bits", "foreign-owner", "xattr", "acl"};
 #else
-        // POSIX ACLs stored as system.posix_acl_access exist only on Linux.
-        const auto scenarios = {"hardlink", "special-bits", "foreign-owner", "xattr"};
+        // On macOS "acl" is a Darwin ACL, which is not an extended attribute.
+        const auto scenarios = {"hardlink", "special-bits", "foreign-owner", "xattr", "acl"};
 #endif
         for (const auto scenario : scenarios) {
             SCOPE(scenario);
@@ -407,6 +411,21 @@ void addMetadataAndWriteCases(test_support::Suite &suite)
                 CHECK(::setxattr(fixture.native().constData(), "system.posix_acl_access", acl.constData(),
                                  static_cast<size_t>(acl.size()), 0)
                       == 0);
+            }
+#elif defined(__APPLE__)
+            if (QByteArray(scenario) == "acl") {
+                // One entry that lets this user read the file.
+                acl_t acl = ::acl_init(1);
+                acl_entry_t entry{};
+                acl_permset_t permissions{};
+                uuid_t user{};
+                CHECK(acl && ::acl_create_entry(&acl, &entry) == 0);
+                CHECK(::acl_set_tag_type(entry, ACL_EXTENDED_ALLOW) == 0);
+                CHECK(::mbr_uid_to_uuid(::geteuid(), user) == 0 && ::acl_set_qualifier(entry, user) == 0);
+                CHECK(::acl_get_permset(entry, &permissions) == 0 && ::acl_add_perm(permissions, ACL_READ_DATA) == 0
+                      && ::acl_set_permset(entry, permissions) == 0);
+                CHECK(::acl_set_file(fixture.native().constData(), ACL_TYPE_EXTENDED, acl) == 0);
+                ::acl_free(acl);
             }
 #endif
             const auto interception = std::make_shared<Interception>();
