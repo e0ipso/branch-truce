@@ -68,6 +68,25 @@ adapter_trusts() {
     done
 }
 
+# report_mergetool_git GIT: prints the git that the app's launcher finds when GIT runs
+# `git mergetool` with PATH=/usr/bin:/bin, as the mergetool tests do. Git puts its exec-path
+# first on PATH, and the launcher looks git up there. Prints whether the adapter trusts it and
+# the owner and mode of the file and of each directory above it.
+report_mergetool_git() {
+    local exec_path found path
+    exec_path=$("$1" --exec-path) || { echo "$1 --exec-path failed"; return 0; }
+    found=$(PATH="$exec_path:/usr/bin:/bin" command -v git) || { echo "no git on $exec_path:/usr/bin:/bin"; return 0; }
+    path=$(cd -P -- "$(dirname -- "$found")" && pwd -P)/$(basename -- "$found")
+    if [ -L "$found" ]; then path=$(readlink -f -- "$found"); fi
+    echo "Under git mergetool the launcher finds $found ($path), exec-path $exec_path."
+    if adapter_trusts "$path"; then echo "The adapter trusts it."; else echo "The adapter refuses it."; fi
+    while :; do
+        stat -f '%Sp %Su:%Sg %N' -- "$path"
+        if [ "$path" = / ]; then break; fi
+        path=$(dirname -- "$path")
+    done
+}
+
 # load_craft_env CRAFT_ROOT: exports the Craft environment into this shell. craftenv.sh reads
 # variables that may be unset and changes to the Craft root, so both are undone here.
 load_craft_env() {
@@ -135,6 +154,7 @@ main() {
     ln -sfn -- "$test_git" "$git_dir/git" || fail "cannot link $git_dir/git to $test_git"
     echo "The tests run $test_git:"
     "$git_dir/git" --version || fail "$test_git does not run"
+    report_mergetool_git "$test_git"
     PATH="$git_dir:$PATH" BRANCH_TRUCE_TEST_SLOWNESS=$test_slowness ctest --test-dir "$build" --output-on-failure \
         || fail "ctest failed"
     end
