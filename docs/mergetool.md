@@ -94,7 +94,7 @@ so keep the path free of such runs.
   refuses every other extended attribute. See
   [destination-publication.md](destination-publication.md).
 
-Only CI has run this on macOS, not a real Mac.
+CI runs these steps on macOS, and the user reports that the `.dmg` works on an Apple silicon Mac. See [platform-validation.md](platform-validation.md#macos-arm64).
 
 ## Run it
 

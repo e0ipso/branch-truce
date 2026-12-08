@@ -68,8 +68,9 @@ secrets are set. See [build.md](build.md#build-on-macos) for the build and
 [README](../README.md#macos) for the first start.
 
 Validation status: CI has built and tested the macOS arm64 app (79 CTest suites and
-the bundle check). No person has validated it on a real Mac. Treat it as a CI-validated
-target until that happens. See [platform-validation.md](platform-validation.md#macos-arm64).
+the bundle check). The user reports that the `.dmg` works on an Apple silicon Mac
+(2026-12-08). See [platform-validation.md](platform-validation.md#macos-arm64) for what that
+report does and does not cover.
 
 ## Historical and developer per-base Debian tooling
 

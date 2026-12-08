@@ -42,7 +42,7 @@ it does on a Wayland compositor with Breeze, three scale factors and AT-SPI.
 
 The `macos` job on GitHub's `macos-latest` runner (Apple silicon) built the app, ran 79 CTest suites and passed the bundle check in a green run on the branch for the macOS port. That is the whole evidence. The run uses an offscreen Qt platform with the Fusion style. It does not show the app on a real display.
 
-No person has run the `.dmg` on a real Mac. Gatekeeper behavior for the unsigned image, the window under the macOS appearance settings, Retina scaling, input methods, VoiceOver and a `git mergetool` run from Terminal with Apple's Git are not observed. The Homebrew Git trust result is also unverified. Until a person records those observations here, macOS stays a CI-validated target. Setup steps are in [mergetool.md](mergetool.md#use-it-on-macos).
+On 2026-12-08 the user reported that the `.dmg` works on an Apple silicon Mac. The report gives no macOS version and no separate observations, so Gatekeeper behavior for the unsigned image, the window under the macOS appearance settings, Retina scaling, input methods, VoiceOver and the Git that ran `git mergetool` are not recorded one by one. The Homebrew Git trust result is still unverified. Setup steps are in [mergetool.md](mergetool.md#use-it-on-macos).
 
 ## Redesign evidence still required
 

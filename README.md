@@ -78,7 +78,7 @@ The app is not signed, so macOS blocks it the first time. On macOS 13 and 14, ri
 xattr -d com.apple.quarantine "/Applications/Branch Truce.app"
 ```
 
-CI builds and tests the macOS app. No person has run it on a real Mac yet; see [target platforms](docs/target-platforms.md#macos-arm64). To use it with Git, follow [Use Branch Truce on macOS](docs/mergetool.md#use-it-on-macos).
+CI builds and tests the macOS app. The user reports that the `.dmg` works on an Apple silicon Mac (2026-12-08); see [target platforms](docs/target-platforms.md#macos-arm64). To use it with Git, follow [Use Branch Truce on macOS](docs/mergetool.md#use-it-on-macos).
 
 ## Use it
 
