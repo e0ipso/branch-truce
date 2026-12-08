@@ -291,10 +291,17 @@ if(BRANCH_TRUCE_BUILD_DESKTOP)
         Qt6::Widgets Qt6::QuickControls2 Qt6::Test branch_truce_build_options)
     add_dependencies(branch_truce_theme_tests branch_truce_theme_icon_names)
     add_test(NAME ui.theme-icons COMMAND ${private_xdg} $<TARGET_FILE:branch_truce_theme_tests> icons "${theme_icon_list}")
-    add_test(NAME ui.theme-roles-dark COMMAND ${private_xdg} $<TARGET_FILE:branch_truce_theme_tests> roles BreezeDark)
-    add_test(NAME ui.theme-roles-light COMMAND ${private_xdg} $<TARGET_FILE:branch_truce_theme_tests> roles BreezeLight)
+    set(theme_tests ui.theme-icons)
+    # Linux only: the roles check reads KDE colour schemes through org.kde.desktop. Craft's macOS
+    # build has neither, and the app's Fusion style there takes the platform palette.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_test(NAME ui.theme-roles-dark COMMAND ${private_xdg} $<TARGET_FILE:branch_truce_theme_tests> roles BreezeDark)
+        add_test(NAME ui.theme-roles-light COMMAND ${private_xdg} $<TARGET_FILE:branch_truce_theme_tests> roles BreezeLight)
+        list(APPEND theme_tests ui.theme-roles-dark ui.theme-roles-light)
+    endif()
     add_test(NAME ui.theme-cues COMMAND ${private_xdg} $<TARGET_FILE:branch_truce_theme_tests> cues)
-    set_tests_properties(ui.theme-icons ui.theme-roles-dark ui.theme-roles-light ui.theme-cues PROPERTIES
+    list(APPEND theme_tests ui.theme-cues)
+    set_tests_properties(${theme_tests} PROPERTIES
         TIMEOUT 60 LABELS ui SKIP_RETURN_CODE 77
         ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
     # Runner speed is a benchmark concern. Keep CPU limits out of routine CTest runs.
@@ -332,6 +339,16 @@ if(BRANCH_TRUCE_BUILD_DESKTOP)
         "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;LC_ALL=C.UTF-8;QT_QUICK_CONTROLS_STYLE=${branch_truce_test_style}")
     set_tests_properties(acceptance.journeys-platform PROPERTIES ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software;LC_ALL=C.UTF-8;QT_QUICK_CONTROLS_STYLE=${branch_truce_test_style};QT_SCALE_FACTOR=1.5")
+
+    # Outside Linux, Qt's default Quick Controls style is the native one, which refuses the
+    # customized controls in src/ui. The QML tests that set no style run there with the style the
+    # app picks. The theme tests pick it as the app does (selectControlsStyle). The Linux
+    # environments do not change.
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        set_property(TEST fixtures.quick-scene app.comparison-view-boundary app.comparison-panes
+            app.syntax-highlighting acceptance.journeys-review acceptance.journeys-handoff
+            APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QUICK_CONTROLS_STYLE=set:${branch_truce_test_style}")
+    endif()
 
     # One executable from the startup route files; StartupRouteTests.cpp selects the group, and each
     # group is its own CTest entry so they can run in parallel.
@@ -417,6 +434,14 @@ if(BRANCH_TRUCE_BUILD_DESKTOP)
     branch_truce_add_unit_test(git.parsing git/GitParsingTests.cpp LIBS branch_truce_git)
     branch_truce_add_unit_test(git.user-config-isolation git/UserConfigIsolationTests.cpp LIBS branch_truce_git
         PRIVATE_XDG)
+    # In the first macOS CI run, each fixture Git call took up to about 75 ms (Linux: about 2 ms).
+    # These suites start 150 to 4500 Git processes, so their macOS timeouts are at least twice
+    # the run time at that rate.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        set_tests_properties(git.adapter git.conflict-classification git.text-conversion git.mergetool-parent
+            PROPERTIES TIMEOUT 900)
+        set_tests_properties(app.session-coordinator PROPERTIES TIMEOUT 120)
+    endif()
 
     # Linux only: the measurements read memory, threads and the host from /proc, and the
     # supervisor ties each worker's life to its own with PR_SET_PDEATHSIG.

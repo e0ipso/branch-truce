@@ -7,6 +7,7 @@
 #include "fixtures/ChoiceFile.h"
 #include "fixtures/EventLoop.h"
 #include "fixtures/Files.h"
+#include "fixtures/GitEnding.h"
 #include "fixtures/GitOnPath.h"
 #include "fixtures/GitRepository.h"
 #include "fixtures/RecoveryJournal.h"
@@ -299,7 +300,7 @@ void addMutationQueueCases(test_support::Suite &suite)
         f.wait(4);
         CHECK(f.finished[1].stamp.id == first && f.finished[2].stamp.id == second && f.finished[3].stamp.id == third);
         CHECK(f.finished[2].result.gitResult.has_value());
-        CHECK(f.finished[2].result.gitResult->outcome == git::Outcome::Success);
+        CHECK_EQ(test_support::ending(*f.finished[2].result.gitResult), git::Outcome::Success);
         CHECK(f.finished[2].result.gitResult->indexAfter
               == "100644 " + expected + " 0\ttracked.txt" + QByteArray(1, '\0'));
         CHECK(f.git({"show", ":tracked.txt"}) == "first\n");
@@ -576,6 +577,48 @@ void addCompletionAndLifetimeCases(test_support::Suite &suite)
         CHECK(await(future));
     });
 }
+// Stages each path of a list that is valid UTF-8, or each one that is not, by its exact bytes.
+void stageExactBytePaths(bool validUtf8)
+{
+    const QList<QByteArray> paths{"space\tand\nnewline",
+                                  ":(glob)*",
+                                  "--all",
+                                  QByteArray("odd-") + char(0xff),
+                                  QByteArray("odd-") + char(0xfe),
+                                  QByteArray::fromHex("636166c3a9")};
+    for (const auto &path : paths) {
+        if ((QString::fromUtf8(path).toUtf8() == path) != validUtf8) continue;
+        Fixture f;
+        if (!validUtf8) f.repository.requireNonUtf8Names();
+        f.write(path, "edited\n");
+        const auto beforeObject = f.git({"hash-object", "-w", "--stdin"}, "before\n").trimmed();
+        f.git({"update-index", "-z", "--index-info"}, "100644 " + beforeObject + '\t' + path + '\0');
+        const auto indexBefore = f.git({"ls-files", "--stage", "-z"});
+        const auto expected = f.git({"hash-object", "--stdin"}, "edited\n").trimmed();
+        f.replace(path);
+        int applied = 0;
+        git::Request request{git::Operation::StageFile, "/not-the-session", path + "different", {}, 999, 999};
+        CHECK(f.coordinator->submitGit("file", 1, request) == 0);
+        request.path = QString::fromUtf8(path).toUtf8();
+        if (request.path != path) CHECK(f.coordinator->submitGit("file", 1, request) == 0);
+        QCoreApplication::processEvents();
+        CHECK(f.finished.empty() && f.coordinator->pendingTasks() == 0);
+        CHECK(f.git({"ls-files", "--stage", "-z"}) == indexBefore);
+        request.path = path;
+        const auto id = f.coordinator->submitGit("file", 1, request, [&](const TaskCompletion &) { ++applied; });
+        CHECK(id != 0);
+        f.wait(1);
+        CHECK(applied == 1 && f.finished[0].stamp.fileId == "file");
+        CHECK(f.finished[0].result.gitResult.has_value());
+        const auto &result = *f.finished[0].result.gitResult;
+        CHECK_EQ(test_support::ending(result), git::Outcome::Success);
+        CHECK(result.mutation == git::Mutation::ObservedChanged);
+        CHECK(result.request.path == path && result.request.directory == f.root());
+        CHECK(result.request.sessionGeneration == f.coordinator->generation() && result.request.inputRevision == 1);
+        CHECK(result.indexAfter == "100644 " + expected + " 0\t" + path + QByteArray(1, '\0'));
+    }
+}
+
 void addReentrantCompletionCases(test_support::Suite &suite)
 {
     suite.run("completion can replace a session and enqueue work before diagnostic notifications", [] {
@@ -648,42 +691,12 @@ void addReentrantCompletionCases(test_support::Suite &suite)
             CHECK(!f.coordinator && f.finished.size() == (inCompletion ? 0U : 1U));
         }
     });
-    suite.run("exact byte Git requests are admitted and handed off while different paths are rejected", [] {
-        const QList<QByteArray> paths{"space\tand\nnewline",
-                                      ":(glob)*",
-                                      "--all",
-                                      QByteArray("odd-") + char(0xff),
-                                      QByteArray("odd-") + char(0xfe),
-                                      QByteArray::fromHex("636166c3a9")};
-        for (const auto &path : paths) {
-            Fixture f;
-            f.write(path, "edited\n");
-            const auto beforeObject = f.git({"hash-object", "-w", "--stdin"}, "before\n").trimmed();
-            f.git({"update-index", "-z", "--index-info"}, "100644 " + beforeObject + '\t' + path + '\0');
-            const auto indexBefore = f.git({"ls-files", "--stage", "-z"});
-            const auto expected = f.git({"hash-object", "--stdin"}, "edited\n").trimmed();
-            f.replace(path);
-            int applied = 0;
-            git::Request request{git::Operation::StageFile, "/not-the-session", path + "different", {}, 999, 999};
-            CHECK(f.coordinator->submitGit("file", 1, request) == 0);
-            request.path = QString::fromUtf8(path).toUtf8();
-            if (request.path != path) CHECK(f.coordinator->submitGit("file", 1, request) == 0);
-            QCoreApplication::processEvents();
-            CHECK(f.finished.empty() && f.coordinator->pendingTasks() == 0);
-            CHECK(f.git({"ls-files", "--stage", "-z"}) == indexBefore);
-            request.path = path;
-            const auto id = f.coordinator->submitGit("file", 1, request, [&](const TaskCompletion &) { ++applied; });
-            CHECK(id != 0);
-            f.wait(1);
-            CHECK(applied == 1 && f.finished[0].stamp.fileId == "file");
-            CHECK(f.finished[0].result.gitResult.has_value());
-            const auto &result = *f.finished[0].result.gitResult;
-            CHECK(result.outcome == git::Outcome::Success && result.mutation == git::Mutation::ObservedChanged);
-            CHECK(result.request.path == path && result.request.directory == f.root());
-            CHECK(result.request.sessionGeneration == f.coordinator->generation() && result.request.inputRevision == 1);
-            CHECK(result.indexAfter == "100644 " + expected + " 0\t" + path + QByteArray(1, '\0'));
-        }
-    });
+    for (const bool validUtf8 : {true, false}) {
+        suite.run(std::string("exact byte Git requests are admitted and handed off while different paths are "
+                              "rejected: ")
+                      + (validUtf8 ? "UTF-8 names" : "non-UTF-8 names"),
+                  [validUtf8] { stageExactBytePaths(validUtf8); });
+    }
     suite.run("a Git task that times out fails with an uncertain mutation and releases the worktree queue", [] {
         test_support::GitRepository repository;
         test_support::writeFile(repository.path("tracked.txt"), "before\n");

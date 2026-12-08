@@ -293,6 +293,8 @@ void addDestinationCases(test_support::Suite &suite)
         const auto name = QByteArray(":literal-\n") + char(0xff);
         const auto native = QFile::encodeName(fixture.root) + '/' + name;
         const int fd = ::open(native.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+        // APFS refuses names that are not UTF-8. Such a file system cannot hold this destination.
+        if (fd < 0 && errno == EILSEQ) test_support::skip("this file system refuses file names that are not UTF-8");
         CHECK(fd >= 0);
         const auto count = ::write(fd, fixture.original.constData(), static_cast<size_t>(fixture.original.size()));
         const auto closed = ::close(fd);

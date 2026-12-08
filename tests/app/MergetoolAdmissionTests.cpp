@@ -8,6 +8,7 @@
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
+#include <QFileInfo>
 #include <QLocalSocket>
 #include <QScopeGuard>
 #include <QStringList>
@@ -107,7 +108,8 @@ struct Session {
     }
 
     std::vector<FileSession> others;
-    QTemporaryDir directory{QStringLiteral("/tmp/bt-admit-XXXXXX")};
+    // Intakes refuse a path with a link in it, and macOS's /tmp is one.
+    QTemporaryDir directory{QFileInfo(QStringLiteral("/tmp")).canonicalFilePath() + QStringLiteral("/bt-admit-XXXXXX")};
     git::RepositoryContext repository;
     std::shared_ptr<Reader> reader = std::make_shared<Reader>();
     SessionStore store{directory.path() + "/recovery"};

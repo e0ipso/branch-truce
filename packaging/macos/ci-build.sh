@@ -16,6 +16,9 @@
 #    libraries. The configure step gets the Breeze icon theme with packaging/macos/breeze-icons.sh.
 # 4. It builds with make -k, so the log lists every compile error, and runs every ctest test. The
 #    Unix Makefiles generator is set, since -k is a make option.
+# 5. The tests run the first git on PATH. craftenv.sh puts Craft's dev-utils/bin/git shim first,
+#    which no user runs, so ctest gets a directory first on PATH that holds only a link to Apple's
+#    /usr/bin/git, the Git that every Mac has.
 #
 # BRANCH_TRUCE_CI_JOBS sets the build parallelism (default: the number of processors). ctest reads
 # CTEST_PARALLEL_LEVEL.
@@ -30,6 +33,7 @@ repo=$(cd -- "$here/../.." && pwd)
 # Craft's default MacDeploymentTarget at the revision in CraftSettings.ini (bin/CraftCompiler.py).
 # The Craft libraries are built for it, so the app cannot run on an older macOS anyway.
 deployment_target=13.3
+test_git=/usr/bin/git
 
 usage() { echo "usage: $0 --craft-root <dir> --build-dir <dir> [--version <semver>]"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -97,7 +101,11 @@ main() {
     end
 
     step 'Test'
-    ctest --test-dir "$build" --output-on-failure || fail "ctest failed"
+    local git_dir=$build/test-git
+    mkdir -p -- "$git_dir" || fail "cannot create $git_dir"
+    ln -sfn -- "$test_git" "$git_dir/git" || fail "cannot link $git_dir/git to $test_git"
+    "$git_dir/git" --version || fail "$test_git does not run"
+    PATH="$git_dir:$PATH" ctest --test-dir "$build" --output-on-failure || fail "ctest failed"
     end
 }
 

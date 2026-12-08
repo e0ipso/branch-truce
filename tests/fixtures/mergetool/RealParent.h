@@ -190,10 +190,14 @@ inline std::unique_ptr<ParentProcess> startParent(const ParentRepository &repo, 
     auto process = std::make_unique<ParentProcess>();
     process->setProcessEnvironment(repo.environment);
     process->setWorkingDirectory(repo.root);
-    // setsid replaces itself with Git when, as here, its caller is not a group leader.
-    process->start("/usr/bin/setsid",
-                   QStringList{"--wait", test_support::gitExecutable(), "--no-pager", "--literal-pathspecs",
-                               "mergetool", "--no-prompt", QStringLiteral("--tool=%1").arg(QLatin1String(tool)), "--"}
+    // Git leads a new session. QProcess forks a child that is not a group leader, so setsid
+    // succeeds; if it fails, the child exits before Git runs.
+    process->setChildProcessModifier([] {
+        if (::setsid() == -1) ::_exit(127);
+    });
+    process->start(test_support::gitExecutable(),
+                   QStringList{"--no-pager", "--literal-pathspecs", "mergetool", "--no-prompt",
+                               QStringLiteral("--tool=%1").arg(QLatin1String(tool)), "--"}
                        + paths);
     CHECK(process->waitForStarted(5000));
     return process;

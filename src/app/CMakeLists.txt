@@ -42,9 +42,11 @@ set(_branch_truce_symbol "${PROJECT_SOURCE_DIR}/assets/branding/svg/for-light/br
 set_source_files_properties("${_branch_truce_symbol}" PROPERTIES QT_RESOURCE_ALIAS branch-truce-symbol.svg)
 qt_add_resources(branch-truce branch_truce_window_icon PREFIX "/branch-truce/icons" FILES "${_branch_truce_symbol}")
 
-# Outside Linux there is no freedesktop icon theme. The app carries the Breeze icons it shows as the
-# "breeze" theme under :/icons, and its own icon under :/branch-truce/icons. main.cpp selects them.
-# The icon names are the ones the ui.theme-icons test checks. Linux uses the system theme.
+# Outside Linux there is no freedesktop icon theme. The controller library carries the Breeze icons
+# the app shows as the "breeze" theme under :/icons, and selectIconThemes() (Appearance.cpp) selects
+# them, so the app and the tests that link the library use the same theme. The app carries its own
+# icon under :/branch-truce/icons. The icon names are the ones the ui.theme-icons test checks. Linux
+# uses the system theme.
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include("${PROJECT_SOURCE_DIR}/cmake/BranchTruceBreezeIcons.cmake")
     branch_truce_breeze_icons_dir(_branch_truce_breeze_theme "${CMAKE_CURRENT_BINARY_DIR}/breeze-download")
@@ -64,7 +66,7 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
         NAMES_FILE "${_branch_truce_icon_names}"
         ICONS_DIR "${_branch_truce_breeze_theme}"
         OUTPUT_DIR "${_branch_truce_breeze_stage}")
-    qt_add_resources(branch-truce branch_truce_breeze_icons PREFIX "/icons/breeze"
+    qt_add_resources(branch_truce_controller branch_truce_breeze_icons PREFIX "/icons/breeze"
         BASE "${_branch_truce_breeze_stage}" FILES ${_branch_truce_breeze_files})
     set(_branch_truce_app_icon
         "${PROJECT_SOURCE_DIR}/assets/branding/platform/linux/hicolor/scalable/apps/${BRANCH_TRUCE_APP_ID}.svg")

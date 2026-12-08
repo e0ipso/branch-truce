@@ -63,8 +63,12 @@ QString fallbackDirectory()
         if (privateDirectory(target) && socketPathFits(target)) return QFile::decodeName(target);
     }
     if (::unlink(link.constData()) != 0 && errno != ENOENT) return {};
-    auto made = "/tmp/branch-truce-" + QByteArray::number(::geteuid()) + "-XXXXXX";
-    if (!::mkdtemp(made.data())) return {};
+    // Intakes open every part of their path without following links, and
+    // macOS's /tmp is a link to /private/tmp, so use the resolved path.
+    char temporary[PATH_MAX];
+    if (!::realpath("/tmp", temporary)) return {};
+    auto made = QByteArray(temporary) + "/branch-truce-" + QByteArray::number(::geteuid()) + "-XXXXXX";
+    if (!socketPathFits(made) || !::mkdtemp(made.data())) return {};
     if (::symlink(made.constData(), link.constData()) != 0) {
         ::rmdir(made.constData());
         return {};

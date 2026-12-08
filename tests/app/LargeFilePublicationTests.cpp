@@ -44,6 +44,10 @@ int main(int argc, char **argv)
                                     .files = files});
             test_support::openRepository(controller, repo.root);
             const auto id = test_support::fileIdOf("tracked.txt");
+            // A failed open loads no file. Report why instead of dereferencing null.
+            if (!controller.store()->file(id))
+                throw test_support::Failure("the open loaded no tracked.txt: "
+                                            + controller.loader()->detail().toStdString());
             CHECK(controller.store()->file(id)->support() == Support::LargeFile);
             const auto index = repo.git({"ls-files", "--stage", "-z"});
             if (outsideEdit) test_support::writeFile(repo.path("tracked.txt"), "outside edit\n");

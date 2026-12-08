@@ -77,14 +77,12 @@ int main(int argc, char *argv[])
     QCoreApplication::setOrganizationDomain(QStringLiteral("canpicasoft.com"));
     // Matches the installed desktop entry so Plasma shows its name and icon.
     QGuiApplication::setDesktopFileName(QStringLiteral(BRANCH_TRUCE_APP_ID));
+    branch_truce::selectIconThemes();
 #ifndef Q_OS_LINUX
-    // No freedesktop icon theme here: the Breeze icons and the app icon come from the resources
-    // that src/app/CMakeLists.txt compiles in. The theme is set before QML loads.
-    QIcon::setThemeSearchPaths({QStringLiteral(":/icons")});
-    QIcon::setThemeName(QStringLiteral("breeze"));
+    // No freedesktop icon theme here: the app icon comes from the resources that
+    // src/app/CMakeLists.txt compiles in.
     QApplication::setWindowIcon(QIcon(QStringLiteral(":/branch-truce/icons/" BRANCH_TRUCE_APP_ID ".svg")));
 #else
-    branch_truce::selectIconThemes();
     // An installed icon wins. Isolated launches and the build tree have none, so the
     // bundled symbol keeps the window and its taskbar entry from going blank.
     auto applicationIcon = QIcon::fromTheme(QStringLiteral(BRANCH_TRUCE_APP_ID));

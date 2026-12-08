@@ -17,6 +17,7 @@
 #include <QLocalSocket>
 #include <QProcess>
 #include <QScopeGuard>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QUuid>
 
@@ -57,6 +58,9 @@ QByteArray lengthPrefix(quint32 length)
     return prefix;
 }
 
+// /tmp with links resolved. Intakes refuse a path with a link in it, and macOS's /tmp is one.
+QString realTemporaryRoot() { return QFileInfo(QStringLiteral("/tmp")).canonicalFilePath(); }
+
 // A private directory short enough for a socket path.
 class SocketDirectory {
 public:
@@ -70,7 +74,7 @@ public:
     QString socket() const { return directory_.path() + QStringLiteral("/s"); }
 
 private:
-    QTemporaryDir directory_{QStringLiteral("/tmp/bt-proto-XXXXXX")};
+    QTemporaryDir directory_{realTemporaryRoot() + QStringLiteral("/bt-proto-XXXXXX")};
 };
 
 // A launcher stand-in that records what the session sends and when it closes.
@@ -496,7 +500,7 @@ void theSocketDirectoryIgnoresTemporaryDirectories()
 // another user cannot name in advance, and a missing one is made again.
 void theFallbackSocketDirectoryIsPrivateAndUnpredictable()
 {
-    const auto prefix = QStringLiteral("/tmp/branch-truce-%1-").arg(::geteuid());
+    const auto prefix = realTemporaryRoot() + QStringLiteral("/branch-truce-%1-").arg(::geteuid());
     const auto first = mergetoolSocketDirectory({});
     auto removeFirst = qScopeGuard([&first] { ::rmdir(QFile::encodeName(first).constData()); });
     CHECK(first.startsWith(prefix) && first.size() == prefix.size() + 6);
@@ -532,7 +536,7 @@ void withoutXdgRuntimeDirTheSocketDirectoryIsPrivateAndFits()
         if (wasSet) qputenv("XDG_RUNTIME_DIR", previous);
     });
     CHECK(qunsetenv("XDG_RUNTIME_DIR"));
-    const auto prefix = QStringLiteral("/tmp/branch-truce-%1-").arg(::geteuid());
+    const auto prefix = realTemporaryRoot() + QStringLiteral("/branch-truce-%1-").arg(::geteuid());
     const auto directory = mergetoolSocketDirectory(qgetenv("XDG_RUNTIME_DIR"));
     const auto native = QFile::encodeName(directory);
     const auto removeDirectory = qScopeGuard([&native] { ::rmdir(native.constData()); });
@@ -604,8 +608,11 @@ void intakesArePrivateCheckedAndRemoved()
     // An intake whose launcher has ended goes at the next listen.
     const auto orphan = writeMergetoolIntake(root, key, uuid(), sources, &error);
     CHECK(!orphan.isEmpty());
+    // macOS has true only in /usr/bin, and some Linux systems only in /bin.
+    const auto program = QStandardPaths::findExecutable(QStringLiteral("true"));
+    CHECK(!program.isEmpty());
     QProcess ended;
-    ended.start(QStringLiteral("/bin/true"));
+    ended.start(program);
     CHECK(ended.waitForStarted(5000));
     const auto endedPid = ended.processId();
     CHECK(ended.waitForFinished(5000));

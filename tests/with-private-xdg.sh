@@ -69,6 +69,9 @@ trap 'exit 143' TERM
 trap 'exit 130' INT
 
 mkdir -m 0700 "$private/runtime" "$private/data" "$private/config" "$private/cache" || exit 2
+# A macOS home always has these. The mergetool socket fallback needs Library/Caches to exist.
+((darwin == 0)) || mkdir -p "$private/Library/Application Support" "$private/Library/Preferences" \
+    "$private/Library/Caches" || exit 2
 before=$(list_paths)
 git_before=$(git_config_state)
 

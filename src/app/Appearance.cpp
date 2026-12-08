@@ -20,7 +20,13 @@ void selectControlsStyle(const QQmlEngine &engine)
 
 void selectIconThemes()
 {
+#ifdef Q_OS_LINUX
     QIcon::setFallbackThemeName(QStringLiteral("breeze"));
     if (QIcon::themeName().isEmpty()) QIcon::setThemeName(QStringLiteral("hicolor"));
+#else
+    // src/app/CMakeLists.txt compiles these Breeze icons into this library.
+    QIcon::setThemeSearchPaths({QStringLiteral(":/icons")});
+    QIcon::setThemeName(QStringLiteral("breeze"));
+#endif
 }
 }

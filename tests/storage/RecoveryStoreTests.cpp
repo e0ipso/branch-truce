@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QLockFile>
 #include <QProcess>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <algorithm>
 #include <array>
@@ -465,8 +466,11 @@ int main(int argc, char **argv)
             content = readFile(lockPath);
             probe.unlock();
         }
+        // macOS has true only in /usr/bin, and some Linux systems only in /bin.
+        const auto program = QStandardPaths::findExecutable(QStringLiteral("true"));
+        CHECK(!program.isEmpty());
         QProcess exited;
-        exited.start(QStringLiteral("/bin/true"), QStringList{});
+        exited.start(program, QStringList{});
         CHECK(exited.waitForStarted(5000));
         const auto deadPid = QByteArray::number(exited.processId());
         CHECK(exited.waitForFinished(5000));

@@ -158,6 +158,9 @@ void addCapturePersistenceCases(test_support::Suite &suite)
                 QTemporaryDir recoveryData;
                 auto isolatedEnvironment = repo.environment;
                 isolatedEnvironment.insert("XDG_DATA_HOME", recoveryData.path());
+                // macOS keeps the recovery root under this home instead.
+                if (isolatedEnvironment.contains("CFFIXED_USER_HOME"))
+                    isolatedEnvironment.insert("CFFIXED_USER_HOME", recoveryData.path());
                 ScopedEnvironment isolated(isolatedEnvironment);
                 Application controller{test_support::windowConfig()};
                 auto *model = controller.store();

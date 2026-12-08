@@ -10,6 +10,7 @@
 #include "acceptance/JourneySuite.h"
 #include "app/Translations.h"
 #include "fixtures/GitOnPath.h"
+#include "fixtures/OffscreenFonts.h"
 #include "mergetool/MergetoolLauncher.h"
 #include "problems/ProblemText.h"
 
@@ -40,6 +41,7 @@ int main(int argc, char **argv)
     // The English catalog supplies the plural forms these checks read.
     branch_truce::installTranslations(application);
     QCoreApplication::setApplicationName("BranchTruceJourneyAcceptance");
+    test_support::useMacFixedWidthFont();
     // The suite owns its clipboard and window system; physical desktop input is out of scope.
     if (QGuiApplication::platformName() != QStringLiteral("offscreen")) {
         std::cerr << "the journeys run only on the offscreen platform\n";
