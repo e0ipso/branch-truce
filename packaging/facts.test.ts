@@ -39,13 +39,14 @@ test('formats.tsv has complete rows whose family scripts and Dockerfiles exist',
   }
 });
 
-test('the release assets and the CI matrix are the formats of formats.tsv', () => {
+test('the release assets are the formats of formats.tsv plus the macOS image, and the CI matrix is formats.tsv', () => {
   const releaserc = JSON.parse(read('.releaserc.json'));
   const github = releaserc.plugins.find((entry: unknown) => Array.isArray(entry) && entry[0] === '@semantic-release/github');
-  assert.deepEqual(github[1].assets, FORMATS.map((format) => ({
+  // The macOS image is not a formats.tsv row: no Docker build makes it.
+  assert.deepEqual(github[1].assets, [...FORMATS.map((format) => ({
     path: `dist/kde/${format.filename!.replace('{version}', '*')}`,
     label: format.label,
-  })));
+  })), { path: 'dist/kde/branch-truce-*-arm64.dmg', label: 'Branch Truce for macOS (Apple Silicon, unsigned)' }]);
   const workflow = require('js-yaml').load(read('.github/workflows/ci.yml'));
   assert.equal(workflow.jobs.kde.strategy.matrix, '${{ fromJSON(needs.select.outputs.matrix) }}');
   assert.deepEqual(JSON.parse(formatsScript('matrix')).include,

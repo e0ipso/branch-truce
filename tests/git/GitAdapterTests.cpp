@@ -260,8 +260,7 @@ void promisorRejectsEveryOperation(int scenario)
         if (operation == Operation::CanonicalizeText) request.input = "reviewed\n";
         const auto result = run(adapter, request);
         CHECK(result.outcome == Outcome::Rejected && result.mutation == Mutation::NotAttempted);
-        CHECK(result.problem.code
-              == (scenario >= 2 ? ProblemCode::GitPromisorPacks : ProblemCode::GitPartialOrMonitor));
+        CHECK_EQ(result.problem.code, scenario >= 2 ? ProblemCode::GitPromisorPacks : ProblemCode::GitPartialOrMonitor);
     }
     // A missing object must be rejected before Git can try lazy retrieval.
     auto missing = repo.request(Operation::ReadObject);
@@ -302,7 +301,8 @@ void addRepositoryDiscoveryCases(test_support::Suite &suite)
             CHECK(linkedParent.isValid());
             auto directory = repo.root();
             if (linked) {
-                directory = linkedParent.path() + "/checkout";
+                // Git reports the worktree with symbolic links resolved, as in macOS's /var.
+                directory = QFileInfo(linkedParent.path()).canonicalFilePath() + "/checkout";
                 repo.git({"worktree", "add", "--quiet", "--detach", directory, "main"});
             }
             repo.git({"-C", directory, "merge", "--no-edit", "side"}, {}, 1);
@@ -342,7 +342,8 @@ void addRepositoryDiscoveryCases(test_support::Suite &suite)
         repo.git({"branch", "same-commit", "main"});
         GitAdapter adapter(repo.program());
         const auto result = run(adapter, repo.request(Operation::DiscoverRepository));
-        CHECK(result.outcome == Outcome::Success && result.repository.supported);
+        CHECK_EQ(ending(result), Outcome::Success);
+        CHECK(result.repository.supported);
         CHECK(result.repository.stage2.commitId == history.main);
         CHECK(result.repository.stage2.name.isEmpty());
         CHECK(result.repository.stage2.label == QStringLiteral("Current checkout"));
@@ -401,6 +402,145 @@ void addRepositoryDiscoveryCases(test_support::Suite &suite)
               renamedConflictsKeepVerifiedPaths);
 }
 
+// Stages each conflicted name of oddPaths(validUtf8) and leaves every other index entry as it was.
+void stageLiteralConflicts(bool validUtf8)
+{
+    Repository repo;
+    if (!validUtf8) repo.requireNonUtf8Names();
+    CHECK(QDir(repo.root()).mkdir("nested"));
+    const auto base = repo.git({"hash-object", "-w", "--stdin"}, "base\n").trimmed();
+    const auto ours = repo.git({"hash-object", "-w", "--stdin"}, "ours\n").trimmed();
+    const auto theirs = repo.git({"hash-object", "-w", "--stdin"}, "theirs\n").trimmed();
+    auto names = oddPaths(validUtf8);
+    names.prepend("tracked.txt");
+    QByteArray entries = "0 0000000000000000000000000000000000000000\ttracked.txt" + QByteArray(1, '\0');
+    for (const auto &name : names) {
+        entries += "100644 " + base + " 1\t" + name + QByteArray(1, '\0');
+        entries += "100644 " + ours + " 2\t" + name + QByteArray(1, '\0');
+        entries += "100644 " + theirs + " 3\t" + name + QByteArray(1, '\0');
+    }
+    repo.git({"update-index", "-z", "--index-info"}, entries);
+    const QByteArray unrelated = "unrelated staged\tfile.txt";
+    repo.writePath(unrelated, "staged content\n");
+    repo.git({"add", "--", QString::fromUtf8(unrelated)});
+    repo.git({"update-index", "--chmod=+x", "--", QString::fromUtf8(unrelated)});
+    const auto unrelatedIndex = repo.git({"ls-files", "--stage", "-z", "--", QString::fromUtf8(unrelated)});
+    CHECK(unrelatedIndex.startsWith("100755 "));
+    repo.writePath(unrelated, "unstaged content must remain unstaged\n");
+    GitAdapter adapter(repo.program());
+    // Synthetic unmerged stages without an operation must stay visible,
+    // but cannot acquire merge/rebase source labels from their position.
+    const auto discovery = run(adapter, repo.request(Operation::DiscoverRepository));
+    CHECK_EQ(ending(discovery), Outcome::Success);
+    CHECK(!discovery.repository.supported);
+    CHECK(discovery.repository.operation == RepositoryOperation::Unsupported);
+    CHECK(repo.git({"ls-files", "--unmerged", "-z"}).count('\0') == names.size() * 3);
+    CHECK(discovery.indexEntries.size() == names.size() * 3);
+    CHECK(discovery.repository.stage2.commitId.isEmpty() && discovery.repository.stage3.commitId.isEmpty());
+    CHECK(discovery.repository.problem.code == ProblemCode::DiscoveryUnverifiedIndex);
+    ConflictClassifier classifier(repo.program());
+    const auto classified = run(classifier, {repo.root(), 71, 93});
+    CHECK(classified.outcome == Outcome::Success && classified.conflicts.size() == names.size());
+    for (const auto &conflict : classified.conflicts) {
+        CHECK(names.contains(conflict.path) && conflict.stages.size() == 3 && !conflict.editable());
+        CHECK(conflict.support == ConflictSupport::UnsupportedOperation && !conflict.reason.isEmpty());
+        // The classification wraps discovery's reason instead of repeating it.
+        CHECK(conflict.reason.code == ProblemCode::ClassificationUnsupportedOperation && conflict.reason.cause
+              && conflict.reason.cause->code == ProblemCode::DiscoveryUnverifiedIndex);
+    }
+    for (const auto &name : names) {
+        unsigned int stages = 0;
+        for (const auto &entry : discovery.indexEntries) {
+            if (entry.path != name) continue;
+            CHECK(entry.mode == "100644" && entry.stage >= 1 && entry.stage <= 3);
+            CHECK(entry.objectId == (entry.stage == 1 ? base : entry.stage == 2 ? ours : theirs));
+            stages |= 1u << entry.stage;
+            // Select the enumerated byte path after asking for its label.
+            const auto identity = entry.path;
+            CHECK(!displayPath(entry.path).isEmpty() && entry.path == identity);
+            auto request = repo.request(Operation::MaterializeSource, entry.path);
+            request.objectId = entry.objectId;
+            const auto source = run(adapter, request);
+            CHECK(source.outcome == Outcome::Success);
+            CHECK(source.standardOutput == (entry.stage == 1 ? "base\n" : entry.stage == 2 ? "ours\n" : "theirs\n"));
+        }
+        CHECK(stages == 14);
+        repo.writePath(name, "resolved\n");
+        const auto before = repo.git({"ls-files", "--stage", "-z"});
+        const auto staged = run(adapter, repo.request(Operation::StageFile, name));
+        CHECK_EQ(ending(staged), Outcome::Success);
+        CHECK(staged.mutation == Mutation::ObservedChanged);
+        CHECK(staged.indexBefore.count('\0') == 3 && staged.indexAfter.count('\0') == 1);
+        CHECK(staged.indexAfter.endsWith('\t' + name + QByteArray(1, '\0')));
+        const auto after = repo.git({"ls-files", "--stage", "-z"});
+        CHECK(indexWithoutPath(before, name) == indexWithoutPath(after, name));
+        CHECK(repo.git({"ls-files", "--stage", "-z", "--", QString::fromUtf8(unrelated)}) == unrelatedIndex);
+    }
+    CHECK(repo.git({"ls-files", "--unmerged", "-z"}).isEmpty());
+    CHECK(repo.git({"show", ":" + QString::fromUtf8(unrelated)}) == "staged content\n");
+    QFile untouched(repo.path(QString::fromUtf8(unrelated)));
+    CHECK(untouched.open(QIODevice::ReadOnly) && untouched.readAll() == "unstaged content must remain unstaged\n");
+    untouched.close();
+    checkConversionCleanup(repo);
+}
+
+// Stages each name of oddPaths(validUtf8) and reads it back by its exact bytes.
+void stageEnumeratedPaths(bool validUtf8)
+{
+    Repository repo;
+    if (!validUtf8) repo.requireNonUtf8Names();
+    CHECK(QDir(repo.root()).mkdir("nested"));
+    GitAdapter adapter(repo.program());
+    const auto names = oddPaths(validUtf8);
+    writeFile(repo.path("a.txt"), "must remain untracked\n");
+    writeFile(repo.path("b.txt"), "must remain untracked\n");
+    QByteArray rules = "* truce-path\n";
+    for (const auto &name : names) {
+        if (QString::fromUtf8(name).toUtf8() != name) rules += name + " text eol=crlf\n";
+    }
+    writeFile(repo.path(".gitattributes"), rules);
+    const auto untouched = repo.git({"ls-files", "--stage", "-z", "--", "tracked.txt"});
+    for (const auto &name : names) {
+        repo.writePath(name, "literal content\n");
+        const auto decoy = QString::fromUtf8(name).toUtf8();
+        if (decoy != name) repo.writePath(decoy, "display decoy must remain untracked\n");
+        const QByteArray identity(name.constData(), name.size());
+        CHECK(!displayPath(name).isEmpty() && name == identity);
+        const auto result = run(adapter, repo.request(Operation::StageFile, name));
+        CHECK_EQ(ending(result), Outcome::Success);
+        CHECK_EQ(result.exitCode, 0);
+        CHECK(result.mutation == Mutation::ObservedChanged && result.indexBefore.isEmpty());
+        const auto inspected = run(adapter, repo.request(Operation::InspectIndex, name));
+        CHECK(inspected.outcome == Outcome::Success && inspected.standardOutput == result.indexAfter);
+        CHECK(inspected.indexEntries.size() == 1 && inspected.indexEntries.front().path == name);
+        const auto &entry = inspected.indexEntries.front();
+        CHECK(entry.stage == 0 && entry.mode == "100644");
+        CHECK(result.indexAfter.endsWith('\t' + name + QByteArray(1, '\0')));
+        CHECK(repo.git({"cat-file", "blob", QString::fromLatin1(entry.objectId)}) == "literal content\n");
+        const auto attributes = run(adapter, repo.request(Operation::ReadAttributes, name));
+        CHECK(attributes.outcome == Outcome::Success);
+        CHECK(attributes.standardOutput.contains(name + QByteArray("\0truce-path\0set\0", 16)));
+        auto request = repo.request(Operation::MaterializeSource, name);
+        request.objectId = entry.objectId;
+        const auto source = run(adapter, request);
+        CHECK(source.outcome == Outcome::Success);
+        CHECK(source.standardOutput == (decoy == name ? "literal content\n" : "literal content\r\n"));
+        const auto all = repo.git({"ls-files", "--stage", "-z"});
+        CHECK(all.contains(result.indexAfter));
+        if (decoy != name) CHECK(!all.contains('\t' + decoy + QByteArray(1, '\0')));
+    }
+    CHECK(displayPath(QByteArray("odd-") + char(0xff) + ".txt") == "odd-\\xff.txt");
+    CHECK(displayPath("odd-\\xff.txt") == "odd-\\\\xff.txt");
+    CHECK(displayPath("a\tb\nc") == "a\\tb\\nc");
+    CHECK(displayPath(QByteArray::fromHex("636166c3a92e747874")) == QString::fromUtf8("caf\xc3\xa9.txt"));
+    CHECK(repo.git({"ls-files", "--stage", "-z", "--", "a.txt", "b.txt"}).isEmpty());
+    CHECK(repo.git({"ls-files", "--stage", "-z", "--", "tracked.txt"}) == untouched);
+    if (validUtf8) {
+        const auto unchanged = run(adapter, repo.request(Operation::StageFile, ":leading.txt"));
+        CHECK(unchanged.outcome == Outcome::Success && unchanged.mutation == Mutation::ObservedUnchanged);
+    }
+}
+
 void addReadAndStageCases(test_support::Suite &suite)
 {
     suite.run("named reads use real Git and preserve request identity", [] {
@@ -410,7 +550,8 @@ void addReadAndStageCases(test_support::Suite &suite)
              {Operation::DiscoverRepository, Operation::InspectIndex, Operation::ReadAttributes}) {
             const bool needsPath = operation == Operation::InspectIndex || operation == Operation::ReadAttributes;
             const auto result = run(adapter, repo.request(operation, needsPath ? "tracked.txt" : ""));
-            CHECK(result.outcome == Outcome::Success && result.exitCode == 0);
+            CHECK_EQ(ending(result), Outcome::Success);
+            CHECK_EQ(result.exitCode, 0);
             CHECK(result.mutation == Mutation::NotAttempted && !result.outputIncomplete);
             if (operation == Operation::DiscoverRepository) {
                 CHECK(result.standardOutput.contains(repo.root().toUtf8()));
@@ -446,7 +587,7 @@ void addReadAndStageCases(test_support::Suite &suite)
         repo.git({"cat-file", "-e", QString::fromLatin1(prepared.text->canonicalObjectId)}, {}, 1);
         CHECK(repo.git({"show", ":tracked.txt"}) == "before\n");
         writeFile(repo.path("tracked.txt"), prepared.text->document.originalBytes);
-        CHECK(run(adapter, repo.request(Operation::StageFile, "tracked.txt")).outcome == Outcome::Success);
+        CHECK_EQ(ending(run(adapter, repo.request(Operation::StageFile, "tracked.txt"))), Outcome::Success);
         auto verify = textRequest(repo, TextOperation::VerifyPublished, {});
         verify.expected = prepared.text;
         CHECK(run(conversion, verify).outcome == Outcome::Success);
@@ -455,139 +596,20 @@ void addReadAndStageCases(test_support::Suite &suite)
         CHECK(wrongMode.outcome == Outcome::Rejected
               && wrongMode.problem.code == ProblemCode::ConversionStagedIdentity);
     });
-    suite.run("literal conflict staging preserves every unrelated staged entry", [] {
-        Repository repo;
-        CHECK(QDir(repo.root()).mkdir("nested"));
-        const auto base = repo.git({"hash-object", "-w", "--stdin"}, "base\n").trimmed();
-        const auto ours = repo.git({"hash-object", "-w", "--stdin"}, "ours\n").trimmed();
-        const auto theirs = repo.git({"hash-object", "-w", "--stdin"}, "theirs\n").trimmed();
-        auto names = oddPaths();
-        names.prepend("tracked.txt");
-        QByteArray entries = "0 0000000000000000000000000000000000000000\ttracked.txt" + QByteArray(1, '\0');
-        for (const auto &name : names) {
-            entries += "100644 " + base + " 1\t" + name + QByteArray(1, '\0');
-            entries += "100644 " + ours + " 2\t" + name + QByteArray(1, '\0');
-            entries += "100644 " + theirs + " 3\t" + name + QByteArray(1, '\0');
-        }
-        repo.git({"update-index", "-z", "--index-info"}, entries);
-        const QByteArray unrelated = "unrelated staged\tfile.txt";
-        repo.writePath(unrelated, "staged content\n");
-        repo.git({"add", "--", QString::fromUtf8(unrelated)});
-        repo.git({"update-index", "--chmod=+x", "--", QString::fromUtf8(unrelated)});
-        const auto unrelatedIndex = repo.git({"ls-files", "--stage", "-z", "--", QString::fromUtf8(unrelated)});
-        CHECK(unrelatedIndex.startsWith("100755 "));
-        repo.writePath(unrelated, "unstaged content must remain unstaged\n");
-        GitAdapter adapter(repo.program());
-        // Synthetic unmerged stages without an operation must stay visible,
-        // but cannot acquire merge/rebase source labels from their position.
-        const auto discovery = run(adapter, repo.request(Operation::DiscoverRepository));
-        CHECK(discovery.outcome == Outcome::Success && !discovery.repository.supported);
-        CHECK(discovery.repository.operation == RepositoryOperation::Unsupported);
-        CHECK(repo.git({"ls-files", "--unmerged", "-z"}).count('\0') == names.size() * 3);
-        CHECK(discovery.indexEntries.size() == names.size() * 3);
-        CHECK(discovery.repository.stage2.commitId.isEmpty() && discovery.repository.stage3.commitId.isEmpty());
-        CHECK(discovery.repository.problem.code == ProblemCode::DiscoveryUnverifiedIndex);
-        ConflictClassifier classifier(repo.program());
-        const auto classified = run(classifier, {repo.root(), 71, 93});
-        CHECK(classified.outcome == Outcome::Success && classified.conflicts.size() == names.size());
-        for (const auto &conflict : classified.conflicts) {
-            CHECK(names.contains(conflict.path) && conflict.stages.size() == 3 && !conflict.editable());
-            CHECK(conflict.support == ConflictSupport::UnsupportedOperation && !conflict.reason.isEmpty());
-            // The classification wraps discovery's reason instead of repeating it.
-            CHECK(conflict.reason.code == ProblemCode::ClassificationUnsupportedOperation && conflict.reason.cause
-                  && conflict.reason.cause->code == ProblemCode::DiscoveryUnverifiedIndex);
-        }
-        for (const auto &name : names) {
-            unsigned int stages = 0;
-            for (const auto &entry : discovery.indexEntries) {
-                if (entry.path != name) continue;
-                CHECK(entry.mode == "100644" && entry.stage >= 1 && entry.stage <= 3);
-                CHECK(entry.objectId == (entry.stage == 1 ? base : entry.stage == 2 ? ours : theirs));
-                stages |= 1u << entry.stage;
-                // Select the enumerated byte path after asking for its label.
-                const auto identity = entry.path;
-                CHECK(!displayPath(entry.path).isEmpty() && entry.path == identity);
-                auto request = repo.request(Operation::MaterializeSource, entry.path);
-                request.objectId = entry.objectId;
-                const auto source = run(adapter, request);
-                CHECK(source.outcome == Outcome::Success);
-                CHECK(source.standardOutput
-                      == (entry.stage == 1       ? "base\n"
-                              : entry.stage == 2 ? "ours\n"
-                                                 : "theirs\n"));
-            }
-            CHECK(stages == 14);
-            repo.writePath(name, "resolved\n");
-            const auto before = repo.git({"ls-files", "--stage", "-z"});
-            const auto staged = run(adapter, repo.request(Operation::StageFile, name));
-            CHECK(staged.outcome == Outcome::Success && staged.mutation == Mutation::ObservedChanged);
-            CHECK(staged.indexBefore.count('\0') == 3 && staged.indexAfter.count('\0') == 1);
-            CHECK(staged.indexAfter.endsWith('\t' + name + QByteArray(1, '\0')));
-            const auto after = repo.git({"ls-files", "--stage", "-z"});
-            CHECK(indexWithoutPath(before, name) == indexWithoutPath(after, name));
-            CHECK(repo.git({"ls-files", "--stage", "-z", "--", QString::fromUtf8(unrelated)}) == unrelatedIndex);
-        }
-        CHECK(repo.git({"ls-files", "--unmerged", "-z"}).isEmpty());
-        CHECK(repo.git({"show", ":" + QString::fromUtf8(unrelated)}) == "staged content\n");
-        QFile untouched(repo.path(QString::fromUtf8(unrelated)));
-        CHECK(untouched.open(QIODevice::ReadOnly) && untouched.readAll() == "unstaged content must remain unstaged\n");
-        untouched.close();
-        checkConversionCleanup(repo);
-    });
+    for (const bool validUtf8 : {true, false}) {
+        suite.run(std::string("literal conflict staging preserves every unrelated staged entry: ")
+                      + (validUtf8 ? "UTF-8 names" : "non-UTF-8 names"),
+                  [validUtf8] { stageLiteralConflicts(validUtf8); });
+    }
 }
 
 void addPathAdmissionCases(test_support::Suite &suite)
 {
-    suite.run("enumerated and staged paths retain special and non-UTF-8 bytes", [] {
-        Repository repo;
-        CHECK(QDir(repo.root()).mkdir("nested"));
-        GitAdapter adapter(repo.program());
-        const auto names = oddPaths();
-        writeFile(repo.path("a.txt"), "must remain untracked\n");
-        writeFile(repo.path("b.txt"), "must remain untracked\n");
-        QByteArray rules = "* truce-path\n";
-        for (const auto &name : names) {
-            if (QString::fromUtf8(name).toUtf8() != name) rules += name + " text eol=crlf\n";
-        }
-        writeFile(repo.path(".gitattributes"), rules);
-        const auto untouched = repo.git({"ls-files", "--stage", "-z", "--", "tracked.txt"});
-        for (const auto &name : names) {
-            repo.writePath(name, "literal content\n");
-            const auto decoy = QString::fromUtf8(name).toUtf8();
-            if (decoy != name) repo.writePath(decoy, "display decoy must remain untracked\n");
-            const QByteArray identity(name.constData(), name.size());
-            CHECK(!displayPath(name).isEmpty() && name == identity);
-            const auto result = run(adapter, repo.request(Operation::StageFile, name));
-            CHECK(result.outcome == Outcome::Success && result.exitCode == 0);
-            CHECK(result.mutation == Mutation::ObservedChanged && result.indexBefore.isEmpty());
-            const auto inspected = run(adapter, repo.request(Operation::InspectIndex, name));
-            CHECK(inspected.outcome == Outcome::Success && inspected.standardOutput == result.indexAfter);
-            CHECK(inspected.indexEntries.size() == 1 && inspected.indexEntries.front().path == name);
-            const auto &entry = inspected.indexEntries.front();
-            CHECK(entry.stage == 0 && entry.mode == "100644");
-            CHECK(result.indexAfter.endsWith('\t' + name + QByteArray(1, '\0')));
-            CHECK(repo.git({"cat-file", "blob", QString::fromLatin1(entry.objectId)}) == "literal content\n");
-            const auto attributes = run(adapter, repo.request(Operation::ReadAttributes, name));
-            CHECK(attributes.outcome == Outcome::Success);
-            CHECK(attributes.standardOutput.contains(name + QByteArray("\0truce-path\0set\0", 16)));
-            auto request = repo.request(Operation::MaterializeSource, name);
-            request.objectId = entry.objectId;
-            const auto source = run(adapter, request);
-            CHECK(source.outcome == Outcome::Success);
-            CHECK(source.standardOutput == (decoy == name ? "literal content\n" : "literal content\r\n"));
-            const auto all = repo.git({"ls-files", "--stage", "-z"});
-            CHECK(all.contains(result.indexAfter));
-            if (decoy != name) CHECK(!all.contains('\t' + decoy + QByteArray(1, '\0')));
-        }
-        CHECK(displayPath(QByteArray("odd-") + char(0xff) + ".txt") == "odd-\\xff.txt");
-        CHECK(displayPath("odd-\\xff.txt") == "odd-\\\\xff.txt");
-        CHECK(displayPath("a\tb\nc") == "a\\tb\\nc");
-        CHECK(displayPath(QByteArray::fromHex("636166c3a92e747874")) == QString::fromUtf8("caf\xc3\xa9.txt"));
-        CHECK(repo.git({"ls-files", "--stage", "-z", "--", "a.txt", "b.txt"}).isEmpty());
-        CHECK(repo.git({"ls-files", "--stage", "-z", "--", "tracked.txt"}) == untouched);
-        const auto unchanged = run(adapter, repo.request(Operation::StageFile, ":leading.txt"));
-        CHECK(unchanged.outcome == Outcome::Success && unchanged.mutation == Mutation::ObservedUnchanged);
-    });
+    for (const bool validUtf8 : {true, false}) {
+        suite.run(std::string("enumerated and staged paths retain special bytes: ")
+                      + (validUtf8 ? "UTF-8 names" : "non-UTF-8 names"),
+                  [validUtf8] { stageEnumeratedPaths(validUtf8); });
+    }
     suite.run("invalid operands cannot reach Git or mutate the fixture", [] {
         Repository repo;
         GitAdapter adapter(repo.program());
@@ -630,6 +652,11 @@ void addPathAdmissionCases(test_support::Suite &suite)
             const auto result = run(adapter, repo.request(Operation::StageFile, path));
             CHECK(result.outcome == Outcome::Rejected && result.mutation == Mutation::NotAttempted);
         }
+    });
+    suite.run("a symbolic link with a non-UTF-8 name is not staged", [] {
+        Repository repo;
+        repo.requireNonUtf8Names();
+        GitAdapter adapter(repo.program());
         const QByteArray raw = QByteArray("link-") + char(0xff);
         const auto link = QFile::encodeName(repo.root()) + '/' + raw;
         CHECK(::symlink(QFile::encodeName(repo.path("tracked.txt")).constData(), link.constData()) == 0);
@@ -673,7 +700,8 @@ void addPathAdmissionCases(test_support::Suite &suite)
         GitAdapter adapter(repo.program());
         writeFile(repo.path("tracked.txt"), "new\n");
         const auto result = run(adapter, repo.request(Operation::StageFile, "tracked.txt"));
-        CHECK(result.outcome == Outcome::Success && result.mutation == Mutation::ObservedChanged);
+        CHECK_EQ(ending(result), Outcome::Success);
+        CHECK(result.mutation == Mutation::ObservedChanged);
         CHECK(repo.git({"show", ":tracked.txt"}) == "new\n");
         CHECK(other.git({"ls-files", "--stage", "-z"}) == otherBefore);
         CHECK(!QFile::exists(other.path("redirected-index")));
@@ -696,8 +724,8 @@ void addFilterPolicyCases(test_support::Suite &suite)
                                     QByteArray(kind) == "required" ? "true" : "touch .helper-ran; cat"});
                           GitAdapter adapter(repo.program());
                           // Policy inspection and raw identity reads never invoke filters.
-                          CHECK(run(adapter, repo.request(Operation::ReadAttributes, "tracked.txt")).outcome
-                                == Outcome::Success);
+                          CHECK_EQ(ending(run(adapter, repo.request(Operation::ReadAttributes, "tracked.txt"))),
+                                   Outcome::Success);
                           auto raw = repo.request(Operation::ReadObject);
                           raw.objectId = blob;
                           CHECK(run(adapter, raw).standardOutput == "before\n");
@@ -734,7 +762,9 @@ void addFilterPolicyCases(test_support::Suite &suite)
         writeFile(repo.path(".gitattributes"), "other.txt filter=unused\ntracked.txt text eol=crlf\n");
         auto source = repo.request(Operation::MaterializeSource, "tracked.txt");
         source.objectId = blob;
-        CHECK(run(adapter, source).standardOutput == "before\r\n");
+        const auto materialized = run(adapter, source);
+        CHECK_EQ(ending(materialized), Outcome::Success);
+        CHECK(materialized.standardOutput == "before\r\n");
         TextConversion conversion(repo.program());
         const auto decoded = run(conversion, textRequest(repo, TextOperation::ReadSource, blob));
         CHECK(decoded.outcome == Outcome::Success && decoded.text);
@@ -748,7 +778,7 @@ void addFilterPolicyCases(test_support::Suite &suite)
         CHECK(prepared.text->document.originalBytes == "after\r\n" && prepared.text->canonicalBytes == "after\n");
         CHECK(run(adapter, repo.request(Operation::CheckParentStaging, "tracked.txt")).outcome == Outcome::Success);
         writeFile(repo.path("tracked.txt"), "after\r\n");
-        CHECK(run(adapter, repo.request(Operation::StageFile, "tracked.txt")).outcome == Outcome::Success);
+        CHECK_EQ(ending(run(adapter, repo.request(Operation::StageFile, "tracked.txt"))), Outcome::Success);
         CHECK(repo.git({"show", ":tracked.txt"}) == "after\n");
         auto verify = textRequest(repo, TextOperation::VerifyPublished, {});
         verify.expected = prepared.text;
@@ -772,7 +802,7 @@ void addFilterPolicyCases(test_support::Suite &suite)
             auto request = repo.request(operation, "tracked.txt");
             request.directory = repo.path("subdirectory");
             if (operation == Operation::MaterializeSource) request.objectId = blob;
-            CHECK(run(adapter, request).outcome == Outcome::Success);
+            CHECK_EQ(ending(run(adapter, request)), Outcome::Success);
         }
         CHECK(!QFile::exists(repo.path(".helper-ran")));
     });
@@ -789,7 +819,7 @@ void addLocalHelperPolicyCases(test_support::Suite &suite)
             const auto before = repo.git({"ls-files", "--stage", "-z"});
             GitAdapter adapter(repo.program());
             writeFile(repo.path(QString(hooksPath) + "/pre-commit"), "#!/bin/sh\ntouch .hook-ran\n", true);
-            CHECK(run(adapter, repo.request(Operation::StageFile, "tracked.txt")).outcome == Outcome::Success);
+            CHECK_EQ(ending(run(adapter, repo.request(Operation::StageFile, "tracked.txt"))), Outcome::Success);
             const auto hook = repo.path(QString(hooksPath) + "/post-index-change");
             writeFile(hook, "#!/bin/sh\ntouch .hook-ran\n", true);
             for (const auto operation : {Operation::CheckParentStaging, Operation::StageFile}) {
@@ -805,7 +835,7 @@ void addLocalHelperPolicyCases(test_support::Suite &suite)
             CHECK(QFile::setPermissions(hook, QFileDevice::ReadOwner | QFileDevice::WriteOwner));
             CHECK(run(adapter, repo.request(Operation::CheckParentStaging, "tracked.txt")).outcome == Outcome::Success);
             repo.git({"config", "core.hooksPath", "/dev/null"});
-            CHECK(run(adapter, repo.request(Operation::StageFile, "tracked.txt")).outcome == Outcome::Success);
+            CHECK_EQ(ending(run(adapter, repo.request(Operation::StageFile, "tracked.txt"))), Outcome::Success);
         });
     }
     suite.run("core.fsmonitor blocks parent staging and staging but no read", [] {
@@ -822,7 +852,7 @@ void addLocalHelperPolicyCases(test_support::Suite &suite)
             if (operation == Operation::ReadObject || operation == Operation::MaterializeSource)
                 request.objectId = blob;
             if (operation == Operation::CanonicalizeText) request.input = "before\n";
-            CHECK(run(adapter, request).outcome == Outcome::Success);
+            CHECK_EQ(ending(run(adapter, request)), Outcome::Success);
         }
         for (const auto operation : {Operation::CheckParentStaging, Operation::StageFile}) {
             const auto result = run(adapter, repo.request(operation, "tracked.txt"));
@@ -832,7 +862,7 @@ void addLocalHelperPolicyCases(test_support::Suite &suite)
         CHECK(!QFile::exists(repo.path(".monitor-ran")));
         repo.git({"config", "core.fsmonitor", "false"});
         CHECK(repo.git({"ls-files", "--stage", "-z"}) == before);
-        CHECK(run(adapter, repo.request(Operation::StageFile, "tracked.txt")).outcome == Outcome::Success);
+        CHECK_EQ(ending(run(adapter, repo.request(Operation::StageFile, "tracked.txt"))), Outcome::Success);
     });
 }
 
@@ -851,7 +881,7 @@ void addObjectStoragePolicyCases(test_support::Suite &suite)
         auto request = repo.request(Operation::InspectIndex, "tracked.txt");
         request.directory = clone;
         GitAdapter adapter(repo.program());
-        CHECK(run(adapter, request).outcome == Outcome::Success);
+        CHECK_EQ(ending(run(adapter, request)), Outcome::Success);
         writeFile(alternates, "# shared with base\n" + alternatePath);
         CHECK(repo.git({"-C", clone, "cat-file", "-t", "HEAD"}) == "commit\n");
         CHECK(repo.git({"-C", clone, "ls-files", "--stage", "-z"}) == repo.git({"ls-files", "--stage", "-z"}));
@@ -867,7 +897,8 @@ void addObjectStoragePolicyCases(test_support::Suite &suite)
                 operation == Operation::ReadObject || operation == Operation::MaterializeSource ? blob : QByteArray{};
             request.input = operation == Operation::CanonicalizeText ? "before\n" : "";
             const auto result = run(adapter, request);
-            CHECK(result.outcome == Outcome::Success && result.exitCode == 0);
+            CHECK_EQ(ending(result), Outcome::Success);
+            CHECK_EQ(result.exitCode, 0);
             if (operation == Operation::ReadObject || operation == Operation::MaterializeSource) {
                 CHECK(result.standardOutput == "before\n");
             }
@@ -908,7 +939,8 @@ void addParentAndFailureCases(test_support::Suite &suite)
             CHECK(repo.git({"show", ":tracked.txt"}) == "resolved\n");
             GitAdapter adapter(repo.program());
             const auto acknowledged = run(adapter, repo.request(Operation::InspectIndex, "tracked.txt"));
-            CHECK(acknowledged.outcome == Outcome::Success && acknowledged.indexEntries.size() == 1);
+            CHECK_EQ(ending(acknowledged), Outcome::Success);
+            CHECK(acknowledged.indexEntries.size() == 1);
             CHECK(acknowledged.indexEntries.first().stage == 0);
             CHECK(acknowledged.indexEntries.first().objectId
                   == repo.git({"hash-object", "--stdin"}, "resolved\n").trimmed());
@@ -974,7 +1006,7 @@ void addParentAndFailureCases(test_support::Suite &suite)
         // A later request's result is queued behind anything the destroyed adapter posted, so its
         // arrival shows that no completion of the destroyed adapter is still on its way.
         GitAdapter later(repo.program());
-        CHECK(run(later, repo.request(Operation::InspectIndex, "tracked.txt")).outcome == Outcome::Success);
+        CHECK_EQ(ending(run(later, repo.request(Operation::InspectIndex, "tracked.txt"))), Outcome::Success);
         CHECK(completions == 0);
         CHECK(repo.git({"ls-files", "--stage", "-z"}) == before);
     });
@@ -1275,7 +1307,7 @@ void addRunnerAndEnvelopeCases(test_support::Suite &suite)
             CHECK(!result.outputIncomplete && result.mutation == Mutation::NotAttempted);
             if (inputSize == 2000000) {
                 const auto expected = canonicalBlock.repeated(inputSize / inputBlock.size());
-                CHECK(result.outcome == Outcome::Success);
+                CHECK_EQ(ending(result), Outcome::Success);
                 CHECK(result.standardOutput == request.input && result.canonicalBytes == expected);
                 CHECK(result.canonicalObjectId
                       == repo.git({"hash-object", "--no-filters", "--stdin"}, expected).trimmed());
@@ -1302,7 +1334,8 @@ void addRunnerAndEnvelopeCases(test_support::Suite &suite)
         const auto expected = repo.git({"hash-object", "--no-filters", "--stdin"}, request.input).trimmed();
         GitAdapter adapter(repo.program());
         const auto result = run(adapter, request);
-        CHECK(result.outcome == Outcome::Success && !result.outputIncomplete);
+        CHECK_EQ(ending(result), Outcome::Success);
+        CHECK(!result.outputIncomplete);
         CHECK(result.standardOutput == request.input && result.canonicalBytes == request.input);
         CHECK(result.canonicalObjectId == expected && result.mutation == Mutation::NotAttempted);
         CHECK(repo.git({"count-objects", "-v"}) == objects);
@@ -1327,7 +1360,7 @@ void addRunnerAndEnvelopeCases(test_support::Suite &suite)
         CHECK(classified.conflicts.front().editable());
         CHECK_EQ(classified.conflicts.front().sources.size(), 3);
         const auto staged = run(adapter, repo.request(Operation::StageFile, "tracked.txt"));
-        CHECK_EQ(staged.outcome, Outcome::Success);
+        CHECK_EQ(ending(staged), Outcome::Success);
         CHECK_EQ(staged.mutation, Mutation::ObservedChanged);
         const auto expected = repo.git({"hash-object", "--stdin"}, "manual result\n").trimmed();
         CHECK_EQ(expected.size(), 64);
@@ -1361,7 +1394,7 @@ void addRunnerAndEnvelopeCases(test_support::Suite &suite)
                       writeFile(repo.path("tracked.txt"), "after\n");
                       GitAdapter adapter(repo.program(executable));
                       const auto staged = run(adapter, repo.request(Operation::StageFile, "tracked.txt"));
-                      CHECK_EQ(staged.outcome, Outcome::Success);
+                      CHECK_EQ(ending(staged), Outcome::Success);
                       CHECK_EQ(staged.exitCode, 0);
                       CHECK_EQ(staged.mutation, Mutation::ObservedChanged);
                       CHECK(!staged.outputIncomplete && staged.problem.isEmpty());
@@ -1371,12 +1404,12 @@ void addRunnerAndEnvelopeCases(test_support::Suite &suite)
                       }
                       CHECK_NE(staged.indexBefore, staged.indexAfter);
                       const auto read = run(adapter, repo.readRequest());
-                      CHECK_EQ(read.outcome, Outcome::Success);
+                      CHECK_EQ(ending(read), Outcome::Success);
                       CHECK_EQ(read.exitCode, 0);
                       CHECK_EQ(read.mutation, Mutation::NotAttempted);
                       CHECK(!read.outputIncomplete);
                       const auto inspected = run(adapter, repo.request(Operation::InspectIndex, "tracked.txt"));
-                      CHECK_EQ(inspected.outcome, Outcome::Success);
+                      CHECK_EQ(ending(inspected), Outcome::Success);
                       CHECK_EQ(inspected.indexEntries.size(), 1);
                       CHECK_EQ(inspected.indexEntries.front().path, QByteArray("tracked.txt"));
                       CHECK_EQ(inspected.indexEntries.front().stage, 0u);

@@ -16,9 +16,15 @@ the tool `git mergetool` runs in the adapter's parent staging cases.
 
 The suites run the fixture Git that `tests/fixtures/FixtureGit.h` selects:
 `BRANCH_TRUCE_TEST_GIT` when set to an absolute path, else the first `git` on
-`PATH`, else `/usr/bin/git`. `git.adapter` prints the selected executable and
-version and checks the Git 2.43 compatibility floor. The adapter was exercised
-with Git 2.43.0; no additional Git version was exercised.
+`PATH`, else `/usr/bin/git`. On macOS, `packaging/macos/ci-build.sh` puts a
+link to Apple's Git first on `PATH` for ctest: the Command Line Tools git when
+the adapter trusts it, else `/usr/bin/git`. It also sets
+`BRANCH_TRUCE_TEST_SLOWNESS`, which multiplies the shared waits in
+`tests/fixtures/EventLoop.h`, because each Git call is much slower there. Set it
+when you run the suites on another slow host. `git.adapter` prints
+the selected executable and version and checks the Git 2.43 compatibility
+floor. The adapter was exercised with Git 2.43.0; no additional Git version was
+exercised.
 
 Run from the checkout root:
 
@@ -41,9 +47,11 @@ supported merge/rebase work, alongside corrupt operation metadata.
 Classification covers missing stages, add/add, regular and executable modes,
 unsupported source types including stage 1, result topology, text conversion
 and unverifiable provenance. Literal path cases include whitespace, newlines,
-leading dashes, pathspec-like names and non-UTF-8 bytes. Each selected conflict
-is staged while every other index entry is compared byte for byte, including
-an unrelated executable entry whose working content differs from its index.
+leading dashes, pathspec-like names and non-UTF-8 bytes. The cases with
+non-UTF-8 names skip when the file system refuses such names, as APFS does.
+Each selected conflict is staged while every other index entry is compared byte
+for byte, including an unrelated executable entry whose working content differs
+from its index.
 
 Sentinel files detect custom filter, hook, monitor or lazy-fetch execution.
 Guards are checked before materialization, clean conversion, staging and the

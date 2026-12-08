@@ -2,6 +2,7 @@
 #include "ConflictClassifier.h"
 #include "GitParsing.h"
 #include "core/ResourceLimits.h"
+#include "storage/FileTimes.h"
 
 #include <QFile>
 #include <QSet>
@@ -47,10 +48,12 @@ bool sameSnapshot(const Result &before, const Result &after)
 // not a failure here; the session holds such a file until the user loads it.
 SnapshotFileIdentity fileIdentity(const struct stat &info)
 {
-    return {static_cast<std::uint64_t>(info.st_dev),        static_cast<std::uint64_t>(info.st_ino),
-            static_cast<std::uint32_t>(info.st_mode),       static_cast<std::int64_t>(info.st_size),
-            static_cast<std::int64_t>(info.st_mtim.tv_sec), static_cast<std::int64_t>(info.st_mtim.tv_nsec),
-            static_cast<std::int64_t>(info.st_ctim.tv_sec), static_cast<std::int64_t>(info.st_ctim.tv_nsec)};
+    const auto modified = storage::modificationTime(info);
+    const auto changed = storage::changeTime(info);
+    return {static_cast<std::uint64_t>(info.st_dev),    static_cast<std::uint64_t>(info.st_ino),
+            static_cast<std::uint32_t>(info.st_mode),   static_cast<std::int64_t>(info.st_size),
+            static_cast<std::int64_t>(modified.tv_sec), static_cast<std::int64_t>(modified.tv_nsec),
+            static_cast<std::int64_t>(changed.tv_sec),  static_cast<std::int64_t>(changed.tv_nsec)};
 }
 enum class ResultRead { Success, UnsupportedTopology, Failed };
 ResultRead readResult(const QString &root, const QByteArray &path, QByteArray &bytes, SnapshotFileIdentity &identity)

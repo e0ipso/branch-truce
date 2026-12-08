@@ -5,7 +5,7 @@
   </picture>
 </h1>
 
-A standalone text conflict resolver for Git on Linux and KDE. Review captured sources beside an editable result, track each file in the sidebar and return to your merge or rebase. Works offline, with no account.
+A standalone text conflict resolver for Git on Linux and KDE, and on macOS with Apple silicon. Review captured sources beside an editable result, track each file in the sidebar and return to your merge or rebase. Works offline, with no account.
 
 **[Download](https://github.com/e0ipso/branch-truce/releases/latest)** · **[Get started](#use-it)** · **[Set up git mergetool](docs/mergetool.md#register-the-tool)**
 
@@ -67,6 +67,18 @@ sudo pacman -U ./branch-truce-*-x86_64.pkg.tar.zst
 ```
 
 Dated offscreen container results cover native package installation, smoke launch, upgrade and removal; those results apply to the recorded revisions. The user reports that the Kubuntu DEB also installs and works on Tuxedo OS; there is no separate Tuxedo release build. Container checks and that report do not establish compatibility across real desktop versions. See [target platforms](docs/target-platforms.md), the dated [desktop validation record](docs/platform-validation.md), or [build from source](docs/build.md).
+
+### macOS
+
+Download `branch-truce-<version>-arm64.dmg` from the [latest release](https://github.com/e0ipso/branch-truce/releases/latest). It needs macOS 13.3 or later on Apple silicon. Open the image and drag Branch Truce to `/Applications`.
+
+The app is not signed, so macOS blocks it the first time. On macOS 13 and 14, right-click `Branch Truce.app` and choose Open. On macOS 15 and later, try to open it once, then open System Settings → Privacy & Security and choose Open Anyway. On any version you can instead remove the quarantine attribute:
+
+```sh
+xattr -d com.apple.quarantine "/Applications/Branch Truce.app"
+```
+
+CI builds and tests the macOS app. The user reports that the `.dmg` works on an Apple silicon Mac (2026-12-08); see [target platforms](docs/target-platforms.md#macos-arm64). To use it with Git, follow [Use Branch Truce on macOS](docs/mergetool.md#use-it-on-macos).
 
 ## Use it
 

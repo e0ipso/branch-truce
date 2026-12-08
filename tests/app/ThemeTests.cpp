@@ -8,8 +8,9 @@
 //   branch_truce_theme_tests cost                typing and scrolling stay inside their limits
 //
 // Each mode sets up the style and icon themes as src/app/main.cpp does, so the scene looks as
-// it does in the app. A check that cannot apply on this host, such as the icon check without a
-// Breeze icon theme, exits 77 with the reason, and ctest reports it as skipped.
+// it does in the app. A check that cannot apply on this host, such as the icon check on Linux
+// without a Breeze icon theme, exits 77 with the reason, and ctest reports it as skipped. Outside
+// Linux the Breeze icons are compiled in, so the icon check fails without them.
 //
 // To see a check fail, give it a broken copy of the BranchTruce module. Copy the qmldir and
 // qmltypes from build/desktop/src/ui/BranchTruce and the QML files of src/ui into <dir>/BranchTruce,
@@ -25,6 +26,7 @@
 #include "fixtures/AppSession.h"
 #include "fixtures/ChoiceFile.h"
 #include "fixtures/GitOnPath.h"
+#include "fixtures/OffscreenFonts.h"
 #include "fixtures/QuickScene.h"
 #include "fixtures/performance/TypingTrace.h"
 #include "highlighting/PaneHighlighter.h"
@@ -163,10 +165,16 @@ int checkIcons(const QString &listPath)
     Scene scene(test_support::batchFile());
     const auto themes = breezeThemes();
     if (themes.isEmpty()) {
-        std::cout << "SKIP icons: no Breeze icon theme (breeze/index.theme) under "
-                  << QIcon::themeSearchPaths().join(QStringLiteral(", ")).toStdString()
+        const auto searched = QIcon::themeSearchPaths().join(QStringLiteral(", ")).toStdString();
+#ifdef Q_OS_LINUX
+        std::cout << "SKIP icons: no Breeze icon theme (breeze/index.theme) under " << searched
                   << "; install breeze-icon-theme to run this check\n";
         return kSkipped;
+#else
+        std::cerr << "FAIL icons: no Breeze icon theme (breeze/index.theme) under " << searched
+                  << "; the controller library compiles it in under :/icons\n";
+        return 1;
+#endif
     }
     test_support::Suite suite("ThemeTests icons");
     suite.run("the icon list names icons", [&] { CHECK(!names.empty()); });
@@ -728,6 +736,7 @@ try {
     // The English catalog supplies the plural forms these checks read.
     branch_truce::installTranslations(application);
     QCoreApplication::setApplicationName("BranchTruceThemeTests");
+    test_support::useMacFixedWidthFont();
     if (QGuiApplication::platformName() != QStringLiteral("offscreen")) {
         std::cerr << "run with QT_QPA_PLATFORM=offscreen, not " << QGuiApplication::platformName().toStdString()
                   << '\n';

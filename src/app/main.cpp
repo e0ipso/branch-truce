@@ -6,6 +6,7 @@
 #include "Translations.h"
 #include "core/BuildInfo.h"
 #include "mergetool/MergetoolLauncher.h"
+#include "storage/Pipe.h"
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
@@ -21,7 +22,6 @@
 #include <QTimer>
 #include <algorithm>
 #include <csignal>
-#include <fcntl.h>
 #include <unistd.h>
 
 namespace {
@@ -31,7 +31,7 @@ namespace {
 int signalPipe[2]{-1, -1};
 void quitOnSignals(QCoreApplication &application)
 {
-    if (::pipe2(signalPipe, O_CLOEXEC | O_NONBLOCK) != 0) return;
+    if (!branch_truce::storage::openPipe(signalPipe, branch_truce::storage::PipeMode::NonBlocking)) return;
     struct sigaction action{};
     action.sa_handler = [](int) {
         const char byte = 1;
@@ -78,12 +78,18 @@ int main(int argc, char *argv[])
     // Matches the installed desktop entry so Plasma shows its name and icon.
     QGuiApplication::setDesktopFileName(QStringLiteral(BRANCH_TRUCE_APP_ID));
     branch_truce::selectIconThemes();
+#ifndef Q_OS_LINUX
+    // No freedesktop icon theme here: the app icon comes from the resources that
+    // src/app/CMakeLists.txt compiles in.
+    QApplication::setWindowIcon(QIcon(QStringLiteral(":/branch-truce/icons/" BRANCH_TRUCE_APP_ID ".svg")));
+#else
     // An installed icon wins. Isolated launches and the build tree have none, so the
     // bundled symbol keeps the window and its taskbar entry from going blank.
     auto applicationIcon = QIcon::fromTheme(QStringLiteral(BRANCH_TRUCE_APP_ID));
     if (applicationIcon.isNull())
         applicationIcon = QIcon(QStringLiteral(":/branch-truce/icons/branch-truce-symbol.svg"));
     QApplication::setWindowIcon(applicationIcon);
+#endif
     const auto version = branch_truce::version();
     QCoreApplication::setApplicationVersion(QString::fromUtf8(version.data(), static_cast<qsizetype>(version.size())));
     QCommandLineParser parser;

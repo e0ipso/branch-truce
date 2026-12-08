@@ -37,5 +37,5 @@ _None yet._
 - Open [**Runtime QML and plugin package dependencies**](map-runtime-qml-and-plugin-package-dependencies.md) — Imported QML modules, styles and plugins need explicit package dependencies and inspection coverage.
 ### #platform
 - Open [**Desktop comparison and workflow integration**](../../architecture/desktop-baseline/map-desktop-comparison-and-workflow-integration.md) — The technical specification defines comparison, app drafts, publication and mergetool integration.
-- Open [**Desktop platform and implementation stack**](../../architecture/desktop-baseline/map-desktop-platform-and-implementation-stack.md) — C++20, Qt Quick and Kirigami define the native Linux desktop stack and its platform baseline.
+- Open [**Desktop platform and implementation stack**](../../architecture/desktop-baseline/map-desktop-platform-and-implementation-stack.md) — C++20, Qt Quick and Kirigami define the native Linux and macOS arm64 desktop stack and its platform baseline.
 - Open [**Editing and recovery resource envelope**](../../architecture/desktop-baseline/map-editing-and-recovery-resource-envelope.md) — Text, metadata, history, destination and recovery limits preserve unfinished work on refusal.

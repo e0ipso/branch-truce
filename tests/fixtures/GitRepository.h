@@ -23,8 +23,11 @@
 #include <QStringList>
 #include <QTemporaryDir>
 
+#include <cerrno>
+#include <fcntl.h>
 #include <stdexcept>
 #include <string>
+#include <unistd.h>
 
 namespace test_support {
 
@@ -115,6 +118,25 @@ public:
     }
     // Records a raw-named entry a case created some other way, such as a symbolic link.
     void adoptRawPath(const QByteArray &native) { rawFiles_.append(native); }
+    // Whether the worktree's file system accepts a file name that is not valid UTF-8. APFS
+    // refuses one with EILSEQ. Any other error fails the case.
+    bool acceptsNonUtf8Names() const
+    {
+        const auto probe = QFile::encodeName(root_) + "/.name-probe-" + char(0xff);
+        const int fd = ::open(probe.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd < 0) {
+            const int error = errno;
+            CHECK_EQ(error, EILSEQ);
+            return false;
+        }
+        CHECK(::close(fd) == 0 && ::unlink(probe.constData()) == 0);
+        return true;
+    }
+    // Ends the case as skipped when the worktree's file system refuses such names.
+    void requireNonUtf8Names() const
+    {
+        if (!acceptsNonUtf8Names()) skip("the file system refuses file names that are not valid UTF-8");
+    }
     // Removes the worktree and everything in it now. Returns whether it is gone.
     bool remove()
     {

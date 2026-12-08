@@ -19,12 +19,14 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QTemporaryDir>
+#include <QTextStream>
 #include <QTimer>
 
 #include <csignal>
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <exception>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -170,9 +172,20 @@ class ParentProcess : public QProcess {
 public:
     ~ParentProcess() override
     {
-        if (state() == QProcess::NotRunning) return;
-        ::kill(-static_cast<pid_t>(processId()), SIGKILL);
-        waitForFinished(5000);
+        const bool running = state() != QProcess::NotRunning;
+        if (running) {
+            ::kill(-static_cast<pid_t>(processId()), SIGKILL);
+            waitForFinished(5000);
+        }
+        // A failed case unwinds through here. Git's output, with the launcher's standard error,
+        // then says how far the run got, for example that the launcher never attached.
+        if (std::uncaught_exceptions() > 0) {
+            QTextStream(stderr) << "git mergetool "
+                                << (running ? QStringLiteral("was still running")
+                                            : QStringLiteral("exited %1").arg(exitCode()))
+                                << ":\n"
+                                << readAllStandardError() << readAllStandardOutput() << '\n';
+        }
     }
     // Delivers a signal to every process in the parent's group, like a terminal interrupt.
     void signalGroup(int signal) const
@@ -190,10 +203,14 @@ inline std::unique_ptr<ParentProcess> startParent(const ParentRepository &repo, 
     auto process = std::make_unique<ParentProcess>();
     process->setProcessEnvironment(repo.environment);
     process->setWorkingDirectory(repo.root);
-    // setsid replaces itself with Git when, as here, its caller is not a group leader.
-    process->start("/usr/bin/setsid",
-                   QStringList{"--wait", test_support::gitExecutable(), "--no-pager", "--literal-pathspecs",
-                               "mergetool", "--no-prompt", QStringLiteral("--tool=%1").arg(QLatin1String(tool)), "--"}
+    // Git leads a new session. QProcess forks a child that is not a group leader, so setsid
+    // succeeds; if it fails, the child exits before Git runs.
+    process->setChildProcessModifier([] {
+        if (::setsid() == -1) ::_exit(127);
+    });
+    process->start(test_support::gitExecutable(),
+                   QStringList{"--no-pager", "--literal-pathspecs", "mergetool", "--no-prompt",
+                               QStringLiteral("--tool=%1").arg(QLatin1String(tool)), "--"}
                        + paths);
     CHECK(process->waitForStarted(5000));
     return process;

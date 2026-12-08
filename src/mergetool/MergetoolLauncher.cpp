@@ -22,6 +22,11 @@
 #include <optional>
 #include <sys/stat.h>
 #include <unistd.h>
+#if defined(Q_OS_MACOS)
+#include <cstdint>
+#include <cstdlib>
+#include <mach-o/dyld.h>
+#endif
 
 namespace branch_truce {
 namespace {
@@ -145,6 +150,7 @@ QString resolvedRefusal(const git::GitProgram &git, const QByteArray &mergedPath
     return {};
 }
 
+#if defined(Q_OS_LINUX)
 // Once a package upgrade replaces or removes the running file, Linux names the
 // running image "<path> (deleted)" in /proc/self/exe, and Qt returns that name
 // from applicationFilePath(). Start whatever is installed at the original path
@@ -170,6 +176,26 @@ std::optional<QString> guiProgram(QString *error)
     *error = Text::tr("%1 was removed after this launcher started, so it cannot start Branch Truce.").arg(installed);
     return std::nullopt;
 }
+#elif defined(Q_OS_MACOS)
+// macOS keeps the path this launcher started from, which can be a link, even
+// after an upgrade replaces or removes the file there. Start whatever is
+// installed at that path, with links resolved, or fail at once when nothing is.
+std::optional<QString> guiProgram(QString *error)
+{
+    QByteArray path(PATH_MAX, '\0');
+    auto size = static_cast<uint32_t>(path.size());
+    if (::_NSGetExecutablePath(path.data(), &size) != 0) return QCoreApplication::applicationFilePath();
+    QByteArray resolved(PATH_MAX, '\0');
+    if (::realpath(path.constData(), resolved.data())) path = resolved;
+    auto installed = QFile::decodeName(path.constData());
+    const QFileInfo program(installed);
+    if (program.isFile() && program.isExecutable()) return installed;
+    *error = Text::tr("%1 was removed after this launcher started, so it cannot start Branch Truce.").arg(installed);
+    return std::nullopt;
+}
+#else
+#error "guiProgram needs this platform's running executable path"
+#endif
 
 // waitForConnected returns at once when no server exists, so retries are
 // timed in wall-clock slices. After the GUI starts, the launcher retries for

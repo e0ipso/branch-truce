@@ -1,0 +1,12 @@
+# The KDE Craft blueprints that the macOS build installs into the Craft root, one per line, with
+# packaging/macos/craft.sh. Craft adds their dependencies. The blueprints are from
+# craft-blueprints-kde. Their versions follow the revisions in packaging/macos/CraftSettings.ini.
+#
+# The Breeze icon theme files are not here: the Craft breeze-icons blueprint installs only a compiled
+# icon library on macOS. packaging/macos/breeze-icons.sh gets the theme files instead.
+kde/frameworks/extra-cmake-modules
+libs/qt6/qtbase
+libs/qt6/qtdeclarative
+libs/qt6/qtsvg
+kde/frameworks/tier1/kirigami
+kde/frameworks/tier1/syntax-highlighting

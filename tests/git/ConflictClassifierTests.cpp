@@ -101,7 +101,8 @@ void runClassificationScenario(const QByteArray &scenario, ConflictSupport expec
     const auto objects = repo.git({"count-objects", "-v"});
     ConflictClassifier classifier(repo.program());
     const auto result = run(classifier, {repo.root(), 71, 93});
-    CHECK(result.outcome == Outcome::Success && result.repository.supported && result.conflicts.size() == 1);
+    CHECK_EQ(ending(result), Outcome::Success);
+    CHECK(result.repository.supported && result.conflicts.size() == 1);
     const auto &conflict = result.conflicts.front();
     CHECK(conflict.path == "tracked.txt" && conflict.support == expected);
     CHECK(conflict.editable() == (expected == ConflictSupport::SupportedText));
@@ -126,6 +127,51 @@ void runClassificationScenario(const QByteArray &scenario, ConflictSupport expec
         CHECK(outside.open(QIODevice::ReadOnly) && outside.readAll() == "do not follow\n");
     }
 }
+
+// Classifies a merge of every name of oddPaths(validUtf8). The last name has binary content, so
+// it is the only one that is not offered.
+void classifyLiteralNames(bool validUtf8)
+{
+    Repository repo;
+    if (!validUtf8) repo.requireNonUtf8Names();
+    repo.git({"config", "user.name", "Branch Truce Tests"});
+    repo.git({"config", "user.email", "tests@example.invalid"});
+    CHECK(QDir(repo.root()).mkdir("nested"));
+    auto names = oddPaths(validUtf8);
+    names.prepend("tracked.txt");
+    for (const auto &name : names) repo.writePath(name, "base\n");
+    repo.git({"add", "--", "."});
+    commitFixture(repo, "literal base");
+    repo.git({"checkout", "--quiet", "-b", "side"});
+    for (const auto &name : names)
+        repo.writePath(name, name == names.last() ? QByteArray(1, char(0xff)) : QByteArray("side\n"));
+    commitFixture(repo, "literal side");
+    repo.git({"checkout", "--quiet", "main"});
+    for (const auto &name : names) repo.writePath(name, "main\n");
+    commitFixture(repo, "literal main");
+    repo.git({"merge", "--no-edit", "side"}, {}, 1);
+    for (const auto &name : names) repo.writePath(name, "manual UTF-8 \xc3\xa9\n");
+    const auto before = repo.git({"ls-files", "--stage", "-z"});
+    ConflictClassifier classifier(repo.program());
+    const auto result = run(classifier, {repo.root(), 71, 93});
+    CHECK_EQ(ending(result), Outcome::Success);
+    CHECK_EQ(result.conflicts.size(), names.size());
+    QSet<QByteArray> seen;
+    for (const auto &conflict : result.conflicts) {
+        CHECK(names.contains(conflict.path) && !seen.contains(conflict.path));
+        seen.insert(conflict.path);
+        CHECK(conflict.stages.size() == 3);
+        if (conflict.path == names.last()) {
+            CHECK(conflict.support == ConflictSupport::UnsupportedText && !conflict.editable());
+            CHECK(!conflict.reason.isEmpty() && conflict.sources.isEmpty() && !conflict.result);
+        } else {
+            CHECK(conflict.editable() && conflict.reason.isEmpty() && conflict.result && conflict.sources.size() == 3);
+            CHECK(conflict.result->originalBytes == "manual UTF-8 \xc3\xa9\n");
+        }
+    }
+    CHECK(seen.size() == names.size() && repo.git({"ls-files", "--stage", "-z"}) == before);
+}
+
 void addClassificationMatrixCases(test_support::Suite &suite)
 {
     for (const auto &[scenario, expected] : std::vector<std::pair<QByteArray, ConflictSupport>>{
@@ -172,51 +218,18 @@ void addClassificationMatrixCases(test_support::Suite &suite)
         const auto before = repo.git({"ls-files", "--stage", "-z"});
         ConflictClassifier classifier(repo.program());
         const auto result = run(classifier, {repo.root(), 71, 93});
-        CHECK(result.outcome == Outcome::Success && result.conflicts.size() == 1);
+        CHECK_EQ(ending(result), Outcome::Success);
+        CHECK_EQ(result.conflicts.size(), 1);
         const auto &conflict = result.conflicts.front();
         CHECK(conflict.editable() && conflict.stages.size() == 2 && conflict.sources.size() == 2 && conflict.result);
         CHECK(conflict.stages[0].stage == 2 && conflict.stages[1].stage == 3);
         CHECK(repo.git({"ls-files", "--stage", "-z"}) == before);
     });
-    suite.run("mixed classification preserves every literal filename byte and per-path exclusion", [] {
-        Repository repo;
-        repo.git({"config", "user.name", "Branch Truce Tests"});
-        repo.git({"config", "user.email", "tests@example.invalid"});
-        CHECK(QDir(repo.root()).mkdir("nested"));
-        auto names = oddPaths();
-        names.prepend("tracked.txt");
-        for (const auto &name : names) repo.writePath(name, "base\n");
-        repo.git({"add", "--", "."});
-        commitFixture(repo, "literal base");
-        repo.git({"checkout", "--quiet", "-b", "side"});
-        for (const auto &name : names)
-            repo.writePath(name, name == names.last() ? QByteArray(1, char(0xff)) : QByteArray("side\n"));
-        commitFixture(repo, "literal side");
-        repo.git({"checkout", "--quiet", "main"});
-        for (const auto &name : names) repo.writePath(name, "main\n");
-        commitFixture(repo, "literal main");
-        repo.git({"merge", "--no-edit", "side"}, {}, 1);
-        for (const auto &name : names) repo.writePath(name, "manual UTF-8 \xc3\xa9\n");
-        const auto before = repo.git({"ls-files", "--stage", "-z"});
-        ConflictClassifier classifier(repo.program());
-        const auto result = run(classifier, {repo.root(), 71, 93});
-        CHECK(result.outcome == Outcome::Success && result.conflicts.size() == names.size());
-        QSet<QByteArray> seen;
-        for (const auto &conflict : result.conflicts) {
-            CHECK(names.contains(conflict.path) && !seen.contains(conflict.path));
-            seen.insert(conflict.path);
-            CHECK(conflict.stages.size() == 3);
-            if (conflict.path == names.last()) {
-                CHECK(conflict.support == ConflictSupport::UnsupportedText && !conflict.editable());
-                CHECK(!conflict.reason.isEmpty() && conflict.sources.isEmpty() && !conflict.result);
-            } else {
-                CHECK(conflict.editable() && conflict.reason.isEmpty() && conflict.result
-                      && conflict.sources.size() == 3);
-                CHECK(conflict.result->originalBytes == "manual UTF-8 \xc3\xa9\n");
-            }
-        }
-        CHECK(seen.size() == names.size() && repo.git({"ls-files", "--stage", "-z"}) == before);
-    });
+    for (const bool validUtf8 : {true, false}) {
+        suite.run(std::string("mixed classification preserves every literal filename byte and per-path exclusion: ")
+                      + (validUtf8 ? "UTF-8 names" : "non-UTF-8 names"),
+                  [validUtf8] { classifyLiteralNames(validUtf8); });
+    }
 }
 
 void addRebaseProvenanceCases(test_support::Suite &suite)
@@ -240,7 +253,9 @@ void addRebaseProvenanceCases(test_support::Suite &suite)
                 const auto originalIndex = repo.git({"ls-files", "--stage", "-z"});
                 QTemporaryDir linkedParent;
                 CHECK(linkedParent.isValid());
-                const auto directory = linked ? linkedParent.path() + "/checkout" : repo.root();
+                // Git reports the worktree with symbolic links resolved, as in macOS's /var.
+                const auto directory =
+                    linked ? QFileInfo(linkedParent.path()).canonicalFilePath() + "/checkout" : repo.root();
                 if (linked)
                     repo.git({"worktree", "add", "--quiet", directory, "side"});
                 else
@@ -271,7 +286,8 @@ void addRebaseProvenanceCases(test_support::Suite &suite)
                 }
                 ConflictClassifier classifier(repo.program());
                 const auto classified = run(classifier, {request.directory, 71, 93});
-                CHECK(classified.outcome == Outcome::Success && classified.conflicts.size() == 1);
+                CHECK_EQ(ending(classified), Outcome::Success);
+                CHECK_EQ(classified.conflicts.size(), 1);
                 CHECK(classified.conflicts.front().editable() && classified.conflicts.front().sources.size() == 3);
                 CHECK(repo.git({"-C", directory, "ls-files", "--stage", "-z"}) == before);
                 if (linked) {
@@ -307,7 +323,8 @@ void addClassificationFailureCases(test_support::Suite &suite)
             const auto before = repo.git({"ls-files", "--stage", "-z"});
             ConflictClassifier classifier(repo.program());
             const auto result = run(classifier, {repo.root(), 71, 93});
-            CHECK(result.outcome == Outcome::Success && result.conflicts.size() == 1);
+            CHECK_EQ(ending(result), Outcome::Success);
+            CHECK_EQ(result.conflicts.size(), 1);
             const auto &conflict = result.conflicts.front();
             CHECK(conflict.path == "tracked.txt" && conflict.support == ConflictSupport::UnsupportedOperation);
             CHECK(!conflict.editable() && !conflict.reason.isEmpty() && !conflict.result && conflict.sources.isEmpty());

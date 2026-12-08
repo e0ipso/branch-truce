@@ -1,6 +1,8 @@
 // Process control for GitAdapter: launching Git with a fixed argv and
 // environment, reading its bounded output, and stopping its process group.
 #include "GitAdapterState.h"
+#include "storage/FileTimes.h"
+#include "storage/Pipe.h"
 
 #include <QDir>
 #include <QFile>
@@ -10,7 +12,8 @@
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
-#include <fcntl.h>
+#include <grp.h>
+#include <optional>
 #include <pwd.h>
 #include <system_error>
 #include <unistd.h>
@@ -24,6 +27,9 @@ using detail::inspectionMs;
 using detail::killGraceMs;
 using detail::outputLimit;
 using detail::secureExecutable;
+using storage::changeTime;
+using storage::modificationTime;
+using storage::sameTime;
 // A larger GIT_CONFIG_COUNT is not taken at all.
 constexpr int kMaxConfigEntries = 1024;
 
@@ -54,9 +60,8 @@ QString accountHome()
 bool sameExecutable(const struct stat &a, const struct stat &b)
 {
     return a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_mode == b.st_mode && a.st_uid == b.st_uid
-        && a.st_gid == b.st_gid && a.st_size == b.st_size && a.st_mtim.tv_sec == b.st_mtim.tv_sec
-        && a.st_mtim.tv_nsec == b.st_mtim.tv_nsec && a.st_ctim.tv_sec == b.st_ctim.tv_sec
-        && a.st_ctim.tv_nsec == b.st_ctim.tv_nsec;
+        && a.st_gid == b.st_gid && a.st_size == b.st_size && sameTime(modificationTime(a), modificationTime(b))
+        && sameTime(changeTime(a), changeTime(b));
 }
 QProcessEnvironment childEnvironment(const GitEnvironment &selected)
 {
@@ -136,9 +141,36 @@ GitEnvironment GitEnvironment::from(const QProcessEnvironment &environment)
 }
 GitEnvironment GitEnvironment::fromProcess() { return from(QProcessEnvironment::systemEnvironment()); }
 
+namespace {
+// macOS's admin group, whose members can become root. /Applications, where Xcode and its Git
+// live, belongs to root and this group, which may write to it. Other systems have no such group.
+std::optional<gid_t> adminGroup()
+{
+#if defined(__APPLE__)
+    static const auto group = []() -> std::optional<gid_t> {
+        const auto *entry = ::getgrnam("admin");
+        return entry ? std::optional<gid_t>(entry->gr_gid) : std::nullopt;
+    }();
+    return group;
+#else
+    return std::nullopt;
+#endif
+}
+} // namespace
+
 bool detail::exactPath(const QString &path)
 {
     return !path.contains(QChar::Null) && QFile::decodeName(QFile::encodeName(path)) == path;
+}
+bool detail::trustedDirectory(const struct stat &directory, uid_t user, std::optional<gid_t> adminGroup)
+{
+    if (directory.st_uid != 0 && directory.st_uid != user) return false;
+    const auto groupWrite = static_cast<mode_t>(S_IWGRP);
+    const auto otherWrite = static_cast<mode_t>(S_IWOTH);
+    if ((directory.st_mode & (groupWrite | otherWrite)) == 0) return true;
+    if (directory.st_uid != 0) return false;
+    if ((directory.st_mode & static_cast<mode_t>(S_ISVTX)) != 0) return true;
+    return adminGroup && directory.st_gid == *adminGroup && (directory.st_mode & otherWrite) == 0;
 }
 bool detail::secureExecutable(const QString &path, struct stat &identity)
 {
@@ -152,9 +184,7 @@ bool detail::secureExecutable(const QString &path, struct stat &identity)
     for (;;) {
         struct stat parent{};
         if (::stat(QFile::encodeName(directory).constData(), &parent) != 0
-            || (parent.st_uid != 0 && parent.st_uid != ::geteuid())
-            || ((parent.st_mode & (static_cast<mode_t>(S_IWGRP) | static_cast<mode_t>(S_IWOTH))) != 0
-                && (parent.st_uid != 0 || (parent.st_mode & static_cast<mode_t>(S_ISVTX)) == 0))) {
+            || !trustedDirectory(parent, ::geteuid(), adminGroup())) {
             return false;
         }
         if (directory == QLatin1String("/")) {
@@ -188,6 +218,7 @@ int GitProcesses::graceMs(int normalMs) const
 
 GitAdapter::State::State(GitAdapter *owner, GitProgram selected)
     : q(owner),
+      requestedExecutable(selected.executable),
       environment(std::move(selected.environment)),
       deadlineMs(selected.deadlineMs),
       processes(std::move(selected.processes))
@@ -350,7 +381,7 @@ void GitAdapter::State::launch(Phase next, const QList<QByteArray> &arguments, b
     nativeDirectory = QFile::encodeName(directory);
     nativeLaunchFailed = false;
     closeLaunchPipe();
-    if (::pipe2(launchPipe, O_CLOEXEC | O_NONBLOCK) != 0) {
+    if (!storage::openPipe(launchPipe, storage::PipeMode::NonBlocking)) {
         result.outcome = Outcome::LaunchFailure;
         result.problem = ProblemCode::GitLaunchPipe;
         afterProcess(false, -1);

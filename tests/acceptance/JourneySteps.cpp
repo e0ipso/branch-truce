@@ -12,7 +12,6 @@
 #include <QGuiApplication>
 #include <QQuickTextDocument>
 #include <QSignalSpy>
-#include <QStandardPaths>
 #include <QTest>
 #include <QTextBlock>
 #include <QTextDocument>
@@ -21,6 +20,7 @@
 #include <cmath>
 #include <cstring>
 #include <stdexcept>
+#include <unistd.h>
 
 using namespace branch_truce;
 using test_support::settleFor;
@@ -420,16 +420,18 @@ std::unique_ptr<mergetool_fixture::ParentProcess> startMergetool(const Sandbox &
                   + QStringLiteral(" --mergetool")});
     repo.git({"config", "mergetool.truce-launcher.trustExitCode", "true"});
     repo.git({"config", "mergetool.keepBackup", "false"});
-    const auto setsid = QStandardPaths::findExecutable(QStringLiteral("setsid"));
-    if (setsid.isEmpty()) throw std::runtime_error("setsid is not on PATH");
     auto process = std::make_unique<mergetool_fixture::ParentProcess>();
     process->setProcessEnvironment(sandbox.mergetoolEnvironment(repo));
     process->setWorkingDirectory(repo.root);
-    // setsid replaces itself with Git when, as here, its caller is not a group leader.
-    process->start(setsid,
-                   QStringList{"--wait", test_support::gitExecutable(), "--no-pager", "--literal-pathspecs",
-                               "mergetool", "--no-prompt", "--tool=truce-launcher", "--"}
-                       + paths);
+    // Git leads a new session. QProcess forks a child that is not a group leader, so setsid
+    // succeeds; if it fails, the child exits before Git runs.
+    process->setChildProcessModifier([] {
+        if (::setsid() == -1) ::_exit(127);
+    });
+    process->start(
+        test_support::gitExecutable(),
+        QStringList{"--no-pager", "--literal-pathspecs", "mergetool", "--no-prompt", "--tool=truce-launcher", "--"}
+            + paths);
     CHECK(process->waitForStarted(5000));
     return process;
 }

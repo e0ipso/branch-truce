@@ -98,16 +98,24 @@ if (tool === 'dpkg-deb') {
     sha256: sha256(readFileSync(join(dist, info[format].filename), 'utf8')), ...fields,
   }));
   for (const format of formats) { metadata(format); manifest(format); }
+  // The macOS image has no native reader on Linux. The digest and the manifest are its gate.
+  const dmg = `branch-truce-${version}-arm64.dmg`;
+  const dmgImage = (content = 'dmg bytes') => put(dmg, content);
+  const dmgManifest = (fields: Record<string, unknown> = {}) => put('macos-dmg.json', JSON.stringify({
+    format: 'macos-dmg', version, architecture: 'arm64', revision, runId: 'fixture-run', package: dmg,
+    sha256: sha256(readFileSync(join(dist, dmg), 'utf8')), ...fields,
+  }));
+  dmgImage(); dmgManifest();
   const context = (env: Record<string, string | undefined> = {}): Context => ({
     cwd: repo.cwd,
     env: { PATH: `${bin}:${process.env.PATH}`, BRANCH_TRUCE_KDE_RELEASE_VERSION: version,
       BRANCH_TRUCE_KDE_RELEASE_REVISION: revision, BRANCH_TRUCE_KDE_RELEASE_RUN_ID: 'fixture-run', ...env },
     nextRelease: { version }, logger: { log: () => {} },
   });
-  return { ...repo, revision, dist, info, put, metadata, manifest, context };
+  return { ...repo, revision, dist, info, put, metadata, manifest, dmg, dmgImage, dmgManifest, context };
 }
 
-test('validates exactly three stable and prerelease native artifacts before release mutations', async t => {
+test('validates the three native packages and the macOS image, stable and prerelease, before release mutations', async t => {
   for (const version of ['1.2.3', '1.3.0-rc.1']) {
     const box = gate(t, version);
     await plugin.verifyRelease({}, box.context());
@@ -162,6 +170,42 @@ test('rejects wrong native package name, version and architecture even with a ma
     }
     box.metadata(format); box.manifest(format);
   }
+});
+
+test('accepts a matching macOS image and refuses a missing image or manifest', async t => {
+  const box = gate(t);
+  await plugin.verifyRelease({}, box.context());
+  await plugin.prepare({}, box.context());
+  for (const name of [box.dmg, 'macos-dmg.json']) {
+    const bytes = readFileSync(join(box.dist, name));
+    rmSync(join(box.dist, name));
+    await assert.rejects(plugin.verifyRelease({}, box.context()), new RegExp(`Expected .*${name.replace(/\./g, '\\.')}.*found:`));
+    await assert.rejects(plugin.prepare({}, box.context()), /Expected .*found:/);
+    writeFileSync(join(box.dist, name), bytes);
+  }
+  const staleVersion = '1.2.2';
+  box.put(`branch-truce-${staleVersion}-arm64.dmg`, 'stale');
+  await assert.rejects(plugin.verifyRelease({}, box.context()), /Expected .*found:/);
+});
+
+test('refuses a macOS image with a wrong version, revision, run id or digest', async t => {
+  const box = gate(t);
+  for (const key of ['format', 'version', 'architecture', 'revision', 'runId', 'package', 'sha256']) {
+    for (const value of ['wrong', undefined]) {
+      box.dmgManifest({ [key]: value });
+      const pattern = new RegExp(`macos-dmg\\.json has ${key} `);
+      await assert.rejects(plugin.verifyRelease({}, box.context()), pattern);
+      await assert.rejects(plugin.prepare({}, box.context()), pattern);
+    }
+  }
+  box.dmgManifest();
+  box.put('macos-dmg.json', '{');
+  await assert.rejects(plugin.verifyRelease({}, box.context()), /macos-dmg\.json is not valid JSON/);
+  box.dmgManifest();
+  box.dmgImage('tampered');
+  await assert.rejects(plugin.verifyRelease({}, box.context()), /macos-dmg\.json has sha256 /);
+  box.dmgManifest();
+  await plugin.verifyRelease({}, box.context());
 });
 
 test('stale version, revision and workflow run candidates fail before any prepare mutation', async t => {

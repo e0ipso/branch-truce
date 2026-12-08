@@ -64,13 +64,7 @@ void PaneHighlighter::updateDecorations()
         appliedDecorations_.clear();
         appliedDocument_ = target;
     }
-    appliedDecorations_.removeIf([target](const AppliedDecorations &entry) {
-        return !entry.block.isValid()
-            || entry.block.document() != target
-            // Deleted block handles can still have a document. Retain only
-            // identities that are reachable in the current document tree.
-            || target->findBlockByNumber(entry.block.blockNumber()) != entry.block;
-    });
+    dropDeletedBlocks(*target);
     // Old overlays follow their live blocks across edits. Include them to
     // clear removed ranges, then add the blocks wanted by the new overlays.
     std::set<int> candidates;
@@ -108,6 +102,25 @@ void PaneHighlighter::updateDecorations()
     for (const int number : blocks) rehighlightBlock(target->findBlockByNumber(number));
     transaction.endEditBlock();
     target->setModified(modified);
+}
+
+void PaneHighlighter::dropDeletedBlocks(const QTextDocument &target)
+{
+    if (appliedDecorations_.isEmpty()) return;
+    // A handle to a deleted block keeps its document and its index in Qt's
+    // block table, and isValid() still holds. Any read through it, such as
+    // blockNumber(), reads freed memory, or past the table once Qt shrinks it
+    // on setPlainText. So compare handles with the live blocks instead, which
+    // reads nothing through them.
+    std::set<int> kept;
+    for (const auto &entry : std::as_const(appliedDecorations_))
+        if (entry.block.document() == &target) kept.insert(entry.block.fragmentIndex());
+    std::set<int> live;
+    for (auto block = target.begin(); block.isValid() && live.size() < kept.size(); block = block.next())
+        if (kept.contains(block.fragmentIndex())) live.insert(block.fragmentIndex());
+    appliedDecorations_.removeIf([&](const AppliedDecorations &entry) {
+        return entry.block.document() != &target || !live.contains(entry.block.fragmentIndex());
+    });
 }
 
 void PaneHighlighter::highlightBlock(const QString &text)

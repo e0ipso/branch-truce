@@ -11,10 +11,11 @@ namespace branch_truce {
 [[nodiscard]] QByteArray mergetoolSessionKey(const git::RepositoryContext &repository);
 // The per-user socket directory for a runtimeDirectory (XDG_RUNTIME_DIR),
 // ignoring TMPDIR: <runtimeDirectory>/branch-truce when it is absolute and the
-// socket path stays within 106 bytes. Otherwise a private directory under /tmp
-// with an unpredictable name, which a link in this user's cache directory
-// names, so the window and its launchers find the same one and no other user
-// can create it first. Empty when that directory cannot be made.
+// socket path stays within 106 bytes (102 on macOS). Otherwise a private
+// directory under /tmp with an unpredictable name, which a link in this user's
+// cache directory names, so the window and its launchers find the same one and
+// no other user can create it first. macOS sets no XDG_RUNTIME_DIR, so it
+// always uses that directory. Empty when that directory cannot be made.
 [[nodiscard]] QString mergetoolSocketDirectory(const QByteArray &runtimeDirectory);
 // Absolute path of the local socket for one worktree operation in directory.
 // Empty when the operation is not a supported merge or rebase with both stage

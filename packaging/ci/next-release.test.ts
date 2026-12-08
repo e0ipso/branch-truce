@@ -123,7 +123,7 @@ test('event dependency graphs retain all validation legs, fail closed on analysi
         if (active) scheduled.push(id);
         if (event === 'pull_request' && active) assert.notEqual(job.permissions?.contents, 'write', `${id} grants PR write access`);
       }
-      for (const id of ['test', 'select', 'kde']) assert.ok(scheduled.includes(id), `${event} lost ${id}`);
+      for (const id of ['test', 'select', 'kde', 'macos']) assert.ok(scheduled.includes(id), `${event} lost ${id}`);
       assert.equal(scheduled.includes('release'), event === 'push' && publish);
     }
   }
@@ -133,7 +133,7 @@ test('event dependency graphs retain all validation legs, fail closed on analysi
   assert.equal(jobs.select.outputs.matrix, '${{ steps.formats.outputs.matrix }}');
   assert.deepEqual(matrix().include.map(leg => leg.format), formats);
   assert.equal(jobs['kde-release'], undefined);
-  assert.deepEqual(jobs.release.needs, ['test', 'select', 'kde']);
+  assert.deepEqual(jobs.release.needs, ['test', 'select', 'kde', 'macos']);
   assert.equal(jobs.release.concurrency, 'release');
   const group = workflow.concurrency.group;
   assert.match(group, /github.event_name/);
@@ -170,6 +170,34 @@ test('matrix recording copies only the exact native candidate and binds manifest
     assert.equal(manifest.runId, 'fixture-run');
     assert.equal(manifest.sha256, createHash('sha256').update(readFileSync(join(dir, info.filename))).digest('hex'));
   }
+});
+
+test('macOS recording copies only the image and binds its manifest to this run', t => {
+  const box = repository(t);
+  const step = workflow.jobs.macos.steps.find((item: any) => item.name === 'Record the disk image');
+  const upload = workflow.jobs.macos.steps.find((item: any) => item.with?.name === 'kde-release-macos-dmg');
+  assert.equal(upload.with.path, '${{ runner.temp }}/macos-release/');
+  const version = '1.3.0-rc.1';
+  const package_ = `branch-truce-${version}-arm64.dmg`;
+  const dmg = join(box.cwd, 'dmg', package_);
+  mkdirSync(dirname(dmg));
+  writeFileSync(dmg, 'checked image bytes');
+  writeFileSync(join(box.cwd, 'dmg', 'unrelated.log'), 'must stay out');
+  const dir = join(box.cwd, 'macos-release');
+  const revision = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
+  const result = spawnSync('bash', ['-euo', 'pipefail', '-c', step.run], { cwd: ROOT, encoding: 'utf8', env: {
+    PATH: process.env.PATH, DMG: dmg, DIR: dir, VERSION: version, REVISION: revision, RUN_ID: '12345',
+  } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(readdirSync(dir).sort(), [package_, 'macos-dmg.json'].sort());
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'macos-dmg.json'), 'utf8')), {
+    format: 'macos-dmg', version, architecture: 'arm64', revision, runId: '12345', package: package_,
+    sha256: createHash('sha256').update(readFileSync(dmg)).digest('hex'),
+  });
+  const wrong = spawnSync('bash', ['-euo', 'pipefail', '-c', step.run], { cwd: ROOT, encoding: 'utf8', env: {
+    PATH: process.env.PATH, DMG: dmg, DIR: join(box.cwd, 'other'), VERSION: '9.9.9', REVISION: revision, RUN_ID: '12345',
+  } });
+  assert.notEqual(wrong.status, 0, 'an image of another version must not be recorded');
 });
 
 test('workflow compilation cache reaches the build and reuses compatible revisions with isolated fresh saves', t => {

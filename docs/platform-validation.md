@@ -1,6 +1,6 @@
 # Platform validation
 
-This file separates installed-package observations from build-tree UI captures and physical-desktop validation. Current native CI targets Kubuntu 26.04, Fedora 44 and Arch Linux. Headless compilation, package installation and native Qt captures do not establish Plasma, KWin, scaling or AT-SPI compatibility on a physical desktop. The older Kubuntu/Tuxedo observations below keep their original scope.
+This file separates installed-package observations from build-tree UI captures and physical-desktop validation. Current native CI targets Kubuntu 26.04, Fedora 44, Arch Linux and macOS arm64 (see [macOS arm64](#macos-arm64)). Headless compilation, package installation and native Qt captures do not establish Plasma, KWin, scaling or AT-SPI compatibility on a physical desktop. The older Kubuntu/Tuxedo observations below keep their original scope.
 
 <a id="current-ci-evidence"></a>
 
@@ -35,6 +35,14 @@ The rows that matter for compatibility are the first two, and both stay
 open. The container rows show that each package installs on its own base,
 that the installed program runs without the source or build tree, and what
 it does on a Wayland compositor with Breeze, three scale factors and AT-SPI.
+
+<a id="macos-arm64"></a>
+
+## macOS arm64
+
+The `macos` job on GitHub's `macos-latest` runner (Apple silicon) built the app, ran 79 CTest suites and passed the bundle check in a green run on the branch for the macOS port. That is the whole evidence. The run uses an offscreen Qt platform with the Fusion style. It does not show the app on a real display.
+
+On 2026-12-08 the user reported that the `.dmg` works on an Apple silicon Mac. The report gives no macOS version and no separate observations, so Gatekeeper behavior for the unsigned image, the window under the macOS appearance settings, Retina scaling, input methods, VoiceOver and the Git that ran `git mergetool` are not recorded one by one. The Homebrew Git trust result is still unverified. Setup steps are in [mergetool.md](mergetool.md#use-it-on-macos).
 
 ## Redesign evidence still required
 

@@ -4,6 +4,13 @@
 #include <filesystem>
 #include <fstream>
 #include <string_view>
+#if defined(__APPLE__)
+#include <climits>
+#include <cstdint>
+#include <mach-o/dyld.h>
+#include <sys/proc.h>
+#include <sys/sysctl.h>
+#endif
 
 using namespace test_support;
 using namespace std::chrono_literals;
@@ -61,11 +68,33 @@ bool deadProcessState(std::string_view stat)
 bool stopped(pid_t pid)
 {
     // A killed orphan may remain a zombie until the host's init reaps it.
+#if defined(__APPLE__)
+    // proc_pidinfo cannot see zombies, but the kern.proc sysctl that ps uses can.
+    int name[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, pid};
+    kinfo_proc info{};
+    auto size = sizeof info;
+    if (::sysctl(name, 4, &info, &size, nullptr, 0) != 0) return ::kill(pid, 0) < 0 && errno == ESRCH;
+    return size == 0 || info.kp_proc.p_stat == SZOMB;
+#else
     std::ifstream stat("/proc/" + std::to_string(pid) + "/stat");
     std::string line;
     // An interrupted or empty proc read is not proof of process death.
     if (!std::getline(stat, line)) return ::kill(pid, 0) < 0 && errno == ESRCH;
     return deadProcessState(line);
+#endif
+}
+
+std::string ownExecutable()
+{
+#if defined(__APPLE__)
+    std::string path(PATH_MAX, '\0');
+    auto size = static_cast<std::uint32_t>(path.size());
+    if (::_NSGetExecutablePath(path.data(), &size) != 0) return {};
+    path.resize(std::char_traits<char>::length(path.c_str()));
+    return std::filesystem::canonical(path).string();
+#else
+    return std::filesystem::canonical("/proc/self/exe").string();
+#endif
 }
 } // namespace
 
@@ -73,7 +102,7 @@ int main(int argc, char **argv)
 {
     if (argc == 3 && std::string(argv[1]) == "--child") return childMode(argv[2]);
     configure(argc, argv);
-    const auto executable = std::filesystem::canonical("/proc/self/exe").string();
+    const auto executable = ownExecutable();
     Suite suite("fixture-process");
     suite.run("process death observation survives the zombie to dead transition", [] {
         CHECK(deadProcessState("123 (fixture child) Z 1"));

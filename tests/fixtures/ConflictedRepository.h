@@ -33,6 +33,10 @@ public:
         // GitRepository's sandbox sets PATH, LC_ALL, HOME, XDG_CONFIG_HOME and the Git configuration.
         environment.insert(QStringLiteral("XDG_CACHE_HOME"), repository_.home().path() + QStringLiteral("/cache"));
         environment.insert(QStringLiteral("XDG_DATA_HOME"), repository_.home().path() + QStringLiteral("/data"));
+#if defined(__APPLE__)
+        // Qt on macOS ignores the XDG variables and HOME. Its data and caches go under this home.
+        environment.insert(QStringLiteral("CFFIXED_USER_HOME"), repository_.home().path());
+#endif
         // The window's mergetool socket directory is created under here.
         environment.insert(QStringLiteral("XDG_RUNTIME_DIR"), runtime.path());
         git({QStringLiteral("config"), QStringLiteral("core.autocrlf"), QStringLiteral("false")});

@@ -36,6 +36,10 @@ ColumnLayout {
             tabStopDistance: snapshotTabs.advanceWidth
             wrapMode: TextEdit.NoWrap
             Accessible.name: pane.paneTitle
+            // A list delegate's context is cleared before its items are deleted. Deleting this
+            // TextArea then resizes its background, whose bindings run without a context; the
+            // Fusion background reports each one. Drop the background while the context is valid.
+            Component.onDestruction: snapshotText.background = null
         }
     }
     CodeRows {

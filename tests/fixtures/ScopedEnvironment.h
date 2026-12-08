@@ -28,6 +28,14 @@ public:
             else
                 qunsetenv(name);
         }
+        // Qt on macOS finds its home through CFFIXED_USER_HOME. A fixture without it keeps the
+        // current value, because without one Qt uses the real home.
+        constexpr auto home = "CFFIXED_USER_HOME";
+        if (environment.contains(QString::fromLatin1(home))) {
+            previous_.insert(home,
+                             qEnvironmentVariableIsSet(home) ? std::optional<QByteArray>(qgetenv(home)) : std::nullopt);
+            qputenv(home, environment.value(QString::fromLatin1(home)).toUtf8());
+        }
     }
     ~ScopedEnvironment()
     {

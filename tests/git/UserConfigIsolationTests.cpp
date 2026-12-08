@@ -75,7 +75,7 @@ void theAdaptersGitReadsNoAccountOrSystemConfiguration()
             .toUtf8());
 
     GitAdapter adapter(repo.program(recorder));
-    CHECK_EQ(run(adapter, repo.request(Operation::StageFile, "tracked.txt")).outcome, Outcome::Success);
+    CHECK_EQ(ending(run(adapter, repo.request(Operation::StageFile, "tracked.txt"))), Outcome::Success);
 
     int calls = 0;
     QHash<QByteArray, QString> variables;
@@ -145,7 +145,7 @@ void commandLineConfigurationReachesTheAdaptersGit()
     program.environment.entries = chosen.entries;
     GitAdapter adapter(program);
     const auto result = run(adapter, repo.request(Operation::ReadAttributes, "tracked.txt"));
-    CHECK_EQ(result.outcome, Outcome::Success);
+    CHECK_EQ(ending(result), Outcome::Success);
     CHECK_EQ(result.conversionPolicy.configuration.value("core.autocrlf"), QByteArray("input"));
     CHECK_EQ(result.conversionPolicy.configuration.value("core.eol"), QByteArray("crlf"));
 }

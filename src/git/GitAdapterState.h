@@ -14,6 +14,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <memory>
+#include <optional>
 #include <sys/stat.h>
 #include <vector>
 
@@ -29,6 +30,10 @@ inline constexpr int killGraceMs = 500;
 
 bool exactPath(const QString &path);
 bool secureExecutable(const QString &path, struct stat &identity);
+// Whether nobody but root and user can replace what is in this directory: it belongs to root or
+// user, and nobody else may write to it, unless root owns it and it is sticky. adminGroup, set on
+// macOS only, is also allowed to write to a root-owned directory: its members can become root.
+bool trustedDirectory(const struct stat &directory, uid_t user, std::optional<gid_t> adminGroup);
 } // namespace detail
 
 class GitAdapter::State {
@@ -97,6 +102,8 @@ public:
     QProcess process;
     QTimer deadline;
     QTimer escalation;
+    // The Git the caller asked for, as given; executable is its canonical path when trusted.
+    QString requestedExecutable;
     QString executable;
     GitEnvironment environment;
     int deadlineMs = kGitRequestDeadlineMs;

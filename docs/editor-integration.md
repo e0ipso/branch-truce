@@ -314,6 +314,10 @@ unsaved; it implies neither review nor Git resolution.
 
 ## Integration and platform gates
 
+On macOS the experiment's checks are covered only by CI, with the Fusion style
+and offscreen Qt. The `git config` lines for a macOS install are in
+[mergetool.md](mergetool.md#use-it-on-macos); they keep the Linux arguments.
+
 Add coverage for all native mutation routes.
 Representative editor, correspondence, Git and recovery measurements, including long lines, are in tests/fixtures/performance/evidence.md. The enforced envelope is documented in [resource limits](resource-limits.md). Replace full-buffer snapshots,
 linear offset scans and whole-text rerendering before production-scale use.

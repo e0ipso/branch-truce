@@ -3,6 +3,7 @@
 #include "ComparisonCases.h"
 #include "app/Translations.h"
 #include "fixtures/GuiState.h"
+#include "fixtures/OffscreenFonts.h"
 #include <QApplication>
 
 using namespace comparison_scene;
@@ -33,6 +34,8 @@ int main(int argc, char **argv)
     // The English catalog supplies the plural forms these checks read.
     branch_truce::installTranslations(application);
     QCoreApplication::setApplicationName("BranchTruceComparisonTests");
+    // Column and tab checks need a fixed-pitch code font.
+    test_support::useMacFixedWidthFont();
     // No argument runs every case; "scenes" and "boundary" select one ctest entry's share.
     // "display" runs the viewport cases on whatever platform Qt was given, such as a real
     // Wayland session.

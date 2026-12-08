@@ -18,6 +18,10 @@
 #include <string_view>
 #include <sys/stat.h>
 #include <sys/xattr.h>
+#if defined(__APPLE__)
+#include <membership.h>
+#include <sys/acl.h>
+#endif
 #include <unistd.h>
 #include <vector>
 
@@ -97,8 +101,26 @@ public:
     uid_t effectiveUser() const override { return FileSystem::effectiveUser() + (foreignIdentity ? 1 : 0); }
 };
 
+// Every file reports the one attribute macOS sets on files that a quarantined app writes.
+class Provenance final : public FileSystem {
+public:
+    ssize_t listAttributes(int, char *names, size_t size) const override
+    {
+        static constexpr char listed[] = "com.apple.provenance";
+        if (!names) return sizeof(listed);
+        if (size < sizeof(listed)) {
+            errno = ERANGE;
+            return -1;
+        }
+        std::memcpy(names, listed, sizeof(listed));
+        return sizeof(listed);
+    }
+};
+
+#if defined(__linux__)
 // SELinux labels kept per inode, as a system with SELinux enabled reports them. Other attributes
-// come from the real file system.
+// come from the real file system. Linux only: on macOS the writer refuses every attribute but
+// com.apple.provenance.
 class Labels final : public FileSystem {
 public:
     mutable std::mutex mutex;
@@ -156,11 +178,17 @@ public:
         return 0;
     }
 };
+#endif
 
 int openDescriptors()
 {
+#if defined(__APPLE__)
+    const QDir descriptors("/dev/fd");
+#else
+    const QDir descriptors("/proc/self/fd");
+#endif
     return static_cast<int>(
-        QDir("/proc/self/fd").entryList(QDir::AllEntries | QDir::System | QDir::Hidden | QDir::NoDotAndDotDot).size());
+        descriptors.entryList(QDir::AllEntries | QDir::System | QDir::Hidden | QDir::NoDotAndDotDot).size());
 }
 
 class Fixture {
@@ -286,6 +314,8 @@ void addDestinationCases(test_support::Suite &suite)
         const auto name = QByteArray(":literal-\n") + char(0xff);
         const auto native = QFile::encodeName(fixture.root) + '/' + name;
         const int fd = ::open(native.constData(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+        // APFS refuses names that are not UTF-8. Such a file system cannot hold this destination.
+        if (fd < 0 && errno == EILSEQ) test_support::skip("this file system refuses file names that are not UTF-8");
         CHECK(fd >= 0);
         const auto count = ::write(fd, fixture.original.constData(), static_cast<size_t>(fixture.original.size()));
         const auto closed = ::close(fd);
@@ -350,15 +380,28 @@ void addDestinationCases(test_support::Suite &suite)
 void addMetadataAndWriteCases(test_support::Suite &suite)
 {
     suite.run("hardlinks special bits foreign ownership xattrs and ACLs fail closed", [] {
-        for (const auto scenario : {"hardlink", "special-bits", "foreign-owner", "xattr", "acl"}) {
+#if defined(__linux__)
+        const auto scenarios = {"hardlink", "special-bits", "foreign-owner", "xattr", "acl"};
+#else
+        // On macOS "acl" is a Darwin ACL, which is not an extended attribute.
+        const auto scenarios = {"hardlink", "special-bits", "foreign-owner", "xattr", "acl"};
+#endif
+        for (const auto scenario : scenarios) {
             SCOPE(scenario);
             Fixture fixture;
             if (QByteArray(scenario) == "hardlink")
                 CHECK(::link(fixture.native().constData(), QFile::encodeName(fixture.root + "/alias").constData())
                       == 0);
             if (QByteArray(scenario) == "special-bits") CHECK(::chmod(fixture.native().constData(), 04644) == 0);
-            if (QByteArray(scenario) == "xattr")
+            if (QByteArray(scenario) == "xattr") {
+#if defined(__APPLE__)
+                // Darwin adds a position and an options argument.
+                CHECK(::setxattr(fixture.native().constData(), "user.truce-test", "value", 5, 0, 0) == 0);
+#else
                 CHECK(::setxattr(fixture.native().constData(), "user.truce-test", "value", 5, 0) == 0);
+#endif
+            }
+#if defined(__linux__)
             if (QByteArray(scenario) == "acl") {
                 // A real named-user POSIX ACL, independent of the setfacl executable.
                 auto acl = QByteArray::fromHex("0200000001000600ffffffff02000400");
@@ -369,6 +412,22 @@ void addMetadataAndWriteCases(test_support::Suite &suite)
                                  static_cast<size_t>(acl.size()), 0)
                       == 0);
             }
+#elif defined(__APPLE__)
+            if (QByteArray(scenario) == "acl") {
+                // One entry that lets this user read the file.
+                acl_t acl = ::acl_init(1);
+                acl_entry_t entry{};
+                acl_permset_t permissions{};
+                uuid_t user{};
+                CHECK(acl && ::acl_create_entry(&acl, &entry) == 0);
+                CHECK(::acl_set_tag_type(entry, ACL_EXTENDED_ALLOW) == 0);
+                CHECK(::mbr_uid_to_uuid(::geteuid(), user) == 0 && ::acl_set_qualifier(entry, user) == 0);
+                CHECK(::acl_get_permset(entry, &permissions) == 0 && ::acl_add_perm(permissions, ACL_READ_DATA) == 0
+                      && ::acl_set_permset(entry, permissions) == 0);
+                CHECK(::acl_set_file(fixture.native().constData(), ACL_TYPE_EXTENDED, acl) == 0);
+                ::acl_free(acl);
+            }
+#endif
             const auto interception = std::make_shared<Interception>();
             const auto baseline = fixture.capture(interception);
             // Inject the effective identity mismatch; no chown privilege is required.
@@ -378,6 +437,22 @@ void addMetadataAndWriteCases(test_support::Suite &suite)
             CHECK(interception->writes == 0 && interception->exchanges == 0);
         }
     });
+    suite.run("com.apple.provenance publishes on macOS and fails closed elsewhere", [] {
+        Fixture fixture;
+        const auto baseline = fixture.capture(std::make_shared<Provenance>());
+#if defined(__APPLE__)
+        const auto result = publishDestination(baseline, fixture.edited, "100644", [] { return true; });
+        CHECK_EQ(result.failure, DestinationFailure::None);
+        CHECK(result.state == PublicationState::Published && result.destination);
+        CHECK(readFile(fixture.path()) == fixture.edited);
+        fixture.clean();
+#else
+        unchanged(fixture, publishDestination(baseline, fixture.edited, "100644", [] { return true; }),
+                  DestinationFailure::UnsupportedMetadata);
+#endif
+    });
+#if defined(__linux__)
+    // SELinux labels are Linux only; on macOS the writer refuses every attribute but provenance.
     suite.run("an SELinux label is allowed and the replacement keeps it", [] {
         Fixture fixture;
         const auto labels = std::make_shared<Labels>();
@@ -408,6 +483,7 @@ void addMetadataAndWriteCases(test_support::Suite &suite)
                   DestinationFailure::UnsupportedMetadata);
         CHECK_EQ(labels->sets.load(), 1);
     });
+#endif
     suite.run("read-only destinations and directories reject replacement", [] {
         if (::geteuid() == 0) test_support::skip("root writes to read-only files and directories anyway");
         for (const bool directory : {false, true}) {

@@ -63,8 +63,12 @@ QString fallbackDirectory()
         if (privateDirectory(target) && socketPathFits(target)) return QFile::decodeName(target);
     }
     if (::unlink(link.constData()) != 0 && errno != ENOENT) return {};
-    auto made = "/tmp/branch-truce-" + QByteArray::number(::geteuid()) + "-XXXXXX";
-    if (!::mkdtemp(made.data())) return {};
+    // Intakes open every part of their path without following links, and
+    // macOS's /tmp is a link to /private/tmp, so use the resolved path.
+    char temporary[PATH_MAX];
+    if (!::realpath("/tmp", temporary)) return {};
+    auto made = QByteArray(temporary) + "/branch-truce-" + QByteArray::number(::geteuid()) + "-XXXXXX";
+    if (!socketPathFits(made) || !::mkdtemp(made.data())) return {};
     if (::symlink(made.constData(), link.constData()) != 0) {
         ::rmdir(made.constData());
         return {};
@@ -130,11 +134,19 @@ bool prepareMergetoolSocketDirectory(const QString &directory, Problem *error)
 
 bool mergetoolPeerIsCurrentUser(qintptr descriptor)
 {
+#if defined(Q_OS_LINUX)
     struct ucred peer{};
     socklen_t size = sizeof(peer);
     if (descriptor < 0 || ::getsockopt(static_cast<int>(descriptor), SOL_SOCKET, SO_PEERCRED, &peer, &size) != 0
         || size != sizeof(peer))
         return false;
     return peer.uid == ::geteuid();
+#else
+    // macOS and the BSDs give the peer's effective uid through getpeereid.
+    auto uid = static_cast<uid_t>(-1);
+    auto gid = static_cast<gid_t>(-1);
+    if (descriptor < 0 || ::getpeereid(static_cast<int>(descriptor), &uid, &gid) != 0) return false;
+    return uid == ::geteuid();
+#endif
 }
 }

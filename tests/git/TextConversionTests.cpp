@@ -2,6 +2,7 @@
 // reviewed bytes, and verifying what was published, across the supported text formats.
 #include "TestHarness.h"
 #include "fixtures/conversions/ConversionCases.h"
+#include "fixtures/conversions/GitUtf16.h"
 #include "fixtures/mergetool/GitGate.h"
 #include "git/GitFixtures.h"
 
@@ -20,11 +21,12 @@ int main(int argc, char **argv)
     QCoreApplication application(argc, argv);
     test_support::configure(argc, argv);
     test_support::Suite suite("TextConversionTests");
-    for (const auto &format : conversion_fixtures::accepted()) {
+    for (const auto &row : conversion_fixtures::accepted()) {
         suite.run(
-            std::string("conversion format matrix preserves reviewed bytes through real Git publication: ")
-                + format.name,
-            [&format] {
+            std::string("conversion format matrix preserves reviewed bytes through real Git publication: ") + row.name,
+            [&row] {
+                const auto &format =
+                    conversion_fixtures::inGitByteOrder(row, conversion_fixtures::gitWritesBigEndianUtf16());
                 Repository repo;
                 if (!format.attributes.isEmpty())
                     writeFile(repo.path(".gitattributes"), "tracked.txt " + format.attributes + '\n');
@@ -37,12 +39,14 @@ int main(int argc, char **argv)
                              + " 2\ttracked.txt" + nul + format.mode + ' ' + object + " 3\ttracked.txt" + nul);
                 GitAdapter adapter(repo.program());
                 const auto captured = run(adapter, repo.request(Operation::InspectIndex, "tracked.txt"));
-                CHECK(captured.outcome == Outcome::Success && captured.indexEntries.size() == 2);
+                CHECK_EQ(ending(captured), Outcome::Success);
+                CHECK_EQ(captured.indexEntries.size(), 2);
                 auto sourceRequest = textRequest(repo, TextOperation::ReadSource, object);
                 sourceRequest.stages = captured.indexEntries;
                 TextConversion conversion(repo.program());
                 const auto source = run(conversion, sourceRequest);
-                CHECK(source.outcome == Outcome::Success && source.text);
+                CHECK_EQ(ending(source), Outcome::Success);
+                CHECK(source.text);
                 CHECK(source.text->canonicalBytes == format.canonicalSource
                       && source.text->canonicalObjectId == object);
                 CHECK(source.text->document.originalBytes == format.checkoutSource);
@@ -58,7 +62,8 @@ int main(int argc, char **argv)
                 request.launchResultFormat = format.launch;
                 request.editedUtf8 = format.editedUtf8;
                 const auto prepared = run(conversion, request);
-                CHECK(prepared.outcome == Outcome::Success && prepared.text);
+                CHECK_EQ(ending(prepared), Outcome::Success);
+                CHECK(prepared.text);
                 CHECK(prepared.text->document.utf8 == format.editedUtf8);
                 CHECK(prepared.text->document.format == format.resultFormat && prepared.text->mode == format.mode);
                 CHECK(prepared.text->document.originalBytes == format.checkoutResult);
@@ -149,10 +154,10 @@ int main(int argc, char **argv)
                   });
     }
     suite.run("a prepared result that clean and checkout would change is rejected without writes", [] {
-        for (const bool bigEndian : {false, true}) {
-            SCOPE(bigEndian ? "UTF-16 byte order" : "autocrlf changes LF");
+        for (const bool utf16 : {false, true}) {
+            SCOPE(utf16 ? "UTF-16 byte order" : "autocrlf changes LF");
             Repository repo;
-            if (bigEndian)
+            if (utf16)
                 writeFile(repo.path(".gitattributes"), "tracked.txt text eol=lf working-tree-encoding=UTF-16\n");
             else {
                 repo.git({"config", "core.autocrlf", "true"});
@@ -162,11 +167,15 @@ int main(int argc, char **argv)
             const auto before = repo.git({"ls-files", "--stage", "-z"});
             TextConversion conversion(repo.program());
             auto request = textRequest(repo, TextOperation::PrepareResult, object);
-            if (bigEndian) request.launchResultFormat = conversion_fixtures::beBomCrLf;
+            // A launch in the byte order Git does not check out.
+            if (utf16)
+                request.launchResultFormat = conversion_fixtures::gitWritesBigEndianUtf16()
+                    ? conversion_fixtures::leBomCrLf
+                    : conversion_fixtures::beBomCrLf;
             request.editedUtf8 = "reviewed\n";
             const auto rejected = run(conversion, request);
             CHECK(rejected.outcome == Outcome::Rejected && !rejected.text);
-            CHECK(rejected.problem.code == ProblemCode::ConversionChangesBytes);
+            CHECK_EQ(rejected.problem.code, ProblemCode::ConversionChangesBytes);
             CHECK(repo.git({"ls-files", "--stage", "-z"}) == before);
             CHECK(repo.git({"show", ":tracked.txt"}) == "before\n");
             checkConversionCleanup(repo);
@@ -178,7 +187,8 @@ int main(int argc, char **argv)
         const auto object = repo.git({"hash-object", "-w", "--stdin"}, "$Id$\n").trimmed();
         TextConversion conversion(repo.program());
         const auto source = run(conversion, textRequest(repo, TextOperation::ReadSource, object));
-        CHECK(source.outcome == Outcome::Success && source.text);
+        CHECK_EQ(ending(source), Outcome::Success);
+        CHECK(source.text);
         CHECK(source.text->document.utf8 == "$Id: " + object + " $\n");
         CHECK(source.text->canonicalBytes == "$Id$\n");
         auto request = textRequest(repo, TextOperation::PrepareResult, object);
@@ -215,7 +225,8 @@ int main(int argc, char **argv)
             for (auto &entry : request.stages) entry.mode = mode;
             TextConversion conversion(repo.program());
             const auto source = run(conversion, request);
-            CHECK(source.outcome == Outcome::Success && source.text);
+            CHECK_EQ(ending(source), Outcome::Success);
+            CHECK(source.text);
             CHECK(source.text->mode == mode && source.text->sourceMode == mode);
             request.operation = TextOperation::PrepareResult;
             request.editedUtf8 = "executable result\n";
@@ -269,7 +280,8 @@ int main(int argc, char **argv)
         auto request = textRequest(repo, TextOperation::PrepareResult, object);
         request.editedUtf8 = "reviewed\n";
         const auto prepared = run(conversion, request);
-        CHECK(prepared.outcome == Outcome::Success && prepared.text);
+        CHECK_EQ(ending(prepared), Outcome::Success);
+        CHECK(prepared.text);
         writeFile(repo.path("tracked.txt"), prepared.text->document.originalBytes);
         GitAdapter adapter(repo.program());
         CHECK(run(adapter, repo.request(Operation::StageFile, "tracked.txt")).outcome == Outcome::Success);
@@ -348,7 +360,7 @@ int main(int argc, char **argv)
         gate.releaseAll();
         // A later conversion's result is queued behind anything the destroyed one posted.
         TextConversion later(repo.program());
-        CHECK_EQ(run(later, textRequest(repo, TextOperation::ReadSource, object)).outcome, Outcome::Success);
+        CHECK_EQ(ending(run(later, textRequest(repo, TextOperation::ReadSource, object))), Outcome::Success);
         CHECK_EQ(completions, 0);
     });
     return suite.report();

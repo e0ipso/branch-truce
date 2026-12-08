@@ -5,11 +5,46 @@
 #include <QUuid>
 #include <algorithm>
 #include <cerrno>
+#include <climits>
+#include <deque>
 #include <fcntl.h>
+#include <optional>
 #include <sys/stat.h>
 #include <unistd.h>
 
 namespace branch_truce::storage {
+namespace {
+#if defined(__APPLE__)
+// macOS links /tmp, /var and /etc to /private. Following such a link is as safe as a directory:
+// only root can make or change a link that root owns in a directory that only root can write.
+constexpr int kMaxSystemLinks = 8;
+
+// The target of name in directory when it is such a link and the target has no ".." segment.
+std::optional<QByteArray> systemLinkTarget(int directory, const QByteArray &name)
+{
+    struct stat link{};
+    struct stat parent{};
+    if (::fstatat(directory, name.constData(), &link, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISLNK(link.st_mode)
+        || link.st_uid != 0 || ::fstat(directory, &parent) != 0 || parent.st_uid != 0
+        || (parent.st_mode & static_cast<mode_t>(S_IWGRP | S_IWOTH)) != 0)
+        return std::nullopt;
+    QByteArray target(PATH_MAX, '\0');
+    const auto length = ::readlinkat(directory, name.constData(), target.data(), static_cast<size_t>(target.size()));
+    if (length <= 0 || length >= target.size()) return std::nullopt;
+    target.truncate(length);
+    if (target.split('/').contains("..")) return std::nullopt;
+    return target;
+}
+#endif
+
+void queueParts(std::deque<QByteArray> &pending, const QByteArray &path)
+{
+    const auto parts = path.split('/');
+    for (auto part = parts.crbegin(); part != parts.crend(); ++part)
+        if (!part->isEmpty() && *part != ".") pending.push_front(*part);
+}
+} // namespace
+
 void Descriptor::reset()
 {
     if (fd_ >= 0) ::close(fd_);
@@ -29,16 +64,35 @@ OpenedPath openWithoutLinks(const QByteArray &path, OpenTarget target)
                                           [](const QByteArray &part) { return !part.isEmpty() && part != "."; });
     if (path.isEmpty() || path.contains('\0') || meaningful == 0) return {Descriptor{}, OpenFailure::EmptyPath};
     if (parts.contains("..")) return {Descriptor{}, OpenFailure::ParentSegment};
-    Descriptor current(::open(path.startsWith('/') ? "/" : ".", O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW));
+    constexpr int directoryFlags = O_RDONLY | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW;
+    Descriptor current(::open(path.startsWith('/') ? "/" : ".", directoryFlags));
     if (!current.valid()) return {Descriptor{}, OpenFailure::Unopenable};
-    qsizetype seen = 0;
-    for (const auto &part : parts) {
-        if (part.isEmpty() || part == ".") continue;
-        const bool last = ++seen == meaningful;
+    std::deque<QByteArray> pending;
+    queueParts(pending, path);
+#if defined(__APPLE__)
+    int followed = 0;
+#endif
+    while (!pending.empty()) {
+        const auto part = pending.front();
+        pending.pop_front();
+        const bool last = pending.empty();
         const int access =
             last && target == OpenTarget::RegularFile ? (O_RDONLY | O_NONBLOCK) : (O_RDONLY | O_DIRECTORY);
-        current = Descriptor(::openat(current.get(), part.constData(), O_CLOEXEC | O_NOFOLLOW | access));
-        if (!current.valid()) return {Descriptor{}, OpenFailure::Unopenable};
+        Descriptor next(::openat(current.get(), part.constData(), O_CLOEXEC | O_NOFOLLOW | access));
+#if defined(__APPLE__)
+        if (!next.valid()) {
+            if (const auto link = systemLinkTarget(current.get(), part); link && ++followed <= kMaxSystemLinks) {
+                if (link->startsWith('/')) {
+                    current = Descriptor(::open("/", directoryFlags));
+                    if (!current.valid()) return {Descriptor{}, OpenFailure::Unopenable};
+                }
+                queueParts(pending, *link);
+                continue;
+            }
+        }
+#endif
+        if (!next.valid()) return {Descriptor{}, OpenFailure::Unopenable};
+        current = std::move(next);
     }
     struct stat info{};
     const bool directory = target == OpenTarget::Directory;

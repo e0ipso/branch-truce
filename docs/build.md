@@ -231,6 +231,34 @@ Actual GitHub cross-run cache reuse, cancellation and publication require a
 post-rollout workflow observation. Local compiler hits alone do not measure a
 hosted-run speedup.
 
+## Build on macOS
+
+The macOS build runs on Apple silicon and uses KDE Craft for Qt and KDE
+Frameworks. Craft is pinned in
+[CraftSettings.ini](../packaging/macos/CraftSettings.ini) and
+[craft-packages.txt](../packaging/macos/craft-packages.txt). The `macos` job in
+`.github/workflows/ci.yml` runs the same three scripts:
+
+```sh
+packaging/macos/craft.sh --root <dir>
+packaging/macos/ci-build.sh --craft-root <dir>/macos-clang-arm64 --build-dir <build> [--version <semver>]
+packaging/macos/make-dmg.sh --app "<build>/src/app/Branch Truce.app" \
+  --craft-root <dir>/macos-clang-arm64 --out-dir <out> [--version <semver>]
+```
+
+- `craft.sh` makes the Craft root.
+- `ci-build.sh` builds with `-k` and runs CTest as a non-root user.
+- `make-dmg.sh` runs `macdeployqt`, checks the bundle against
+  [runtime-modules.txt](../packaging/runtime-modules.txt) plus `libKirigami` and
+  `libKF6SyntaxHighlighting`, and writes `branch-truce-<version>-arm64.dmg`.
+  It signs and notarizes the image only when all six `APPLE_*` secrets are set.
+  Without them it prints `Signing skipped`.
+
+On macOS the app uses the Fusion style and Breeze icons. Craft has no
+`org.kde.desktop` style. [breeze-icons.sh](../packaging/macos/breeze-icons.sh)
+fetches the icons, and they are compiled into the binary. Linux builds are
+unchanged. Run each script with `--help` for its arguments.
+
 ## Node tooling and commit messages
 
 The repository scripts and their tests need Node 24 or later:

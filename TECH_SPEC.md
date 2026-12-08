@@ -165,7 +165,9 @@ This is an implementation gate. Do not advertise mergetool compatibility or prov
 
 ### Process and trust policy
 
-Use [QProcess](https://doc.qt.io/qt-6.10/qprocess.html) with a selected absolute Git executable, separate arguments, explicit working directory and controlled environment. Allow only adapter-defined operations. Bound execution and output, drain stdout/stderr, supervise cancellation and inspect state after interrupted mutations. Inherit no arbitrary Git-directory/index overrides without validating them against the selected repository.
+Use [QProcess](https://doc.qt.io/qt-6.10/qprocess.html) with a selected absolute Git executable that only root or the user can replace, separate arguments, explicit working directory and controlled environment. Allow only adapter-defined operations. Bound execution and output, drain stdout/stderr, supervise cancellation and inspect state after interrupted mutations. Inherit no arbitrary Git-directory/index overrides without validating them against the selected repository.
+
+The executable and every directory above it must belong to root or the user and must not be writable by others. A root-owned sticky directory is allowed. On macOS, a root-owned directory that only the `admin` group may also write is allowed too, because admins can become root: this covers Xcode's Git under `/Applications`.
 
 Disable unnecessary pagers, external diff/textconv, interactive prompts and implicit network retrieval for app-owned inspection. Preserve Git's repository ownership checks. Shell-free execution prevents shell interpretation of arguments; it is not a sandbox for Git itself.
 

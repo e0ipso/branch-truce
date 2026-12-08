@@ -2,6 +2,8 @@
 
 #include "git/TextConversion.h"
 
+#include <string_view>
+
 namespace conversion_fixtures {
 using namespace branch_truce::storage;
 
@@ -32,6 +34,8 @@ inline const TextFormat bomCrLf{TextEncoding::Utf8, true, Newline::CrLf, true};
 inline const TextFormat leLf{TextEncoding::Utf16LittleEndian, false, Newline::Lf, true};
 inline const TextFormat beCrLf{TextEncoding::Utf16BigEndian, false, Newline::CrLf, true};
 inline const TextFormat leBomLf{TextEncoding::Utf16LittleEndian, true, Newline::Lf, true};
+inline const TextFormat beBomLf{TextEncoding::Utf16BigEndian, true, Newline::Lf, true};
+inline const TextFormat leBomCrLf{TextEncoding::Utf16LittleEndian, true, Newline::CrLf, true};
 inline const TextFormat beBomCrLf{TextEncoding::Utf16BigEndian, true, Newline::CrLf, true};
 
 // All byte expectations are literal data. No production codec builds the oracle.
@@ -231,6 +235,44 @@ inline const auto &accepted()
         {"edited final newline overrides launch metadata", {}, {}, "s", "s", {}, "r\n", "r\n", lf, "s"},
         {"CRLF source does not choose the result format", {}, {}, "s\r\n", "s\r\n", lf, "r\n", "r\n", lf}};
     return cases;
+}
+
+// accepted() spells the generic UTF-16 rows in little endian, as Git with glibc's iconv checks
+// them out. These are the same rows in big endian, as Git with macOS's libiconv checks them out.
+inline const auto &bigEndianUtf16()
+{
+    static const FormatCase cases[]{{"UTF-16 default byte order and BOM",
+                                     "text eol=lf working-tree-encoding=UTF-16",
+                                     {},
+                                     "s\n",
+                                     QByteArray::fromHex("feff0073000a"),
+                                     bomCrLf,
+                                     QByteArray::fromHex("feff0072000a"),
+                                     "r\n",
+                                     beBomLf},
+                                    {"Unicode UTF-16 with BOM",
+                                     "text eol=lf working-tree-encoding=UTF-16",
+                                     {},
+                                     unicode() + '\n',
+                                     QByteArray::fromHex("feff") + unicodeBe() + QByteArray::fromHex("000a"),
+                                     bomCrLf,
+                                     QByteArray::fromHex("feff") + unicodeBe() + QByteArray::fromHex("0021000a"),
+                                     unicode() + "!\n",
+                                     beBomLf,
+                                     unicode() + '\n',
+                                     unicode() + "!\n",
+                                     "100755"}};
+    return cases;
+}
+
+// The accepted row as Git checks it out: its big-endian twin when Git writes UTF-16 big endian.
+inline const FormatCase &inGitByteOrder(const FormatCase &row, bool bigEndian)
+{
+    if (bigEndian) {
+        for (const auto &twin : bigEndianUtf16())
+            if (std::string_view(twin.name) == row.name) return twin;
+    }
+    return row;
 }
 
 struct RejectedSource {

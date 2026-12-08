@@ -2,8 +2,8 @@
 type: map
 title: Desktop platform and implementation stack
 description: >-
-  C++20, Qt Quick and Kirigami define the native Linux desktop stack and its
-  platform baseline.
+  C++20, Qt Quick and Kirigami define the native Linux and macOS arm64 desktop
+  stack and its platform baseline.
 tags:
   - architecture
   - desktop
@@ -24,6 +24,7 @@ kk_derived_from:
   - docs/mergetool-launcher.md
   - tests/app/ComparisonViewTests.cpp
   - tools/verify-install-prefix.sh
+  - packaging/macos/make-dmg.sh
 kk_relates_to:
   - practice-design-desktop-apps-around-screens-and-components
   - map-branch-truce-first-release-scope
@@ -35,6 +36,8 @@ kk_depends_on: []
 kk_confidence: high
 ---
 Branch Truce's first desktop implementation targets native Linux and KDE. Kubuntu 26.04 LTS is the named KDE/API baseline, with Qt 6.10.2, KDE Frameworks 6.24.0 and Plasma 6.6. See the [official release notes](https://kubuntu.org/news/kubuntu-26-04-release-notes/). The development host reports Tuxedo OS 24.04.4 on noble, glibc 2.39, GCC 13.3 and Git 2.43.0. Release targets are Kubuntu DEB, Fedora 44 RPM and pinned Arch Linux pkg.tar.zst, each validated in a clean native container. The [per-base artifact node](../../packaging/artifact-paths/index.md) distinguishes those releases from the historical/developer Kubuntu/Tuxedo DEBs. The user reports that the Kubuntu release DEB installs and works on Tuxedo OS. Container evidence and that report do not establish compatibility across real desktop versions.
+
+The desktop stack also targets macOS 13.3 or later on Apple silicon. It uses the same code with a small platform layer: the Fusion style and Breeze icons compiled into the binary (`packaging/macos/breeze-icons.sh`), because Craft has no `org.kde.desktop` style. Git's trust rule on macOS also accepts a root-owned directory that only the `admin` group may write. CI validates it on `macos-latest`, and the user reports that the `.dmg` works on an Apple silicon Mac (2026-12-08). See [docs/build.md](../../../../../docs/build.md#build-on-macos).
 
 C++20 is the selected implementation language standard, with a GCC 13.3-compatible compiler floor and Git 2.43 compatibility. Direct Qt/KDE access and simpler builds motivate using C++. The user expects AI maintenance, so their personal language familiarity is not the selection criterion.
 
@@ -70,4 +73,5 @@ The locked stack uses Qt 6, Qt Quick/QML, Qt Quick Controls and Kirigami for the
 [10] [docs/mergetool-launcher.md](../../../../../docs/mergetool-launcher.md)
 [11] [tests/app/ComparisonViewTests.cpp](../../../../../tests/app/ComparisonViewTests.cpp)
 [12] [tools/verify-install-prefix.sh](../../../../../tools/verify-install-prefix.sh)
+[13] [packaging/macos/make-dmg.sh](../../../../../packaging/macos/make-dmg.sh)
 <!-- kk:citations:end -->

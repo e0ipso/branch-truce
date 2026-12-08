@@ -618,6 +618,33 @@ private:
             for (auto current = document.begin(); current.isValid(); current = current.next())
                 CHECK(current.layout()->formats().isEmpty());
         });
+        suite.run("shorter replacement text drops the overlay of a deleted block without reading it", [] {
+            QTextDocument document;
+            document.setPlainText(QStringLiteral("plain text line\n").repeated(200));
+            PaneHighlighter highlighter(&document);
+            highlighter.attach();
+            // Runs the highlighter's queued first pass.
+            QCoreApplication::sendPostedEvents();
+            // Qt's block table starts with 64 entries. Lines 61 to 80 have entries
+            // past them, and lines 61 to 64 near the end, where AddressSanitizer
+            // reports a read.
+            QTextLayout::FormatRange word;
+            word.start = document.findBlockByNumber(60).position() + 2;
+            word.length = document.findBlockByNumber(80).position() - word.start;
+            word.format.setFontUnderline(true);
+            highlighter.setDecorations({word});
+            CHECK(formatAt(&document, word.start).fontUnderline());
+            // Qt frees every block and shrinks its block table, so the handles the
+            // highlighter kept for those lines now point past the table's end.
+            document.setPlainText(QStringLiteral("replacement text\n").repeated(8));
+            word.start = document.findBlockByNumber(3).position() + 1;
+            word.length = 5;
+            highlighter.setDecorations({word});
+            CHECK(formatAt(&document, word.start).fontUnderline());
+            highlighter.setDecorations({});
+            for (auto current = document.begin(); current.isValid(); current = current.next())
+                CHECK(current.layout()->formats().isEmpty());
+        });
     }
 };
 

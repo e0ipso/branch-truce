@@ -152,7 +152,7 @@ Sentence format(ProblemCode code)
         return Text::tr("Recovery session is already open or unavailable; close its other window before retrying.");
     case ProblemCode::RecoveryStoreUnavailable: return Text::tr("Recovery storage is unavailable or unsafe.");
     case ProblemCode::GitInvalidRequest:
-        return Text::tr("An absolute directory and trusted executable outside it are required");
+        return Text::tr("Git needs a trusted executable outside an absolute directory, not \"%1\" in \"%2\"");
     case ProblemCode::GitUnknownOperation: return Text::tr("Unknown Git operation");
     case ProblemCode::GitInvalidOperands: return Text::tr("Invalid operands for the named Git operation");
     case ProblemCode::GitInputTooLarge:
@@ -437,9 +437,9 @@ Sentence format(ProblemCode code)
         return Text::tr("Load error: conflict inspection did not provide complete source and result snapshots; "
                         "reopen the session.");
     case ProblemCode::MergetoolPathEmpty: return Text::tr("The mergetool path is empty.");
-    case ProblemCode::MergetoolPathLeaves: return Text::tr("The mergetool path leaves its directory.");
-    case ProblemCode::MergetoolPathUnopenable: return Text::tr("The mergetool path could not be opened.");
-    case ProblemCode::MergetoolPathNotRegular: return Text::tr("The mergetool path is not a regular file.");
+    case ProblemCode::MergetoolPathLeaves: return Text::tr("The mergetool path %1 leaves its directory.");
+    case ProblemCode::MergetoolPathUnopenable: return Text::tr("The mergetool path %1 could not be opened.");
+    case ProblemCode::MergetoolPathNotRegular: return Text::tr("The mergetool path %1 is not a regular file.");
     case ProblemCode::MergetoolFileUnreadable: return Text::tr("The mergetool file could not be read.");
     case ProblemCode::MergetoolFileTooLarge:
         return Text::tr("The mergetool file exceeds the %1 byte recovery payload limit.");

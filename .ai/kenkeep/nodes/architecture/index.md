@@ -20,11 +20,11 @@ _None yet._
 
 ### #architecture
 - Open [**Desktop comparison and workflow integration**](desktop-baseline/map-desktop-comparison-and-workflow-integration.md) — The technical specification defines comparison, app drafts, publication and mergetool integration.
-- Open [**Desktop platform and implementation stack**](desktop-baseline/map-desktop-platform-and-implementation-stack.md) — C++20, Qt Quick and Kirigami define the native Linux desktop stack and its platform baseline.
+- Open [**Desktop platform and implementation stack**](desktop-baseline/map-desktop-platform-and-implementation-stack.md) — C++20, Qt Quick and Kirigami define the native Linux and macOS arm64 desktop stack and its platform baseline.
 - Open [**Editing and recovery resource envelope**](desktop-baseline/map-editing-and-recovery-resource-envelope.md) — Text, metadata, history, destination and recovery limits preserve unfinished work on refusal.
 ### #desktop
 - Open [**Desktop comparison and workflow integration**](desktop-baseline/map-desktop-comparison-and-workflow-integration.md) — The technical specification defines comparison, app drafts, publication and mergetool integration.
-- Open [**Desktop platform and implementation stack**](desktop-baseline/map-desktop-platform-and-implementation-stack.md) — C++20, Qt Quick and Kirigami define the native Linux desktop stack and its platform baseline.
+- Open [**Desktop platform and implementation stack**](desktop-baseline/map-desktop-platform-and-implementation-stack.md) — C++20, Qt Quick and Kirigami define the native Linux and macOS arm64 desktop stack and its platform baseline.
 - Open [**Editing and recovery resource envelope**](desktop-baseline/map-editing-and-recovery-resource-envelope.md) — Text, metadata, history, destination and recovery limits preserve unfinished work on refusal.
 ### #cancellation
 - Open [**Fence session work and serialize worktree mutations**](practice-fence-session-work-and-serialize-worktree-mutations.md) — Fence background completions by session and revision; serialize worktree mutations through cancellation reconciliation.

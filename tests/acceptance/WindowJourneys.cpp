@@ -23,6 +23,7 @@
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -80,8 +81,11 @@ void stressPlaceholderAt(Scene &scene, const QSize &screen, const QString &longP
     CHECK(body->property("contentWidth").toReal() <= body->width() + 1);
     CHECK(body->property("contentHeight").toReal() <= body->height() + 0.5);
     CHECK(title->mapRectToScene(title->boundingRect()).bottom() <= body->mapRectToScene(body->boundingRect()).top());
+    // Whether the details start below the fold depends on how tall the fonts lay out the text.
+    std::optional<bool> belowFold;
     auto *details = stable(scene, "stress placeholder technical details", [&] {
         auto *button = test_support::namedButton(message, QStringLiteral("Technical details"));
+        if (button && !belowFold) belowFold = !test_support::reachable(scene.window(), button);
         if (button) Scene::reveal(button);
         return test_support::reachable(scene.window(), button) ? button : nullptr;
     });
@@ -90,7 +94,8 @@ void stressPlaceholderAt(Scene &scene, const QSize &screen, const QString &longP
           <= details->mapRectToScene(details->boundingRect()).top());
     if (screen.height() == 540) {
         CHECK(scene.object("pageScroll")->property("overflowing").toBool());
-        CHECK(scene.object("pageScroll")->property("contentY").toReal() > 0);
+        // Details below the fold are reached by scrolling the page.
+        if (belowFold.value_or(false)) CHECK(scene.object("pageScroll")->property("contentY").toReal() > 0);
     }
     QJsonObject evidence{{"stage", "long-path localized-prose stress"},
                          {"synthetic_stress", true},

@@ -44,6 +44,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <sys/un.h>
 #include <unistd.h>
 #include <utility>
 
@@ -317,11 +318,13 @@ public:
                       .toUtf8(),
                   true);
         makeExecutable(git);
-        // The stub records its arguments, one per line, and where its standard streams point.
-        // Command substitution runs in a child, so /proc/$$ still shows the stub's own streams.
+        // The stub records its arguments, one per line, and whether each of its standard streams
+        // is /dev/null. "test -ef" through /dev/fd works on Linux and macOS.
         writeFile(stub,
-                  "#!/bin/sh\nstreams=$(for fd in 0 1 2; do readlink /proc/$$/fd/$fd; done)\n"
-                  "printf '%s\\n' \"$streams\" > '"
+                  "#!/bin/sh\nstreams=\nfor fd in 0 1 2; do\n"
+                  "if [ /dev/fd/$fd -ef /dev/null ]; then streams=\"$streams/dev/null\n\"; "
+                  "else streams=\"${streams}fd $fd is not /dev/null\n\"; fi\ndone\n"
+                  "printf '%s' \"$streams\" > '"
                       + marker.toUtf8() + ".streams'\nprintf '%s\\n' \"$@\" > '" + marker.toUtf8() + ".part' && mv '"
                       + marker.toUtf8() + ".part' '" + marker.toUtf8() + "'\n");
         makeExecutable(stub);
@@ -341,11 +344,22 @@ public:
         CHECK(process.waitForStarted(5000));
         // As in a package upgrade, the running image keeps its inode and its path
         // now holds another program. Linux then names the image "<path> (deleted)",
-        // and the launcher has to spawn the stub at the original path.
+        // and macOS keeps the path. Either way the launcher has to spawn the stub at
+        // the original path.
         CHECK(::rename(QFile::encodeName(stub).constData(), QFile::encodeName(binary).constData()) == 0);
         gate->open();
     }
     bool spawned() const { return QFile::exists(marker); }
+    // Waits until the launcher spawns the stub. A launcher that exits first fails the case with
+    // its exit status and standard error, which say why it never started a window.
+    void waitForSpawn()
+    {
+        pump([&] { return spawned() || process.state() == QProcess::NotRunning; },
+             QStringLiteral("the launcher did not start a session"));
+        if (spawned()) return;
+        throw std::runtime_error("the launcher exited " + std::to_string(process.exitCode())
+                                 + " without starting a window: " + process.readAllStandardError().toStdString());
+    }
     // The GUI start names the launched path before the worktree, and keeps the
     // launcher's terminal out of the GUI's standard streams.
     QString checkSpawnArguments() const
@@ -799,9 +813,7 @@ void addRecoveredLaunchCases(test_support::Suite &suite)
         Application controller{test_support::windowConfig()};
         SpawnedLauncher launcher(repo);
         launcher.start();
-        pump([&] { return launcher.spawned() || launcher.process.state() == QProcess::NotRunning; },
-             QStringLiteral("the launcher did not start a session"));
-        CHECK(launcher.spawned());
+        launcher.waitForSpawn();
         const auto launched = launcher.checkSpawnArguments();
         CHECK(launcher.process.state() == QProcess::Running);
         openController(controller, repo, launched, true);
@@ -1040,9 +1052,7 @@ void addLauncherFailureCases(test_support::Suite &suite)
         Application controller{test_support::windowConfig()};
         SpawnedLauncher launcher(repo);
         launcher.start();
-        pump([&] { return launcher.spawned() || launcher.process.state() == QProcess::NotRunning; },
-             QStringLiteral("the launcher did not start a session"));
-        CHECK(launcher.spawned());
+        launcher.waitForSpawn();
         const auto launched = launcher.checkSpawnArguments();
         // The launcher spawned the session because nothing listened, so the session below starts
         // listening after the launcher began its retries.
@@ -1100,12 +1110,16 @@ void addLauncherFailureCases(test_support::Suite &suite)
     });
     suite.run("a GUI and launcher with different long TMPDIR values attach for the same worktree", [] {
         Repository repo("attached across TMPDIR values\n", "excluded stays conflicted\n");
-        // A runtime directory at the boundary length gives a 106-byte socket path.
-        QTemporaryDir runtimeRoot(QStringLiteral("/tmp/bt-XXXXXX"));
+        // A runtime directory at the boundary length gives the longest socket path the session
+        // uses: sun_path less two bytes (106 on Linux, 102 on macOS). The rest of the path is 52 bytes.
+        constexpr auto socketLimit = static_cast<qsizetype>(sizeof(sockaddr_un::sun_path)) - 2;
+        constexpr auto runtimeLength = socketLimit - 52;
+        QTemporaryDir runtimeRoot(QFileInfo(QStringLiteral("/tmp")).canonicalFilePath() + QStringLiteral("/bt-XXXXXX"));
         CHECK(runtimeRoot.isValid());
         const auto runtimePrefix = runtimeRoot.path() + QStringLiteral("/r");
-        const auto runtime = privateDirectory(runtimePrefix + QString(54 - runtimePrefix.size(), QLatin1Char('x')));
-        CHECK(runtime.size() == 54);
+        const auto runtime =
+            privateDirectory(runtimePrefix + QString(runtimeLength - runtimePrefix.size(), QLatin1Char('x')));
+        CHECK(runtime.size() == runtimeLength);
         QTemporaryDir temporaries;
         CHECK(temporaries.isValid());
         const auto guiTemporary = temporaries.path() + QStringLiteral("/gui-") + QString(60, QLatin1Char('g'));
@@ -1121,7 +1135,7 @@ void addLauncherFailureCases(test_support::Suite &suite)
         openController(controller, repo);
         const auto sockets =
             QDir(runtime + QStringLiteral("/branch-truce")).entryInfoList({QStringLiteral("bt-mt-*")}, QDir::System);
-        CHECK(sockets.size() == 1 && QFile::encodeName(sockets.front().filePath()).size() == 106);
+        CHECK(sockets.size() == 1 && QFile::encodeName(sockets.front().filePath()).size() == socketLimit);
         CHECK(QDir(guiTemporary).entryList({QStringLiteral("bt-mt-*")}, QDir::System).isEmpty());
         QTemporaryDir sides;
         auto launcherEnvironment = directLauncherEnvironment(repo, sides);

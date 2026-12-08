@@ -17,6 +17,7 @@
 #include "fixtures/SyncFaults.h"
 #include "mergetool/MergetoolSocket.h"
 #include "recovery/RecoveryRestore.h"
+#include "storage/FileTimes.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -302,14 +303,16 @@ inline SnapshotFileIdentity identity(const QString &path)
 {
     struct stat observed{};
     CHECK(::lstat(QFile::encodeName(path).constData(), &observed) == 0);
+    const auto modified = storage::modificationTime(observed);
+    const auto changed = storage::changeTime(observed);
     return {static_cast<std::uint64_t>(observed.st_dev),
             static_cast<std::uint64_t>(observed.st_ino),
             static_cast<std::uint32_t>(observed.st_mode),
             static_cast<std::int64_t>(observed.st_size),
-            observed.st_mtim.tv_sec,
-            observed.st_mtim.tv_nsec,
-            observed.st_ctim.tv_sec,
-            observed.st_ctim.tv_nsec};
+            modified.tv_sec,
+            modified.tv_nsec,
+            changed.tv_sec,
+            changed.tv_nsec};
 }
 
 inline QJsonObject file(const QJsonObject &state, const QString &name)

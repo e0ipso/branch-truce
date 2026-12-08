@@ -8,6 +8,8 @@
 //                                    that describes the state when the wait fails.
 //   AsyncCompletion(service, signal) drives one request of a start()/busy()/finished() service.
 //   WhenCreated(path, action)        runs action from the event loop once a file appears.
+//   slowness()                       the factor from BRANCH_TRUCE_TEST_SLOWNESS that scales the
+//                                    shared deadlines on a slow host.
 
 #include "TestHarness.h"
 
@@ -27,10 +29,20 @@
 
 namespace test_support {
 
+// How many times longer than on a Linux host the waits below may take. A host where each process
+// start costs much more, such as macOS, where every Git call is 10 to 40 times slower, sets
+// BRANCH_TRUCE_TEST_SLOWNESS to a whole number from 1 to 100. Unset or invalid means 1.
+inline int slowness()
+{
+    bool number = false;
+    const int value = qEnvironmentVariableIntValue("BRANCH_TRUCE_TEST_SLOWNESS", &number);
+    return number && value >= 1 && value <= 100 ? value : 1;
+}
+
 // How long a wait lasts before it fails, unless a case asks for longer.
-inline constexpr int kWaitDeadlineMs = 25000;
+inline const int kWaitDeadlineMs = 25000 * slowness();
 // How long one asynchronous service request may take.
-inline constexpr int kRequestDeadlineMs = 10000;
+inline const int kRequestDeadlineMs = 10000 * slowness();
 
 // Runs the event loop until `ready` returns true, re-evaluating it every `pulseMs`. Fails the case
 // with `describe()` after `deadlineMs`; build that message from the state at the deadline. Stops

@@ -7,6 +7,7 @@
 #include "TestHarness.h"
 #include "fixtures/EventLoop.h"
 #include "fixtures/Files.h"
+#include "fixtures/GitEnding.h"
 #include "fixtures/GitRepository.h"
 #include "fixtures/ScriptGate.h"
 #include "fixtures/ScriptedGit.h"
@@ -27,6 +28,7 @@ namespace git_fixture {
 using namespace branch_truce::git;
 using branch_truce::Problem;
 using branch_truce::ProblemCode;
+using test_support::ending;
 using test_support::readFile;
 using test_support::ScriptGate;
 using test_support::WhenCreated;
@@ -47,6 +49,17 @@ inline QList<QByteArray> oddPaths()
             QByteArray("odd-") + char(0xff) + ".txt",
             QByteArray("odd-") + char(0xfe) + ".txt",
             QByteArray("nested/odd-") + char(0xff) + ".txt"};
+}
+
+// The oddPaths() that are valid UTF-8, or the ones that are not. Some file systems, such as APFS,
+// refuse the second kind.
+inline QList<QByteArray> oddPaths(bool validUtf8)
+{
+    QList<QByteArray> selected;
+    for (const auto &name : oddPaths()) {
+        if ((QString::fromUtf8(name).toUtf8() == name) == validUtf8) selected.append(name);
+    }
+    return selected;
 }
 
 // A repository on main with tracked.txt staged as "before\n", and a private directory for
@@ -246,7 +259,8 @@ inline void checkOperationIdentity(const Result &result, const ConflictHistory &
                                    const QByteArray &currentHead = {}, const QByteArray &earlier = {})
 {
     const auto expectedHead = currentHead.isEmpty() ? history.main : currentHead;
-    CHECK(result.outcome == Outcome::Success && result.exitCode == 0);
+    CHECK_EQ(ending(result), Outcome::Success);
+    CHECK_EQ(result.exitCode, 0);
     CHECK(result.mutation == Mutation::NotAttempted && !result.outputIncomplete);
     CHECK(result.repository.supported && result.repository.operation == operation);
     CHECK(result.repository.unsupportedPaths.isEmpty() && result.repository.problem.isEmpty());
@@ -287,9 +301,10 @@ inline void checkUnsupportedDiscovery(Repository &repo, branch_truce::ProblemCod
     const auto before = repo.git({"ls-files", "--unmerged", "-z"});
     GitAdapter adapter(repo.program());
     const auto result = run(adapter, repo.request(Operation::DiscoverRepository));
-    CHECK(result.outcome == outcome && !result.repository.supported);
+    CHECK_EQ(ending(result), outcome);
+    CHECK(!result.repository.supported);
     CHECK(result.repository.operation == RepositoryOperation::Unsupported);
-    CHECK(result.repository.problem.code == reason);
+    CHECK_EQ(result.repository.problem.code, reason);
     CHECK(result.repository.stage2.commitId.isEmpty() && result.repository.stage3.commitId.isEmpty());
     CHECK(result.indexEntries.size() == before.count('\0') && !result.indexEntries.isEmpty());
     CHECK(result.mutation == Mutation::NotAttempted);

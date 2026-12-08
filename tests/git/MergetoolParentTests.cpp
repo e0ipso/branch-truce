@@ -796,8 +796,14 @@ int main(int argc, char **argv)
                   ->draft.text
               == draft);
         CHECK(!opened(controller, "tracked.txt").facts().resolved);
-        // Git 2.43 has no interrupt trap: its BACKUP, LOCAL, REMOTE and BASE files stay in the worktree.
-        CHECK(repo.gitTemporaries("tracked.txt").size() == 4);
+        // Git's mergetool script has no interrupt trap: its BACKUP, LOCAL, REMOTE and BASE files
+        // stay in the worktree. Which of them exist when the signal lands depends on the shell
+        // that runs the script; macOS's /bin/sh can leave fewer. The app creates none of them.
+#if defined(__APPLE__)
+        CHECK_LE(repo.gitTemporaries("tracked.txt").size(), qsizetype{4});
+#else
+        CHECK_EQ(repo.gitTemporaries("tracked.txt").size(), qsizetype{4});
+#endif
     });
 
     suite.run("repeated invocations of one path each get their own intake, removed with their launcher", [] {

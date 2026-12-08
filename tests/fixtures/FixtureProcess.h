@@ -1,6 +1,9 @@
 #pragma once
 
 // Qt-free fixture children own a process group, a deadline and a combined stdout/stderr budget.
+#include "Descriptors.h"
+#include "storage/Pipe.h"
+
 #include <algorithm>
 #include <array>
 #include <cerrno>
@@ -49,8 +52,10 @@ struct Child {
 };
 inline bool preparePipes(Child &child, ProcessOutput &output)
 {
-    if (::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, child.fd.data()) != 0
-        || ::pipe2(child.fd.data() + 2, O_CLOEXEC) != 0 || ::pipe2(child.fd.data() + 4, O_CLOEXEC) != 0) {
+    using branch_truce::storage::openPipe;
+    using branch_truce::storage::PipeMode;
+    if (!openSocketPair(child.fd.data()) || !openPipe(child.fd.data() + 2, PipeMode::Blocking)
+        || !openPipe(child.fd.data() + 4, PipeMode::Blocking)) {
         output.diagnostic = "fixture pipe creation failed: " + std::to_string(errno);
         return false;
     }
@@ -116,7 +121,7 @@ inline bool spawn(Child &child, std::vector<std::string> &arguments,
 inline bool writeInput(Child &child, const std::string &input, std::size_t &sent, ProcessOutput &output)
 {
     if (child.fd[0] >= 0) {
-        const auto count = ::send(child.fd[0], input.data() + sent, input.size() - sent, MSG_DONTWAIT | MSG_NOSIGNAL);
+        const auto count = sendWithoutSignal(child.fd[0], input.data() + sent, input.size() - sent, 0);
         if (count > 0) sent += static_cast<std::size_t>(count);
         if (sent == input.size() || (count < 0 && (errno == EPIPE || errno == ECONNRESET)))
             child.close(0);
@@ -172,9 +177,11 @@ inline ProcessOutput readProcess(std::vector<std::string> arguments,
     child.close(1);
     child.close(3);
     child.close(5);
-    for (std::size_t index : {2u, 4u}) {
+    // The input end needs O_NONBLOCK too: macOS send() blocks despite MSG_DONTWAIT, and a
+    // blocked send deadlocks with a child that waits for its full output pipe to drain.
+    for (std::size_t index : {0u, 2u, 4u}) {
         if (::fcntl(child.fd[index], F_SETFL, O_NONBLOCK) < 0) {
-            output.diagnostic = "fixture nonblocking pipe failed";
+            output.diagnostic = "fixture nonblocking descriptor failed";
             return output;
         }
     }

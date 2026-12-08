@@ -5,6 +5,7 @@
 // Await asynchronous setup before arming a one-shot fault, then check the failed operation's
 // file and action. Otherwise an unfinished initial capture can consume an edit's fault.
 
+#include "Descriptors.h"
 #include "storage/FileSystem.h"
 
 #include <atomic>
@@ -51,7 +52,7 @@ public:
 
     int sync(int descriptor) const override
     {
-        const auto target = pathOf(descriptor);
+        const auto target = descriptorPath(descriptor);
         struct stat identity{};
         const bool directory = ::fstat(descriptor, &identity) == 0 && S_ISDIR(identity.st_mode);
         if (directory) {
@@ -72,14 +73,6 @@ public:
     }
 
 private:
-    static std::string pathOf(int descriptor)
-    {
-        char path[4096];
-        const auto link = "/proc/self/fd/" + std::to_string(descriptor);
-        const auto size = ::readlink(link.c_str(), path, sizeof(path));
-        return size < 0 ? std::string{} : std::string(path, static_cast<std::size_t>(size));
-    }
-
     mutable std::atomic<Point> next_ = Point::None;
     mutable std::mutex mutex_;
     mutable std::vector<std::string> directories_;

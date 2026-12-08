@@ -7,6 +7,7 @@
 #include <QByteArray>
 #include <QFile>
 #include <QFileDevice>
+#include <QFileInfo>
 #include <QString>
 #include <QTemporaryDir>
 
@@ -49,7 +50,8 @@ inline void writeRawFile(const QByteArray &path, const QByteArray &bytes)
 
 // An owner-only directory under /tmp, for XDG_RUNTIME_DIR. A QTemporaryDir under a long TMPDIR
 // would push a session socket path past its length limit, and the session would fall back to the
-// shared /tmp/branch-truce-<uid> directory instead of this private one.
+// shared /tmp/branch-truce-<uid> directory instead of this private one. It is under the resolved
+// /tmp: on macOS /tmp is a link to /private/tmp, and intakes refuse a link anywhere in their path.
 class RuntimeDirectory {
 public:
     RuntimeDirectory()
@@ -61,7 +63,7 @@ public:
     QString path() const { return directory_.path(); }
 
 private:
-    QTemporaryDir directory_{QStringLiteral("/tmp/bt-run-XXXXXX")};
+    QTemporaryDir directory_{QFileInfo(QStringLiteral("/tmp")).canonicalFilePath() + QStringLiteral("/bt-run-XXXXXX")};
 };
 
 // `value` as one single-quoted POSIX shell word.

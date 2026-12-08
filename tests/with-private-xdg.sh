@@ -8,6 +8,10 @@
 #     $HOME/.config and $HOME/.cache);
 #   - a change to the caller's global Git configuration, $HOME/.gitconfig or <config home>/git/config.
 #
+# On macOS, Qt ignores the XDG variables and HOME, so the wrapper also sets CFFIXED_USER_HOME,
+# and the checked homes are $HOME/Library/Application Support, Preferences and Caches. Git still
+# reads $HOME/.gitconfig and <XDG config home>/git/config there.
+#
 # Usage: with-private-xdg.sh COMMAND [ARGUMENT...]
 #
 # Only new paths count, so another process reading or updating an existing journal does not
@@ -23,8 +27,15 @@ absolute_or() { [[ "$1" == /* ]] && printf '%s' "$1" || printf '%s' "$2"; }
 data_home=$(absolute_or "${XDG_DATA_HOME:-}" "$real_home/.local/share")
 config_home=$(absolute_or "${XDG_CONFIG_HOME:-}" "$real_home/.config")
 cache_home=$(absolute_or "${XDG_CACHE_HOME:-}" "$real_home/.cache")
-real_root="$data_home/Branch Truce/recovery"
 git_configs=("$real_home/.gitconfig" "$config_home/git/config")
+darwin=0
+if [[ $(uname -s) == Darwin ]]; then
+    darwin=1
+    data_home="$real_home/Library/Application Support"
+    config_home="$real_home/Library/Preferences"
+    cache_home="$real_home/Library/Caches"
+fi
+real_root="$data_home/Branch Truce/recovery"
 
 list_paths() {
     {
@@ -58,11 +69,16 @@ trap 'exit 143' TERM
 trap 'exit 130' INT
 
 mkdir -m 0700 "$private/runtime" "$private/data" "$private/config" "$private/cache" || exit 2
+# A macOS home always has these. The mergetool socket fallback needs Library/Caches to exist.
+((darwin == 0)) || mkdir -p "$private/Library/Application Support" "$private/Library/Preferences" \
+    "$private/Library/Caches" || exit 2
 before=$(list_paths)
 git_before=$(git_config_state)
 
+darwin_home=()
+((darwin == 0)) || darwin_home=(CFFIXED_USER_HOME="$private")
 env HOME="$private" XDG_DATA_HOME="$private/data" XDG_CONFIG_HOME="$private/config" \
-    XDG_CACHE_HOME="$private/cache" XDG_RUNTIME_DIR="$private/runtime" "$@"
+    XDG_CACHE_HOME="$private/cache" XDG_RUNTIME_DIR="$private/runtime" ${darwin_home[@]+"${darwin_home[@]}"} "$@"
 status=$?
 
 leaked=0

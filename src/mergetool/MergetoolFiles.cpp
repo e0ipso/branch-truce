@@ -44,7 +44,12 @@ bool readMergetoolFile(const QByteArray &path, QByteArray *bytes, Problem *error
 {
     if (!bytes) return failed(error, ProblemCode::MergetoolFileUnreadable);
     auto opened = storage::openWithoutLinks(path, storage::OpenTarget::RegularFile);
-    if (!opened.descriptor.valid()) return failed(error, openFailure(opened.failure));
+    if (!opened.descriptor.valid()) {
+        const auto code = openFailure(opened.failure);
+        if (error)
+            *error = code == ProblemCode::MergetoolPathEmpty ? Problem(code) : Problem(code, {QFile::decodeName(path)});
+        return false;
+    }
     QFile file;
     if (!file.open(opened.descriptor.get(), QIODevice::ReadOnly, QFileDevice::DontCloseHandle))
         return failed(error, ProblemCode::MergetoolFileUnreadable);

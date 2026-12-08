@@ -43,8 +43,9 @@ struct OpenedPath {
 };
 // Opens path one component at a time, from "/" when it is absolute and from
 // the working directory otherwise, refusing every symbolic link and every ".."
-// segment. A regular file opens read-only and non-blocking, so a FIFO cannot
-// stall it; the result must have the target's type.
+// segment. On macOS it follows only a link that root owns in a directory that
+// only root can write, such as /var or /tmp, since no one else can change it. A regular file opens read-only and
+// non-blocking, so a FIFO cannot stall it; the result must have the target's type.
 [[nodiscard]] OpenedPath openWithoutLinks(const QByteArray &path, OpenTarget target);
 
 // Writes all of bytes through files, retrying interrupted and partial writes.
