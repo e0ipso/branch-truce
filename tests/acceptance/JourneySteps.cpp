@@ -428,10 +428,10 @@ std::unique_ptr<mergetool_fixture::ParentProcess> startMergetool(const Sandbox &
     process->setChildProcessModifier([] {
         if (::setsid() == -1) ::_exit(127);
     });
-    process->start(test_support::gitExecutable(),
-                   QStringList{"--no-pager", "--literal-pathspecs", "mergetool", "--no-prompt",
-                               "--tool=truce-launcher", "--"}
-                       + paths);
+    process->start(
+        test_support::gitExecutable(),
+        QStringList{"--no-pager", "--literal-pathspecs", "mergetool", "--no-prompt", "--tool=truce-launcher", "--"}
+            + paths);
     CHECK(process->waitForStarted(5000));
     return process;
 }
