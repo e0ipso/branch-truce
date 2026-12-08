@@ -16,6 +16,220 @@ using test_support::commandResult;
 using namespace comparison_scene;
 
 namespace {
+QRectF sceneBounds(QQuickItem *item) { return item->mapRectToScene(item->boundingRect()); }
+
+QMap<int, QRectF> visibleMarks(QQuickItem *layer, QQuickItem *viewport)
+{
+    QMap<int, QRectF> marks;
+    for (auto *item : layer->childItems()) {
+        if (!item->isVisible() || !item->property("line").isValid()) continue;
+        const auto bounds = sceneBounds(item).intersected(sceneBounds(viewport));
+        if (bounds.isEmpty()) continue;
+        const auto line = item->property("line").toInt();
+        CHECK(!marks.contains(line));
+        marks.insert(line, bounds);
+    }
+    return marks;
+}
+
+QMap<int, QRectF> conflictEdges(Fixture &fixture, const std::string &pane)
+{
+    return visibleMarks(fixture.item((pane + "GutterCurrentConflict").c_str()),
+                        fixture.item((pane + "Viewport").c_str()));
+}
+
+QString rangeDescription(QQuickItem *item)
+{
+    CHECK(item);
+    return qmlValue(item, QStringLiteral("Accessible.description")).toString();
+}
+
+void addCurrentConflictCases(Group &scenes)
+{
+    scenes.run(
+        "current conflict edges follow the result cursor and conflict stepper independently of hover and focus", [] {
+            Application controller(test_support::windowConfig());
+            Fixture fixture(controller, test_support::markedFile());
+            settlePanes(fixture);
+            const auto before = captureWork(fixture, *controller.selectedFile());
+            auto *result = fixture.item("resultText");
+            const auto expectConflict = [&](const char *when, const QList<int> &resultLines, int firstSourceLine,
+                                            int lastSourceLine) {
+                const auto sourceLines = numbers(firstSourceLine, lastSourceLine + 1);
+                test_support::waitUntil(
+                    [&] {
+                        return conflictEdges(fixture, "result").keys() == resultLines
+                            && conflictEdges(fixture, "stage2").keys() == sourceLines
+                            && conflictEdges(fixture, "stage3").keys() == sourceLines;
+                    },
+                    [&] {
+                        return std::string(when) + ", expected result edges [" + listed(resultLines).toStdString()
+                            + "] and source edges [" + listed(sourceLines).toStdString() + "], found result ["
+                            + listed(conflictEdges(fixture, "result").keys()).toStdString() + "], left ["
+                            + listed(conflictEdges(fixture, "stage2").keys()).toStdString() + "], right ["
+                            + listed(conflictEdges(fixture, "stage3").keys()).toStdString() + "]";
+                    });
+            };
+            // The folded first block moves the launch cursor to the bridge. The
+            // next conflict is the second block.
+            expectConflict("at launch", {10}, 5, 5);
+            const auto folds = foldParts(fixture.item("resultFoldedRows"));
+            CHECK(folds.keys() == QList<int>({2, 10}));
+            const auto foldedBounds = sceneBounds(folds.value(10));
+            const auto foldedEdge = conflictEdges(fixture, "result").value(10);
+            CHECK(std::abs(foldedEdge.top() - foldedBounds.top()) < 0.5);
+            CHECK(std::abs(foldedEdge.height() - foldedBounds.height()) < 0.5);
+            CHECK(
+                !rangeDescription(folds.value(2)->property("item").value<QQuickItem *>()).contains("Current conflict"));
+            CHECK(
+                rangeDescription(folds.value(10)->property("item").value<QQuickItem *>()).contains("Current conflict"));
+
+            click(fixture, "nextUndecided");
+            expectConflict("after stepping to the second folded conflict", {10}, 5, 5);
+            click(fixture, "nextUndecided");
+            expectConflict("after wrapping to the first folded conflict", {2}, 2, 3);
+
+            CHECK(QMetaObject::invokeMethod(fixture.object("showConflictMarkers"), "trigger"));
+            settleFor("the raw lines appear", [&] { return foldedLines(fixture).isEmpty(); });
+            const auto moveCursor = [&](const char *line) {
+                const auto offset = static_cast<int>(fixture.text().indexOf(QString::fromLatin1(line)));
+                CHECK(offset >= 0);
+                select(fixture, offset, offset);
+                return offset;
+            };
+            moveCursor("left first");
+            expectConflict("after moving the result cursor to the first conflict", numbers(2, 9), 2, 3);
+            click(fixture, "nextUndecided");
+            expectConflict("after stepping to the second conflict", numbers(10, 15), 5, 5);
+            click(fixture, "nextUndecided");
+            expectConflict("after stepping forward and wrapping to the first conflict", numbers(2, 9), 2, 3);
+            click(fixture, "previousUndecided");
+            expectConflict("after stepping backward and wrapping to the second conflict", numbers(10, 15), 5, 5);
+            moveCursor("left first");
+            expectConflict("after moving the result cursor away from the last step", numbers(2, 9), 2, 3);
+            const auto cursor = moveCursor("left later");
+            expectConflict("after moving the result cursor to the second conflict", numbers(10, 15), 5, 5);
+
+            const auto decorate = [&](const char *pane, int line) {
+                return visibleMarks(fixture.item((std::string(pane) + "BackgroundsCurrent").c_str()),
+                                    fixture.item((std::string(pane) + "Viewport").c_str()))
+                    .contains(line);
+            };
+            auto *left = fixture.item("stage2Text");
+            const auto first = static_cast<int>(left->property("text").toString().indexOf("left first"));
+            CHECK(first >= 0);
+            const auto hoverPoint = sceneRectangle(left, first + 2).center().toPoint();
+            QTest::mouseMove(fixture.window, hoverPoint);
+            settleFor("hover highlights the first conflict's left passage",
+                      [&] { return decorate("stage2", 2) && decorate("result", 3); });
+            expectConflict("while hovering the other conflict", numbers(10, 15), 5, 5);
+
+            QTest::mouseMove(fixture.window, QPoint(1, 1));
+            settleFor("the pointer highlight clears", [&] { return !decorate("stage2", 2); });
+            const auto id = test_support::choiceTarget(fixture.file(), SourceSide::Stage3, ChoiceScope::Section)
+                                .source.contributionId;
+            auto *choice = fixture.item(("choiceAccept-" + id).c_str());
+            choice->forceActiveFocus(Qt::TabFocusReason);
+            settleFor("choice focus highlights the first conflict's right passage",
+                      [&] { return choice->hasActiveFocus() && decorate("stage3", 2) && decorate("result", 6); });
+            expectConflict("with focus on the other conflict", numbers(10, 15), 5, 5);
+            CHECK_EQ(result->property("cursorPosition").toInt(), cursor);
+            checkUnchanged(fixture, *controller.selectedFile(), before);
+        });
+
+    scenes.run("current conflict in a shared marker block marks only its expanded sections", [] {
+        Application controller(test_support::windowConfig());
+        Fixture fixture(controller, test_support::splitFile());
+        settlePanes(fixture);
+        settleFor("the shared folded row carries the current conflict",
+                  [&] { return conflictEdges(fixture, "result").keys() == QList<int>{2}; });
+        CHECK(QMetaObject::invokeMethod(fixture.object("showConflictMarkers"), "trigger"));
+        settleFor("the shared marker block is expanded", [&] { return foldedLines(fixture).isEmpty(); });
+        const auto cursor = static_cast<int>(fixture.text().indexOf("left one"));
+        CHECK(cursor >= 0);
+        select(fixture, cursor, cursor);
+        settleFor("only the chosen section's two result spans are marked",
+                  [&] { return conflictEdges(fixture, "result").keys() == QList<int>({3, 7}); });
+        CHECK(conflictEdges(fixture, "stage2").keys() == QList<int>{2});
+        CHECK(conflictEdges(fixture, "stage3").keys() == QList<int>{2});
+    });
+
+    scenes.run("current conflict edge follows a wrapped raw line through viewport clipping", [] {
+        std::string longLine = "left first ";
+        for (int word = 0; word < 400; ++word) longLine += "wrapped ";
+        auto raw = test_support::markedText();
+        raw.replace(raw.find("left first"), std::string("left first").size(), longLine);
+        Application controller(test_support::windowConfig());
+        Fixture fixture(controller,
+                        test_support::choiceFile("header\n" + longLine + "\nleft second\nbridge\nleft later\ntail\n",
+                                                 "header\nright first\nright second\nbridge\nright later\ntail\n",
+                                                 raw));
+        settlePanes(fixture);
+        const auto before = captureWork(fixture, *controller.selectedFile());
+        CHECK(QMetaObject::invokeMethod(fixture.object("showConflictMarkers"), "trigger"));
+        settleFor("the raw lines appear", [&] { return foldedLines(fixture).isEmpty(); });
+        auto *editor = fixture.item("resultText");
+        auto *viewport = fixture.item("resultViewport");
+        const auto line = resultDocument(fixture).findBlockByNumber(2);
+        const auto following = line.next();
+        CHECK(line.isValid() && following.isValid());
+        select(fixture, line.position(), line.position());
+        CHECK(fixture.item("wrapLines")->setProperty("checked", true));
+        const auto topOf = [&](const QTextBlock &block) { return sceneRectangle(editor, block.position()).top(); };
+        settleFor("the raw conflict line wraps", [&] {
+            return viewport->property("contentHeight").toReal() > viewport->height()
+                && topOf(following) - topOf(line) > 2 * editor->property("cursorRectangle").toRectF().height();
+        });
+        const auto expectWrappedEdge = [&] {
+            const auto edge = conflictEdges(fixture, "result").value(3);
+            const auto view = sceneBounds(viewport);
+            return edge.height() > 0 && std::abs(edge.top() - std::max(view.top(), topOf(line))) < 0.5
+                && std::abs(edge.bottom() - std::min(view.bottom(), topOf(following))) < 0.5;
+        };
+        const auto describeWrappedEdge = [&] {
+            const auto view = sceneBounds(viewport);
+            const auto edges = conflictEdges(fixture, "result");
+            const auto edge = edges.value(3);
+            return "wrapped line at " + std::to_string(topOf(line)) + "-" + std::to_string(topOf(following))
+                + ", viewport at " + std::to_string(view.top()) + "-" + std::to_string(view.bottom()) + ", edge at "
+                + std::to_string(edge.top()) + "-" + std::to_string(edge.bottom()) + ", edge lines ["
+                + listed(edges.keys()).toStdString() + "]";
+        };
+        CHECK(viewport->setProperty("contentY", 0.0));
+        test_support::waitUntil(expectWrappedEdge, describeWrappedEdge);
+        CHECK(viewport->clip());
+        const auto view = sceneBounds(viewport);
+        const auto scroll = contentY(viewport) + topOf(line) - view.top() + 8.0;
+        CHECK(viewport->setProperty("contentY", scroll));
+        settleFor("the viewport clips the top of the wrapped conflict line",
+                  [&] { return topOf(line) < sceneBounds(viewport).top() - 1 && expectWrappedEdge(); });
+        CHECK(!conflictEdges(fixture, "result").contains(2));
+        checkUnchanged(fixture, *controller.selectedFile(), before);
+    });
+
+    scenes.run("current conflict uses a short gutter rule for an empty source boundary", [] {
+        Application controller(test_support::windowConfig());
+        Fixture fixture(controller, test_support::deletionFile());
+        settlePanes(fixture);
+        settleFor("the deletion's boundary and conflict rows", [&] {
+            return conflictEdges(fixture, "stage2").keys() == QList<int>{2}
+            && conflictEdges(fixture, "stage3").keys() == QList<int>{2}
+            && conflictEdges(fixture, "result").keys() == QList<int>{2};
+        });
+        const auto boundary = conflictEdges(fixture, "stage2").value(2);
+        const auto row = conflictEdges(fixture, "stage3").value(2);
+        auto *left = fixture.item("stage2Text");
+        const auto bridge = static_cast<int>(left->property("text").toString().indexOf("bridge"));
+        CHECK(bridge >= 0);
+        CHECK(boundary.height() < row.height() / 2);
+        CHECK(std::abs(boundary.center().y() - sceneRectangle(left, bridge).top()) < 0.5);
+        auto *gutter = fixture.item("stage2Gutter");
+        QString description;
+        CHECK(QMetaObject::invokeMethod(gutter, "lineDescription", Q_RETURN_ARG(QString, description), Q_ARG(int, 2)));
+        CHECK(description.contains("Current conflict at line boundary 2"));
+    });
+}
+
 void addFoldRenderingCases(Group &scenes)
 {
     scenes.run(
@@ -547,6 +761,7 @@ void addFoldNavigationCases(Group &scenes)
 
 void comparison_scene::addFoldingCases(Groups groups)
 {
+    addCurrentConflictCases(groups.scenes);
     addFoldRenderingCases(groups.scenes);
     addFoldDecisionCases(groups.scenes);
     addFoldNavigationCases(groups.scenes);

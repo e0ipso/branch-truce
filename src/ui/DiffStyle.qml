@@ -6,6 +6,7 @@ import org.kde.kirigami as Kirigami
 
 QtObject {
     id: styles
+    readonly property real currentConflictTint: 0.14
     readonly property var entries: ({
         added:    {role: "positive", glyph: "+", tint: 0.4, description: qsTr("Added line"), fill: true},
         changed:  {role: "active", glyph: "~", tint: 0.4, description: qsTr("Changed line"), fill: true},

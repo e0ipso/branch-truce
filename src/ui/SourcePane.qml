@@ -18,6 +18,7 @@ ColumnLayout {
     // Line marks for the gutter and backgrounds, and the navigation target's line ranges.
     required property var marks
     required property var current
+    property var currentConflictRanges: []
     required property real tabStop
     required property bool wrapLines
     required property bool showWhitespace
@@ -35,13 +36,9 @@ ColumnLayout {
     }
     // The edge that faces the result, "left" or "right", for hover overlays.
     property string choiceEdge: ""
-    // The header resolves the conflict at the result cursor using this side while
-    // resolveText names that command. resolveHint says why it is unavailable.
-    property string resolveText: ""
-    property string resolveHint: ""
-    property bool resolveEnabled: false
-    signal resolveChosen()
-    signal resolveHovered(bool hovered)
+    property string wholeFileActionName: ""
+    property bool wholeFileEnabled: false
+    signal wholeFileChosen()
     // Full identities remain available in the tooltips and accessibility descriptions.
     readonly property string commitId: sourcePane.source.commitId || ""
     readonly property string fullIdentity: qsTr("Verified commit: %1\nCaptured blob: %2")
@@ -70,12 +67,12 @@ ColumnLayout {
             ? sourcePane.source.label || sourcePane.paneRole : ""
         identityHash: sourcePane.source.shortCommitId || ""
         description: sourcePane.fullIdentity
-        showTrailing: sourcePane.resolveText.length > 0
+        showTrailing: sourcePane.wholeFileActionName.length > 0
         trailing: ToolButton {
-            id: resolveButton
-            objectName: sourcePane.paneName + "ResolveConflict"
-            enabled: sourcePane.resolveEnabled
-            text: qsTr("Use this side")
+            id: wholeFileButton
+            objectName: sourcePane.paneName + "UseWholeFile"
+            enabled: sourcePane.wholeFileEnabled
+            text: qsTr("Use whole file")
             icon.name: sourcePane.choiceEdge === "right" ? "arrow-right" : "arrow-left"
             icon.color: Kirigami.Theme.activeTextColor
             // The label shows only beside a complete title and identity; otherwise the icon stands alone.
@@ -89,19 +86,18 @@ ColumnLayout {
             bottomPadding: 0
             Layout.fillHeight: true
             Layout.minimumWidth: implicitWidth
-            Accessible.name: sourcePane.resolveText
-            Accessible.description: sourcePane.resolveHint
-            ToolTip.text: sourcePane.resolveText + (sourcePane.resolveHint.length > 0 ? "\n" + sourcePane.resolveHint : "")
-            ToolTip.visible: hovered
+            Accessible.name: sourcePane.wholeFileActionName
+            ToolTip.text: sourcePane.wholeFileActionName
+            ToolTip.visible: wholeFileHover.hovered
             ToolTip.delay: Kirigami.Units.toolTipDelay
-            onClicked: sourcePane.resolveChosen()
-            onHoveredChanged: sourcePane.resolveHovered(hovered)
+            onClicked: sourcePane.wholeFileChosen()
+            HoverHandler { id: wholeFileHover }
             // Measures the labelled form, which the button takes when it fits.
             ToolButton {
                 id: labelled
                 visible: false
-                text: resolveButton.text
-                icon.name: resolveButton.icon.name
+                text: wholeFileButton.text
+                icon.name: wholeFileButton.icon.name
                 display: AbstractButton.TextBesideIcon
                 topPadding: 0
                 bottomPadding: 0
@@ -267,6 +263,7 @@ ColumnLayout {
                 blocks: sourceBlocks
                 viewport: sourceViewport
                 marks: sourcePane.marks
+                currentConflictRanges: sourcePane.currentConflictRanges
                 // Compose the fill here so LineGutter does not depend on a
                 // component whose gutter property is itself typed LineGutter.
                 // Keep it above the opaque cover and below numbers and glyphs.

@@ -17,12 +17,15 @@ using test_support::settleFor;
 class Fixture {
 public:
     explicit Fixture(Application &controller, FileSession file = test_support::batchFile())
-        : store_(*controller.store()), selection_(*controller.selection()), choices_(*controller.choices())
+        : Fixture(controller, appendFile(controller, std::move(file)))
+    {}
+    Fixture(Application &controller, const QString &fileId)
+        : store_(*controller.store()),
+          selection_(*controller.selection()),
+          choices_(*controller.choices()),
+          fileId_(fileId.toStdString())
     {
-        CHECK(controller.store()->appendFile(std::move(file)));
-        test_support::awaitRecovery(store_);
-        CHECK(!store_.hasPendingRecovery());
-        CHECK(controller.selection()->select("choices"));
+        CHECK(selection_.select(fileId));
         engine.setNetworkAccessManagerFactory(&network);
         test_support::failOnQmlWarnings(engine);
         engine.setInitialProperties(controller.windowProperties());
@@ -47,7 +50,7 @@ public:
         CHECK(found);
         return found;
     }
-    const FileSession &file() { return *store_.file("choices"); }
+    const FileSession &file() { return *store_.file(fileId_); }
     QString text() const { return item("resultText")->property("text").toString(); }
     void settleAligned()
     {
@@ -67,9 +70,20 @@ public:
     QQuickWindow *window = nullptr;
 
 private:
+    static QString appendFile(Application &controller, FileSession file)
+    {
+        const auto id = QString::fromStdString(file.id());
+        auto &store = *controller.store();
+        CHECK(store.appendFile(std::move(file)));
+        test_support::awaitRecovery(store);
+        CHECK(!store.hasPendingRecovery());
+        return id;
+    }
+
     SessionStore &store_;
     Selection &selection_;
     ChoicePreviewFlow &choices_;
+    const std::string fileId_;
     // The factory outlives the engine and its image loader.
     RecordingNetwork network;
     QQmlApplicationEngine engine;
