@@ -94,11 +94,16 @@ check_bundle() {
             *) fail "packaging/runtime-modules.txt: unknown kind '$kind'" ;;
         esac
     done < <(rows "$packaging/runtime-modules.txt")
-    for name in KF6SyntaxHighlighting KF6Kirigami; do
+    # KF6 names the Kirigami library libKirigami; libKirigamiPlatform alone does not count.
+    for name in KF6SyntaxHighlighting Kirigami; do
         has_library "$frameworks" "$name" \
             || { echo "missing: Contents/Frameworks/lib$name*.dylib ($name)" >&2; missing=$((missing + 1)); }
     done
-    [ "$missing" -eq 0 ] || fail "$missing runtime items are missing from $app"
+    if [ "$missing" -ne 0 ]; then
+        echo "Contents/Frameworks holds:" >&2
+        ls -1 -- "$frameworks" >&2 || true
+        fail "$missing runtime items are missing from $app"
+    fi
     pass "$app has every runtime item"
 }
 
