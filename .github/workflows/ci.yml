@@ -287,11 +287,120 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # Every validation result is required. Only this run's three candidate
-  # artifacts are downloaded, and the plugin checks identity and digest before
-  # any release metadata, tags or assets can be written.
+  # Builds, tests and packages the selected revision for macOS on Apple silicon
+  # with a KDE Craft root (packaging/macos). The Craft root is cached and
+  # changes only with the Craft settings, package list and setup script.
+  macos:
+    needs: select
+    if: "!cancelled() && needs.select.result == 'success'"
+    runs-on: macos-latest
+    # Enough for a cold Craft root that must build packages missing from KDE's
+    # binary cache.
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.select.outputs.version }}
+      REVISION: ${{ needs.select.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.select.outputs.revision }}
+          persist-credentials: false
+      # Craft needs Python 3.11 or later.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      # The Craft root has absolute paths, so it is always at the same path.
+      - id: restore-craft
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/craft
+          key: craft-macos-arm64-${{ hashFiles('packaging/macos/CraftSettings.ini', 'packaging/macos/craft-packages.txt', 'packaging/macos/craft.sh') }}
+      - name: Set up the Craft root
+        run: packaging/macos/craft.sh --root "$RUNNER_TEMP/craft"
+      # Saved before the build, so a failed build still keeps a cold setup.
+      - if: steps.restore-craft.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/craft
+          key: ${{ steps.restore-craft.outputs.cache-primary-key }}
+
+      - name: Build and test
+        env:
+          CTEST_PARALLEL_LEVEL: '2'
+        run: >-
+          packaging/macos/ci-build.sh --craft-root "$RUNNER_TEMP/craft/macos-clang-arm64"
+          --build-dir "$RUNNER_TEMP/build" --version "$VERSION"
+      # Without every Apple secret the image is not signed or notarized, and
+      # make-dmg.sh logs that.
+      - name: Make and check the disk image
+        id: dmg
+        env:
+          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          bt_release_dmg="$(packaging/macos/make-dmg.sh --app "$RUNNER_TEMP/build/src/app/Branch Truce.app" \
+            --craft-root "$RUNNER_TEMP/craft/macos-clang-arm64" --out-dir "$RUNNER_TEMP/dmg" --version "$VERSION")"
+          echo "file=$bt_release_dmg" >> "$GITHUB_OUTPUT"
+
+      # Runs that publish nothing, such as pull requests, keep the image for
+      # review.
+      - if: needs.select.outputs.publish != 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-dmg
+          path: ${{ steps.dmg.outputs.file }}
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+      # The release job downloads kde-release-* into dist/kde, so this artifact
+      # holds only the image and its manifest.
+      - name: Record the disk image
+        if: needs.select.outputs.publish == 'true'
+        env:
+          DMG: ${{ steps.dmg.outputs.file }}
+          DIR: ${{ runner.temp }}/macos-release
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$REVISION" ]; then
+            echo "::error::checked out $(git rev-parse HEAD), expected $REVISION"
+            exit 1
+          fi
+          bt_release_name="branch-truce-$VERSION-arm64.dmg"
+          if [ "$(basename -- "$DMG")" != "$bt_release_name" ]; then
+            echo "::error::made $DMG, expected $bt_release_name"
+            exit 1
+          fi
+          test -f "$DMG"
+          mkdir -p "$DIR"
+          cp "$DMG" "$DIR/"
+          bt_release_sha256="$(shasum -a 256 "$DIR/$bt_release_name" | cut -d' ' -f1)"
+          jq -n --arg version "$VERSION" --arg revision "$REVISION" --arg runId "$RUN_ID" \
+            --arg package "$bt_release_name" --arg sha256 "$bt_release_sha256" \
+            '{format: "macos-dmg", version: $version, architecture: "arm64", revision: $revision,
+              runId: $runId, package: $package, sha256: $sha256}' > "$DIR/macos-dmg.json"
+          cat "$DIR/macos-dmg.json"
+      - if: needs.select.outputs.publish == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kde-release-macos-dmg
+          path: ${{ runner.temp }}/macos-release/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  # Every validation result is required. Only this run's candidate artifacts
+  # (one per kde leg and the macOS image) are downloaded, and the plugin checks
+  # identity and digest before any release metadata, tags or assets can be
+  # written.
   release:
-    needs: [test, select, kde]
+    needs: [test, select, kde, macos]
     if: github.event_name == 'push' && needs.select.outputs.publish == 'true'
     runs-on: ubuntu-latest
     concurrency: release
