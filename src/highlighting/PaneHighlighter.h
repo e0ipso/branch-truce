@@ -57,6 +57,8 @@ private:
     void rememberDecorations(const QTextBlock &block, const QString &text,
                              const QList<QTextLayout::FormatRange> &ranges);
     void updateDecorations();
+    // Forgets the overlays of blocks the document no longer has.
+    void dropDeletedBlocks(const QTextDocument &target);
     struct AppliedDecorations {
         QTextBlock block;
         QString text;
