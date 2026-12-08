@@ -196,9 +196,10 @@ Failure checkFile(const DestinationSnapshot::State &state, int parent, const QBy
     return {};
 }
 #if defined(__APPLE__)
-// macOS has no SELinux. Publication preserves no extended attribute, so every
-// one fails closed.
-bool preservedAttribute(const QByteArray &) { return false; }
+// macOS has no SELinux. It sets com.apple.provenance itself on files that an app
+// opened from a quarantined download writes, the replacement included, so that
+// one attribute needs no copy. Every other attribute fails closed.
+bool preservedAttribute(const QByteArray &name) { return name == "com.apple.provenance"; }
 Failure preserveLabel(const FileSystem &, int, int) { return {}; }
 #else
 // The only extended attribute publication preserves: the SELinux label, which

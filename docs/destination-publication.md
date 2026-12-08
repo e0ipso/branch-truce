@@ -21,7 +21,7 @@ Symlinks, absent destinations and nonregular files are rejected. There is no pat
 
 Publication checks real write access by opening the destination without truncation. It also needs write/search access to the parent directory to create its private temporary directory. A failed access check leaves the destination unchanged. The caller must supply the agreed regular Git mode, `100644` or `100755`, matching the captured executable state.
 
-The writer preserves the file's owner, group and basic permission bits. Files owned by another user, multiple hard links, special permission bits, extended attributes or ACLs are explicitly unsupported. It also rejects inherited extended metadata on the replacement instead of silently dropping or changing that metadata.
+The writer preserves the file's owner, group and basic permission bits. Files owned by another user, multiple hard links, special permission bits, extended attributes or ACLs are explicitly unsupported. Two system-managed attributes are the exception: the SELinux label on Linux, which the replacement takes from the destination, and `com.apple.provenance` on macOS, which the system itself sets on files that an app opened from a quarantined download writes. It also rejects inherited extended metadata on the replacement instead of silently dropping or changing that metadata.
 
 After mutation admission, the writer creates a random directory with mode `0700` beside the destination, writes a new file completely, preserves permissions, rereads its bytes and syncs it. Short writes are completed; write/read/sync failures discard only the private replacement. There is no in-place write and no fallback to a weaker operation.
 

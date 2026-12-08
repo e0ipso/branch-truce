@@ -97,9 +97,26 @@ public:
     uid_t effectiveUser() const override { return FileSystem::effectiveUser() + (foreignIdentity ? 1 : 0); }
 };
 
+// Every file reports the one attribute macOS sets on files that a quarantined app writes.
+class Provenance final : public FileSystem {
+public:
+    ssize_t listAttributes(int, char *names, size_t size) const override
+    {
+        static constexpr char listed[] = "com.apple.provenance";
+        if (!names) return sizeof(listed);
+        if (size < sizeof(listed)) {
+            errno = ERANGE;
+            return -1;
+        }
+        std::memcpy(names, listed, sizeof(listed));
+        return sizeof(listed);
+    }
+};
+
 #if defined(__linux__)
 // SELinux labels kept per inode, as a system with SELinux enabled reports them. Other attributes
-// come from the real file system. Linux only: on macOS the writer refuses every attribute.
+// come from the real file system. Linux only: on macOS the writer refuses every attribute but
+// com.apple.provenance.
 class Labels final : public FileSystem {
 public:
     mutable std::mutex mutex;
@@ -401,8 +418,22 @@ void addMetadataAndWriteCases(test_support::Suite &suite)
             CHECK(interception->writes == 0 && interception->exchanges == 0);
         }
     });
+    suite.run("com.apple.provenance publishes on macOS and fails closed elsewhere", [] {
+        Fixture fixture;
+        const auto baseline = fixture.capture(std::make_shared<Provenance>());
+#if defined(__APPLE__)
+        const auto result = publishDestination(baseline, fixture.edited, "100644", [] { return true; });
+        CHECK_EQ(result.failure, DestinationFailure::None);
+        CHECK(result.state == PublicationState::Published && result.destination);
+        CHECK(readFile(fixture.path()) == fixture.edited);
+        fixture.clean();
+#else
+        unchanged(fixture, publishDestination(baseline, fixture.edited, "100644", [] { return true; }),
+                  DestinationFailure::UnsupportedMetadata);
+#endif
+    });
 #if defined(__linux__)
-    // SELinux labels are Linux only; on macOS the writer refuses every attribute.
+    // SELinux labels are Linux only; on macOS the writer refuses every attribute but provenance.
     suite.run("an SELinux label is allowed and the replacement keeps it", [] {
         Fixture fixture;
         const auto labels = std::make_shared<Labels>();
