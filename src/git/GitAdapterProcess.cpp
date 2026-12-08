@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
+#include <grp.h>
+#include <optional>
 #include <pwd.h>
 #include <system_error>
 #include <unistd.h>
@@ -139,9 +141,36 @@ GitEnvironment GitEnvironment::from(const QProcessEnvironment &environment)
 }
 GitEnvironment GitEnvironment::fromProcess() { return from(QProcessEnvironment::systemEnvironment()); }
 
+namespace {
+// macOS's admin group, whose members can become root. /Applications, where Xcode and its Git
+// live, belongs to root and this group, which may write to it. Other systems have no such group.
+std::optional<gid_t> adminGroup()
+{
+#if defined(__APPLE__)
+    static const auto group = []() -> std::optional<gid_t> {
+        const auto *entry = ::getgrnam("admin");
+        return entry ? std::optional<gid_t>(entry->gr_gid) : std::nullopt;
+    }();
+    return group;
+#else
+    return std::nullopt;
+#endif
+}
+} // namespace
+
 bool detail::exactPath(const QString &path)
 {
     return !path.contains(QChar::Null) && QFile::decodeName(QFile::encodeName(path)) == path;
+}
+bool detail::trustedDirectory(const struct stat &directory, uid_t user, std::optional<gid_t> adminGroup)
+{
+    if (directory.st_uid != 0 && directory.st_uid != user) return false;
+    const auto groupWrite = static_cast<mode_t>(S_IWGRP);
+    const auto otherWrite = static_cast<mode_t>(S_IWOTH);
+    if ((directory.st_mode & (groupWrite | otherWrite)) == 0) return true;
+    if (directory.st_uid != 0) return false;
+    if ((directory.st_mode & static_cast<mode_t>(S_ISVTX)) != 0) return true;
+    return adminGroup && directory.st_gid == *adminGroup && (directory.st_mode & otherWrite) == 0;
 }
 bool detail::secureExecutable(const QString &path, struct stat &identity)
 {
@@ -155,9 +184,7 @@ bool detail::secureExecutable(const QString &path, struct stat &identity)
     for (;;) {
         struct stat parent{};
         if (::stat(QFile::encodeName(directory).constData(), &parent) != 0
-            || (parent.st_uid != 0 && parent.st_uid != ::geteuid())
-            || ((parent.st_mode & (static_cast<mode_t>(S_IWGRP) | static_cast<mode_t>(S_IWOTH))) != 0
-                && (parent.st_uid != 0 || (parent.st_mode & static_cast<mode_t>(S_ISVTX)) == 0))) {
+            || !trustedDirectory(parent, ::geteuid(), adminGroup())) {
             return false;
         }
         if (directory == QLatin1String("/")) {

@@ -49,19 +49,24 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 step() { printf '\n::group::%s\n' "$*"; }
 end() { printf '::endgroup::\n'; }
 
-# adapter_trusts FILE: whether GitAdapter (src/git/GitAdapterProcess.cpp, secureExecutable) runs
-# FILE: it and each directory above it belong to root or this user, and none of them is writable
-# by group or others, except a root-owned directory with the sticky bit.
+# adapter_trusts FILE: whether GitAdapter (src/git/GitAdapterProcess.cpp, secureExecutable and
+# trustedDirectory) runs FILE: it and each directory above it belong to root or this user, and
+# none of them is writable by group or others, except a root-owned directory with the sticky bit
+# or a root-owned directory that only the admin group may also write.
 adapter_trusts() {
-    local path owner mode
+    local path owner group mode
     if [ ! -f "$1" ] || [ ! -x "$1" ] || [ -L "$1" ]; then return 1; fi
     path=$(cd -P -- "$(dirname -- "$1")" && pwd -P)/$(basename -- "$1") || return 1
     while :; do
-        owner=$(stat -f '%u' -- "$path") && mode=$(stat -f '%Mp%Lp' -- "$path") || return 1
+        owner=$(stat -f '%u' -- "$path") && group=$(stat -f '%Sg' -- "$path") \
+            && mode=$(stat -f '%Mp%Lp' -- "$path") || return 1
         [[ $owner =~ ^[0-9]+$ && $mode =~ ^[0-7]{3,4}$ ]] || return 1
         if [ "$owner" -ne 0 ] && [ "$owner" -ne "$(id -u)" ]; then return 1; fi
         if (((8#$mode & 8#022) != 0)); then
-            if [ ! -d "$path" ] || [ "$owner" -ne 0 ] || (((8#$mode & 8#1000) == 0)); then return 1; fi
+            if [ ! -d "$path" ] || [ "$owner" -ne 0 ]; then return 1; fi
+            if (((8#$mode & 8#1000) == 0)) && { [ "$group" != admin ] || (((8#$mode & 8#002) != 0)); }; then
+                return 1
+            fi
         fi
         if [ "$path" = / ]; then return 0; fi
         path=$(dirname -- "$path")

@@ -1,6 +1,7 @@
 // The parsers every Git reply goes through: object ids, repository-relative filenames and
 // `ls-files --stage -z` records. One row per input, so a new edge case is one more row.
 #include "TestHarness.h"
+#include "git/GitAdapterState.h"
 #include "git/GitParsing.h"
 
 #include <QByteArray>
@@ -101,6 +102,36 @@ void malformedIndexRecordsRejectTheWholeReply()
         CHECK(!detail::parseIndex(bytes).has_value());
     }
 }
+
+// A directory above the Git executable, as stat reports it.
+struct stat directory(uid_t owner, gid_t group, mode_t mode)
+{
+    struct stat result{};
+    result.st_uid = owner;
+    result.st_gid = group;
+    result.st_mode = S_IFDIR | mode;
+    return result;
+}
+
+void onlyRootUserAndAdminsMayReplaceGit()
+{
+    constexpr uid_t user = 501;
+    constexpr gid_t admin = 80;
+    constexpr gid_t staff = 20;
+    // No admin group: the rule as on Linux.
+    CHECK(detail::trustedDirectory(directory(0, 0, 0755), user, std::nullopt));
+    CHECK(detail::trustedDirectory(directory(user, staff, 0755), user, std::nullopt));
+    CHECK(detail::trustedDirectory(directory(0, 0, 01777), user, std::nullopt));
+    CHECK(!detail::trustedDirectory(directory(502, staff, 0755), user, std::nullopt));
+    CHECK(!detail::trustedDirectory(directory(0, admin, 0775), user, std::nullopt));
+    CHECK(!detail::trustedDirectory(directory(user, staff, 0775), user, std::nullopt));
+    // macOS: /Applications is root:admin 0775, and admins can become root.
+    CHECK(detail::trustedDirectory(directory(0, admin, 0775), user, admin));
+    CHECK(!detail::trustedDirectory(directory(0, staff, 0775), user, admin));
+    CHECK(!detail::trustedDirectory(directory(0, admin, 0777), user, admin));
+    // Admins cannot become this user, so a user-owned admin-writable directory stays refused.
+    CHECK(!detail::trustedDirectory(directory(user, admin, 0775), user, admin));
+}
 } // namespace
 
 int main(int argc, char **argv)
@@ -111,5 +142,6 @@ int main(int argc, char **argv)
     suite.run("relative files are exact names inside the worktree", relativeFilesAreExactNamesInsideTheWorktree);
     suite.run("well-formed index records keep every field", wellFormedIndexRecordsKeepEveryField);
     suite.run("malformed index records reject the whole reply", malformedIndexRecordsRejectTheWholeReply);
+    suite.run("only root, the user and macOS admins may replace Git", onlyRootUserAndAdminsMayReplaceGit);
     return suite.report();
 }
