@@ -65,10 +65,14 @@ bundle_version() {
         || fail "cannot read CFBundleLongVersionString from $1/Contents/Info.plist"
 }
 
-# has_library DIR NAME: succeeds when DIR has libNAME.dylib, libNAME.<n>...dylib or NAME.framework.
+# has_library DIR NAME: succeeds when DIR has libNAME.dylib, libNAME.<n>...dylib or
+# NAME.framework/NAME as a regular file. -f follows links, so a dangling link does not count.
 has_library() {
-    local dir=$1 name=$2
-    [ -e "$dir/lib$name.dylib" ] || [ -d "$dir/$name.framework" ] || compgen -G "$dir/lib$name.[0-9]*.dylib" >/dev/null
+    local dir=$1 name=$2 candidate
+    for candidate in "$dir/lib$name.dylib" "$dir/$name.framework/$name" "$dir/lib$name".[0-9]*.dylib; do
+        [ -f "$candidate" ] && return 0
+    done
+    return 1
 }
 
 # check_bundle APP: prints each runtime item that APP does not have, and fails when one is
