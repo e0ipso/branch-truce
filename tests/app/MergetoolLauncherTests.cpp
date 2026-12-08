@@ -44,6 +44,7 @@
 #include <cstring>
 #include <functional>
 #include <memory>
+#include <sys/un.h>
 #include <unistd.h>
 #include <utility>
 
@@ -1109,12 +1110,16 @@ void addLauncherFailureCases(test_support::Suite &suite)
     });
     suite.run("a GUI and launcher with different long TMPDIR values attach for the same worktree", [] {
         Repository repo("attached across TMPDIR values\n", "excluded stays conflicted\n");
-        // A runtime directory at the boundary length gives a 106-byte socket path.
-        QTemporaryDir runtimeRoot(QStringLiteral("/tmp/bt-XXXXXX"));
+        // A runtime directory at the boundary length gives the longest socket path the session
+        // uses: sun_path less two bytes (106 on Linux, 102 on macOS). The rest of the path is 52 bytes.
+        constexpr auto socketLimit = static_cast<qsizetype>(sizeof(sockaddr_un::sun_path)) - 2;
+        constexpr auto runtimeLength = socketLimit - 52;
+        QTemporaryDir runtimeRoot(QFileInfo(QStringLiteral("/tmp")).canonicalFilePath() + QStringLiteral("/bt-XXXXXX"));
         CHECK(runtimeRoot.isValid());
         const auto runtimePrefix = runtimeRoot.path() + QStringLiteral("/r");
-        const auto runtime = privateDirectory(runtimePrefix + QString(54 - runtimePrefix.size(), QLatin1Char('x')));
-        CHECK(runtime.size() == 54);
+        const auto runtime =
+            privateDirectory(runtimePrefix + QString(runtimeLength - runtimePrefix.size(), QLatin1Char('x')));
+        CHECK(runtime.size() == runtimeLength);
         QTemporaryDir temporaries;
         CHECK(temporaries.isValid());
         const auto guiTemporary = temporaries.path() + QStringLiteral("/gui-") + QString(60, QLatin1Char('g'));
@@ -1130,7 +1135,7 @@ void addLauncherFailureCases(test_support::Suite &suite)
         openController(controller, repo);
         const auto sockets =
             QDir(runtime + QStringLiteral("/branch-truce")).entryInfoList({QStringLiteral("bt-mt-*")}, QDir::System);
-        CHECK(sockets.size() == 1 && QFile::encodeName(sockets.front().filePath()).size() == 106);
+        CHECK(sockets.size() == 1 && QFile::encodeName(sockets.front().filePath()).size() == socketLimit);
         CHECK(QDir(guiTemporary).entryList({QStringLiteral("bt-mt-*")}, QDir::System).isEmpty());
         QTemporaryDir sides;
         auto launcherEnvironment = directLauncherEnvironment(repo, sides);
