@@ -1,3 +1,9 @@
+## [1.8.0](https://github.com/e0ipso/branch-truce/compare/v1.7.0...v1.8.0) (2026-12-08)
+
+### Features
+
+* **macos:** build, test and package Branch Truce for macOS ([#29](https://github.com/e0ipso/branch-truce/issues/29)) ([0882de6](https://github.com/e0ipso/branch-truce/commit/0882de69acc9bec8cfd036785df95e82293c578d))
+
 ## [1.7.0](https://github.com/e0ipso/branch-truce/compare/v1.6.4...v1.7.0) (2026-12-01)
 
 ### Features
