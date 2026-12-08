@@ -241,11 +241,15 @@ Item {
             Accessible.description: gutter.lineDescription(modelData.number)
             ToolTip.visible: false
             HoverHandler { id: numberHover }
-            PlainToolTip {
-                id: numberToolTip
-                literalText: gutter.lineDescription(lineNumber.modelData.number)
-                visible: numberHover.hovered && literalText.length > 0
-                delay: Kirigami.Units.toolTipDelay
+            // A popup per row would make each refresh slow, so the tooltip exists only while hovered.
+            Loader {
+                active: numberHover.hovered
+                sourceComponent: PlainToolTip {
+                    parent: lineNumber
+                    literalText: gutter.lineDescription(lineNumber.modelData.number)
+                    visible: literalText.length > 0
+                    delay: Kirigami.Units.toolTipDelay
+                }
             }
         }
     }
@@ -276,11 +280,14 @@ Item {
                 Accessible.description: gutter.lineDescription(line)
                 ToolTip.visible: false
                 HoverHandler { id: glyphHover }
-                PlainToolTip {
-                    id: glyphToolTip
-                    literalText: gutter.lineDescription(kindGlyph.line)
-                    visible: glyphHover.hovered && literalText.length > 0
-                    delay: Kirigami.Units.toolTipDelay
+                Loader {
+                    active: glyphHover.hovered
+                    sourceComponent: PlainToolTip {
+                        parent: kindGlyph
+                        literalText: gutter.lineDescription(kindGlyph.line)
+                        visible: literalText.length > 0
+                        delay: Kirigami.Units.toolTipDelay
+                    }
                 }
             }
         }
