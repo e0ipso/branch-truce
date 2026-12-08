@@ -24,7 +24,8 @@ add_test(NAME core.native-version
 set_tests_properties(core.native-version PROPERTIES TIMEOUT 60 LABELS unit SKIP_REGULAR_EXPRESSION "SKIPPED: ")
 # Fixture supervision stays Qt-free, independently of the engine's cases.
 add_executable(branch_truce_fixture_process_tests fixtures/FixtureProcessTests.cpp)
-target_include_directories(branch_truce_fixture_process_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+# storage/Pipe.h is header-only and Qt-free.
+target_include_directories(branch_truce_fixture_process_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(branch_truce_fixture_process_tests PRIVATE branch_truce_build_options)
 add_test(NAME fixtures.process COMMAND branch_truce_fixture_process_tests)
 set_tests_properties(fixtures.process PROPERTIES TIMEOUT 60 LABELS unit)
@@ -104,38 +105,45 @@ function(branch_truce_add_unit_test name source)
         set_tests_properties(${name} PROPERTIES WILL_FAIL TRUE)
     endif()
 endfunction()
-add_test(NAME lifecycle.private-xdg-isolation
-    COMMAND "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/cli/PrivateXdgIsolation.sh")
-set_tests_properties(lifecycle.private-xdg-isolation PROPERTIES TIMEOUT 30)
-# Native helper contracts run without container or package-manager mutations.
-foreach(native_check IN ITEMS NativeIntegration DebianPreflight FedoraPackaging ArchPackaging PackageAdapters)
-    add_test(NAME packaging.${native_check}
-        COMMAND "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/packaging/${native_check}.sh")
-    set_tests_properties(packaging.${native_check} PROPERTIES TIMEOUT 30)
-endforeach()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # Linux only: it checks the XDG layout the wrapper guards on Linux, with GNU stat and setsid.
+    add_test(NAME lifecycle.private-xdg-isolation
+        COMMAND "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/cli/PrivateXdgIsolation.sh")
+    set_tests_properties(lifecycle.private-xdg-isolation PROPERTIES TIMEOUT 30)
 
-# Real ccache relocation, invalidation and fallback on small fixtures; skipped without ccache.
-add_test(NAME packaging.compiler-cache
-    COMMAND "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/packaging/CompilerCache.sh")
-set_tests_properties(packaging.compiler-cache PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
-# The CI fixture checks that test stages list every runtime package dependency.
-add_test(NAME packaging.ci-test-stage-depends
-    COMMAND "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/packaging/CiTestStageDepends.sh")
-set_tests_properties(packaging.ci-test-stage-depends PROPERTIES TIMEOUT 30)
-# The provisioning fixture checks that the host list includes every runtime package dependency.
-add_test(NAME packaging.provisioning-depends
-    COMMAND "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/packaging/ProvisioningDepends.sh")
-set_tests_properties(packaging.provisioning-depends PROPERTIES TIMEOUT 30)
-# Host side of the installed-artifact validation and the AT-SPI probe against stub
-# container, sway and grim commands and a fake Atspi module. It exits 77,
-# reported as skipped, when jq or python3 is missing.
-add_test(NAME packaging.installed-validation-tooling
-    COMMAND "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/packaging/InstalledValidationTooling.sh")
-set_tests_properties(packaging.installed-validation-tooling PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+    # The packaging.* tests below cover the Linux packages (deb, rpm, Arch), their container CI
+    # and host provisioning, with dpkg, rpm, Docker and GNU tools, so they run on Linux only.
+    # Native helper contracts run without container or package-manager mutations.
+    foreach(native_check IN ITEMS NativeIntegration DebianPreflight FedoraPackaging ArchPackaging PackageAdapters)
+        add_test(NAME packaging.${native_check}
+            COMMAND "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/packaging/${native_check}.sh")
+        set_tests_properties(packaging.${native_check} PROPERTIES TIMEOUT 30)
+    endforeach()
+
+    # Real ccache relocation, invalidation and fallback on small fixtures; skipped without ccache.
+    add_test(NAME packaging.compiler-cache
+        COMMAND "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/packaging/CompilerCache.sh")
+    set_tests_properties(packaging.compiler-cache PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+    # The CI fixture checks that test stages list every runtime package dependency.
+    add_test(NAME packaging.ci-test-stage-depends
+        COMMAND "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/packaging/CiTestStageDepends.sh")
+    set_tests_properties(packaging.ci-test-stage-depends PROPERTIES TIMEOUT 30)
+    # The provisioning fixture checks that the host list includes every runtime package dependency.
+    add_test(NAME packaging.provisioning-depends
+        COMMAND "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/packaging/ProvisioningDepends.sh")
+    set_tests_properties(packaging.provisioning-depends PROPERTIES TIMEOUT 30)
+    # Host side of the installed-artifact validation and the AT-SPI probe against stub
+    # container, sway and grim commands and a fake Atspi module. It exits 77,
+    # reported as skipped, when jq or python3 is missing.
+    add_test(NAME packaging.installed-validation-tooling
+        COMMAND "${BASH_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/packaging/InstalledValidationTooling.sh")
+    set_tests_properties(packaging.installed-validation-tooling PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+endif()
 # Native replay tooling uses only Python's standard library. Its Qt driver has a
 # separate build under tools/native-replay and is never linked into the app.
+# Linux only: native replay drives the app on a Wayland compositor (sway).
 find_package(Python3 QUIET COMPONENTS Interpreter)
-if(Python3_Interpreter_FOUND)
+if(Python3_Interpreter_FOUND AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_test(NAME tooling.native-replay
         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/NativeReplayTests.py")
     set_tests_properties(tooling.native-replay PROPERTIES TIMEOUT 30)
@@ -171,7 +179,8 @@ if(BRANCH_TRUCE_BUILD_DESKTOP)
         set(branch_truce_test_style Fusion)
     endif()
     find_package(Qt6 6.6 REQUIRED COMPONENTS Test QuickTest)
-    if(Python3_Interpreter_FOUND)
+    # Linux only, as native replay above.
+    if(Python3_Interpreter_FOUND AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_library(branch_truce_native_replay_driver MODULE "${CMAKE_CURRENT_SOURCE_DIR}/../tools/native-replay/Driver.cpp")
         target_link_libraries(branch_truce_native_replay_driver PRIVATE
             Qt6::Core Qt6::Gui Qt6::Quick Qt6::QuickControls2 Qt6::Network Qt6::Test branch_truce_build_options)
@@ -338,18 +347,22 @@ if(BRANCH_TRUCE_BUILD_DESKTOP)
         set_tests_properties(app.startup-routes.${startup_group} PROPERTIES TIMEOUT 1000 LABELS app)
     endforeach()
 
-    # Preloaded into the real binary to report its style and icon theme state.
-    add_library(branch_truce_appearance_probe MODULE fixtures/AppearanceProbe.cpp)
-    target_link_libraries(branch_truce_appearance_probe PRIVATE Qt6::Gui Qt6::QuickControls2 branch_truce_build_options)
-    add_executable(branch_truce_startup_appearance_tests app/StartupAppearanceTests.cpp)
-    target_include_directories(branch_truce_startup_appearance_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(branch_truce_startup_appearance_tests PRIVATE Qt6::Core branch_truce_build_options)
-    target_compile_definitions(branch_truce_startup_appearance_tests PRIVATE BRANCH_TRUCE_APP_ID="${BRANCH_TRUCE_APP_ID}")
-    add_dependencies(branch_truce_startup_appearance_tests branch-truce branch_truce_appearance_probe)
-    add_test(NAME app.startup-appearance COMMAND ${private_xdg} $<TARGET_FILE:branch_truce_startup_appearance_tests>
-        $<TARGET_FILE:branch-truce> $<TARGET_FILE:branch_truce_appearance_probe>)
-    # A case whose host theme package is missing is reported as skipped; 77 means every case was.
-    set_tests_properties(app.startup-appearance PROPERTIES TIMEOUT 90 LABELS app SKIP_RETURN_CODE 77)
+    # Linux only: it preloads the probe with LD_PRELOAD and checks the KDE and GNOME style and
+    # the XDG icon theme choices, which macOS does not make.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # Preloaded into the real binary to report its style and icon theme state.
+        add_library(branch_truce_appearance_probe MODULE fixtures/AppearanceProbe.cpp)
+        target_link_libraries(branch_truce_appearance_probe PRIVATE Qt6::Gui Qt6::QuickControls2 branch_truce_build_options)
+        add_executable(branch_truce_startup_appearance_tests app/StartupAppearanceTests.cpp)
+        target_include_directories(branch_truce_startup_appearance_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+        target_link_libraries(branch_truce_startup_appearance_tests PRIVATE Qt6::Core branch_truce_build_options)
+        target_compile_definitions(branch_truce_startup_appearance_tests PRIVATE BRANCH_TRUCE_APP_ID="${BRANCH_TRUCE_APP_ID}")
+        add_dependencies(branch_truce_startup_appearance_tests branch-truce branch_truce_appearance_probe)
+        add_test(NAME app.startup-appearance COMMAND ${private_xdg} $<TARGET_FILE:branch_truce_startup_appearance_tests>
+            $<TARGET_FILE:branch-truce> $<TARGET_FILE:branch_truce_appearance_probe>)
+        # A case whose host theme package is missing is reported as skipped; 77 means every case was.
+        set_tests_properties(app.startup-appearance PROPERTIES TIMEOUT 90 LABELS app SKIP_RETURN_CODE 77)
+    endif()
 
     # Mark resolved and the result commands through the application, on real repositories.
     branch_truce_add_unit_test(app.mark-resolved app/MarkResolvedTests.cpp LIBS branch_truce_controller
@@ -405,29 +418,34 @@ if(BRANCH_TRUCE_BUILD_DESKTOP)
     branch_truce_add_unit_test(git.user-config-isolation git/UserConfigIsolationTests.cpp LIBS branch_truce_git
         PRIVATE_XDG)
 
-    # Gate profile classifies outcomes. The evidence profile publishes timings.
-    # The editor workload loads the real Main scene, so the measurement links the controller and the UI.
-    add_executable(branch_truce_workload_measurements performance/WorkloadMeasurements.cpp performance/Workload.cpp
-        performance/Workers.cpp performance/EditorWorker.cpp performance/Supervisor.cpp performance/Report.cpp)
-    target_include_directories(branch_truce_workload_measurements PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(branch_truce_workload_measurements PRIVATE branch_truce_controller branch_truce_uiplugin
-        branch_truce_core branch_truce_storage branch_truce_git Qt6::Widgets Qt6::Quick Qt6::QuickControls2
-        branch_truce_build_options)
-    target_compile_definitions(branch_truce_workload_measurements PRIVATE
-        "BRANCH_TRUCE_MEASUREMENT_BUILD=\"${CMAKE_BUILD_TYPE}\""
-        "BRANCH_TRUCE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
-        "BRANCH_TRUCE_EVIDENCE_TSV=\"${CMAKE_CURRENT_SOURCE_DIR}/fixtures/performance/evidence.tsv\"")
-    add_test(NAME performance.workloads COMMAND ${private_xdg} $<TARGET_FILE:branch_truce_workload_measurements> --profile gate)
-    # Check completion, refusal and recorded resource limits without a latency threshold.
-    set_tests_properties(performance.workloads PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE LABELS performance
-        ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+    # Linux only: the measurements read memory, threads and the host from /proc, and the
+    # supervisor ties each worker's life to its own with PR_SET_PDEATHSIG.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # Gate profile classifies outcomes. The evidence profile publishes timings.
+        # The editor workload loads the real Main scene, so the measurement links the controller and the UI.
+        add_executable(branch_truce_workload_measurements performance/WorkloadMeasurements.cpp performance/Workload.cpp
+            performance/Workers.cpp performance/EditorWorker.cpp performance/Supervisor.cpp performance/Report.cpp)
+        target_include_directories(branch_truce_workload_measurements PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+        target_link_libraries(branch_truce_workload_measurements PRIVATE branch_truce_controller branch_truce_uiplugin
+            branch_truce_core branch_truce_storage branch_truce_git Qt6::Widgets Qt6::Quick Qt6::QuickControls2
+            branch_truce_build_options)
+        target_compile_definitions(branch_truce_workload_measurements PRIVATE
+            "BRANCH_TRUCE_MEASUREMENT_BUILD=\"${CMAKE_BUILD_TYPE}\""
+            "BRANCH_TRUCE_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
+            "BRANCH_TRUCE_EVIDENCE_TSV=\"${CMAKE_CURRENT_SOURCE_DIR}/fixtures/performance/evidence.tsv\"")
+        add_test(NAME performance.workloads COMMAND ${private_xdg} $<TARGET_FILE:branch_truce_workload_measurements> --profile gate)
+        # Check completion, refusal and recorded resource limits without a latency threshold.
+        set_tests_properties(performance.workloads PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE LABELS performance
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 
-    # Rebuilds a Release copy in a fixture under ${TMPDIR:-/tmp}, installs it, launches only the
-    # installed files and removes the fixture.
-    add_test(NAME install.prefix COMMAND ${private_xdg} "${BASH_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/verify-install-prefix.sh"
-        --mergetool-tests $<TARGET_FILE:branch_truce_mergetool_tests>)
-    # Serial, so its Release build does not slow the wall-clock deadlines of other tests.
-    set_tests_properties(install.prefix PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE)
+        # Linux only: it checks the Linux install tree (desktop file, RUNPATH with readelf, gio launch).
+        # Rebuilds a Release copy in a fixture under ${TMPDIR:-/tmp}, installs it, launches only the
+        # installed files and removes the fixture.
+        add_test(NAME install.prefix COMMAND ${private_xdg} "${BASH_EXECUTABLE}" "${PROJECT_SOURCE_DIR}/tools/verify-install-prefix.sh"
+            --mergetool-tests $<TARGET_FILE:branch_truce_mergetool_tests>)
+        # Serial, so its Release build does not slow the wall-clock deadlines of other tests.
+        set_tests_properties(install.prefix PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE)
+    endif()
 
     # qmllint exits nonzero on any warning (src/ui/.qmllint.ini), so the generated lint target is the check.
     add_test(NAME ui.qmllint

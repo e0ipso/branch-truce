@@ -6,6 +6,7 @@
 #include "fixtures/AppSession.h"
 #include "fixtures/Await.h"
 #include "fixtures/ConflictedRepository.h"
+#include "fixtures/Descriptors.h"
 #include "fixtures/Files.h"
 #include "fixtures/GitOnPath.h"
 #include "fixtures/RecoveryJournal.h"
@@ -51,11 +52,9 @@ public:
     int sync(int descriptor) const override
     {
         if (armed_ && !mode_.isEmpty()) {
-            char path[4096];
-            const auto link = "/proc/self/fd/" + std::to_string(descriptor);
-            const auto size = ::readlink(link.c_str(), path, sizeof(path));
-            if (size >= 0) {
-                const std::string_view target(path, static_cast<std::size_t>(size));
+            const auto path = test_support::descriptorPath(descriptor);
+            if (!path.empty()) {
+                const std::string_view target(path);
                 const bool matches = mode_ == QLatin1String("journal")
                     ? target.ends_with("/journal")
                     : mode_ == QLatin1String("payload") && target.find("/payloads/") != std::string_view::npos;

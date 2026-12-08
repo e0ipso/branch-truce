@@ -97,8 +97,9 @@ public:
     uid_t effectiveUser() const override { return FileSystem::effectiveUser() + (foreignIdentity ? 1 : 0); }
 };
 
+#if defined(__linux__)
 // SELinux labels kept per inode, as a system with SELinux enabled reports them. Other attributes
-// come from the real file system.
+// come from the real file system. Linux only: on macOS the writer refuses every attribute.
 class Labels final : public FileSystem {
 public:
     mutable std::mutex mutex;
@@ -156,11 +157,17 @@ public:
         return 0;
     }
 };
+#endif
 
 int openDescriptors()
 {
+#if defined(__APPLE__)
+    const QDir descriptors("/dev/fd");
+#else
+    const QDir descriptors("/proc/self/fd");
+#endif
     return static_cast<int>(
-        QDir("/proc/self/fd").entryList(QDir::AllEntries | QDir::System | QDir::Hidden | QDir::NoDotAndDotDot).size());
+        descriptors.entryList(QDir::AllEntries | QDir::System | QDir::Hidden | QDir::NoDotAndDotDot).size());
 }
 
 class Fixture {
@@ -350,15 +357,28 @@ void addDestinationCases(test_support::Suite &suite)
 void addMetadataAndWriteCases(test_support::Suite &suite)
 {
     suite.run("hardlinks special bits foreign ownership xattrs and ACLs fail closed", [] {
-        for (const auto scenario : {"hardlink", "special-bits", "foreign-owner", "xattr", "acl"}) {
+#if defined(__linux__)
+        const auto scenarios = {"hardlink", "special-bits", "foreign-owner", "xattr", "acl"};
+#else
+        // POSIX ACLs stored as system.posix_acl_access exist only on Linux.
+        const auto scenarios = {"hardlink", "special-bits", "foreign-owner", "xattr"};
+#endif
+        for (const auto scenario : scenarios) {
             SCOPE(scenario);
             Fixture fixture;
             if (QByteArray(scenario) == "hardlink")
                 CHECK(::link(fixture.native().constData(), QFile::encodeName(fixture.root + "/alias").constData())
                       == 0);
             if (QByteArray(scenario) == "special-bits") CHECK(::chmod(fixture.native().constData(), 04644) == 0);
-            if (QByteArray(scenario) == "xattr")
+            if (QByteArray(scenario) == "xattr") {
+#if defined(__APPLE__)
+                // Darwin adds a position and an options argument.
+                CHECK(::setxattr(fixture.native().constData(), "user.truce-test", "value", 5, 0, 0) == 0);
+#else
                 CHECK(::setxattr(fixture.native().constData(), "user.truce-test", "value", 5, 0) == 0);
+#endif
+            }
+#if defined(__linux__)
             if (QByteArray(scenario) == "acl") {
                 // A real named-user POSIX ACL, independent of the setfacl executable.
                 auto acl = QByteArray::fromHex("0200000001000600ffffffff02000400");
@@ -369,6 +389,7 @@ void addMetadataAndWriteCases(test_support::Suite &suite)
                                  static_cast<size_t>(acl.size()), 0)
                       == 0);
             }
+#endif
             const auto interception = std::make_shared<Interception>();
             const auto baseline = fixture.capture(interception);
             // Inject the effective identity mismatch; no chown privilege is required.
@@ -378,6 +399,8 @@ void addMetadataAndWriteCases(test_support::Suite &suite)
             CHECK(interception->writes == 0 && interception->exchanges == 0);
         }
     });
+#if defined(__linux__)
+    // SELinux labels are Linux only; on macOS the writer refuses every attribute.
     suite.run("an SELinux label is allowed and the replacement keeps it", [] {
         Fixture fixture;
         const auto labels = std::make_shared<Labels>();
@@ -408,6 +431,7 @@ void addMetadataAndWriteCases(test_support::Suite &suite)
                   DestinationFailure::UnsupportedMetadata);
         CHECK_EQ(labels->sets.load(), 1);
     });
+#endif
     suite.run("read-only destinations and directories reject replacement", [] {
         if (::geteuid() == 0) test_support::skip("root writes to read-only files and directories anyway");
         for (const bool directory : {false, true}) {

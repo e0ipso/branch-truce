@@ -9,6 +9,7 @@
 #include "fixtures/AppSession.h"
 #include "fixtures/Await.h"
 #include "fixtures/ConflictedRepository.h"
+#include "fixtures/Descriptors.h"
 #include "fixtures/GitOnPath.h"
 #include "fixtures/ScopedEnvironment.h"
 #include "fixtures/ScriptedGit.h"
@@ -16,6 +17,7 @@
 #include "mergetool/MergetoolSocket.h"
 #include "problems/ProblemText.h"
 #include "recovery/RecoveryRestore.h"
+#include "storage/FileTimes.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
@@ -79,7 +81,7 @@ public:
             const char token = 1;
             ssize_t sent = 0;
             do {
-                sent = ::send(ready, &token, 1, MSG_NOSIGNAL);
+                sent = test_support::sendWithoutSignal(ready, &token, 1, 0);
             } while (sent < 0 && errno == EINTR);
         }
         const int release = publish_stall::releaseRead.load();
@@ -240,7 +242,7 @@ void publishesAfterReplacement(void (*replace)(const QString &), bool newInode)
     replace(merged);
     const auto after = fileStatus(merged);
     CHECK((after.st_ino != before.st_ino) == newInode);
-    CHECK(after.st_ctim.tv_sec != before.st_ctim.tv_sec || after.st_ctim.tv_nsec != before.st_ctim.tv_nsec);
+    CHECK(!storage::sameTime(storage::changeTime(after), storage::changeTime(before)));
     CHECK(readFile(merged) == session.repo.manual);
     CHECK(!session.controller.publisher()->parentStagingOffer(session.id.toStdString()));
     CHECK(session.controller.commands()->markResolved(session.id, revision, true));
@@ -348,7 +350,7 @@ public:
         const char ack = 1;
         ssize_t sent = 0;
         do {
-            sent = ::send(release[1], &ack, 1, MSG_NOSIGNAL);
+            sent = test_support::sendWithoutSignal(release[1], &ack, 1, 0);
         } while (sent < 0 && errno == EINTR);
         CHECK(sent == 1);
     }

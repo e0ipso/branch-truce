@@ -76,14 +76,15 @@ endif()
 # macOS: build "Branch Truce.app". The executable is "Branch Truce.app/Contents/MacOS/Branch Truce";
 # Linux keeps bin/branch-truce. TARGET_FILE names the executable in the bundle, so tests still run it.
 if(APPLE)
-    # LSMinimumSystemVersion follows the deployment target, or the build host when none is set.
-    set(_branch_truce_macos_minimum "${CMAKE_OSX_DEPLOYMENT_TARGET}")
-    if(_branch_truce_macos_minimum STREQUAL "")
-        execute_process(COMMAND sw_vers -productVersion OUTPUT_VARIABLE _branch_truce_macos_minimum
-            OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+    # LSMinimumSystemVersion is the deployment target. The build host's version would make the app
+    # refuse older Macs, so a build without a target fails. CMake also takes MACOSX_DEPLOYMENT_TARGET
+    # from the environment when the cache has no value.
+    if(CMAKE_OSX_DEPLOYMENT_TARGET STREQUAL "")
+        message(FATAL_ERROR "Set the macOS deployment target: -DCMAKE_OSX_DEPLOYMENT_TARGET=<version> "
+            "(packaging/macos/ci-build.sh passes the one of the Craft Qt).")
     endif()
     # configure_file reads this variable from the scope of this directory.
-    set(BRANCH_TRUCE_MACOS_MINIMUM_VERSION "${_branch_truce_macos_minimum}")
+    set(BRANCH_TRUCE_MACOS_MINIMUM_VERSION "${CMAKE_OSX_DEPLOYMENT_TARGET}")
     set(_branch_truce_icns "${CMAKE_CURRENT_BINARY_DIR}/macos/branch-truce.icns")
     set_target_properties(branch-truce PROPERTIES
         MACOSX_BUNDLE TRUE
