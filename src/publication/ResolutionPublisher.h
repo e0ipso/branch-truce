@@ -59,6 +59,8 @@ public:
     [[nodiscard]] Problem adoptCopiedLaunch(const std::string &fileId, const SnapshotFileIdentity &identity,
                                             const storage::DestinationCapture &live);
     // Empty path clears the assignment. The assigned path is never passed to git add.
+    // It emits no changed: the caller announces the assignment, and the window
+    // shows Git's wait as the waiting file's notice, not as a command message.
     bool assignParentStaging(const QByteArray &path);
     [[nodiscard]] bool busy() const;
     [[nodiscard]] bool confirmationPending() const;

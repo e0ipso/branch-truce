@@ -99,6 +99,9 @@ Q_SIGNALS:
     // the window does not show it beside that file's own waiting notice.
     void notice(const QString &message, const QString &subjectFileId = {});
     void changed();
+    // Git staged resolvedFileId after Mark resolved in this window, and the
+    // path it launched next, nextFileId, now waits with the parent staging.
+    void advanced(const QString &resolvedFileId, const QString &nextFileId);
 
 private:
     // A launcher that is attached and has no decision yet. It leaves the
@@ -151,6 +154,9 @@ private:
     int acknowledgmentInterval_ = 0;
     int acknowledgmentPolls_ = 0;
     bool acknowledgmentUnknown_ = false;
+    // The file Git staged after the last hand-back, until the next waiter is
+    // assigned. Empty when Git did not stage it or the hand-back is older.
+    std::string acknowledged_;
     bool parentSession_ = false;
     bool offerHeld_ = false;
     bool assigning_ = false;

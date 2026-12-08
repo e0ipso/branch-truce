@@ -154,6 +154,10 @@ test. If Git stages different bytes, for example because something rewrote
 the file after the launcher exited, the file shows "Written, unresolved. The
 index does not contain the reviewed result." and stays outstanding.
 
+Once Git has staged the reviewed result and launches the next path, the
+window selects that path. If you selected another file after Mark resolved,
+that file stays selected.
+
 Mark resolved on a path Git has not launched yet waits for Git to reach it
 ("Waiting for Git to launch this path. It is not resolved."). When no
 launcher is waiting and the index holds every result handed to Git, Parent

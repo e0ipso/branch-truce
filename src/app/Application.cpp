@@ -60,6 +60,9 @@ Application::Application(Config config, QObject *parent)
     });
     connect(&loader_, &SessionLoader::notice, &feedback_, &CommandFeedback::show);
     connect(&mergetool_, &MergetoolSession::notice, &feedback_, &CommandFeedback::showAbout);
+    // After Git stages a path resolved here, the window moves to the path Git
+    // launches next, unless the user selected another file meanwhile.
+    connect(&mergetool_, &MergetoolSession::advanced, &selection_, &Selection::follow);
 }
 
 Application::~Application() { gitProcesses_->stopAll(); }

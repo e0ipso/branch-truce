@@ -33,6 +33,9 @@ public:
     // Refused for a file outside the session and while the guard holds the
     // selection. Selecting the selected file again succeeds and changes nothing.
     Q_INVOKABLE bool select(const QString &fileId);
+    // Selects to only while from is still selected, so a file the user chose
+    // meanwhile stays selected. Refused like select.
+    bool follow(const QString &from, const QString &to);
     // The file to select once the session lists it, such as the path a
     // mergetool launcher opened the window on.
     void prefer(const QString &fileId) { preferred_ = fileId; }
