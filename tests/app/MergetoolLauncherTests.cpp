@@ -349,6 +349,16 @@ public:
         gate->open();
     }
     bool spawned() const { return QFile::exists(marker); }
+    // Waits until the launcher spawns the stub. A launcher that exits first fails the case with
+    // its exit status and standard error, which say why it never started a window.
+    void waitForSpawn()
+    {
+        pump([&] { return spawned() || process.state() == QProcess::NotRunning; },
+             QStringLiteral("the launcher did not start a session"));
+        if (spawned()) return;
+        throw std::runtime_error("the launcher exited " + std::to_string(process.exitCode())
+                                 + " without starting a window: " + process.readAllStandardError().toStdString());
+    }
     // The GUI start names the launched path before the worktree, and keeps the
     // launcher's terminal out of the GUI's standard streams.
     QString checkSpawnArguments() const
@@ -802,9 +812,7 @@ void addRecoveredLaunchCases(test_support::Suite &suite)
         Application controller{test_support::windowConfig()};
         SpawnedLauncher launcher(repo);
         launcher.start();
-        pump([&] { return launcher.spawned() || launcher.process.state() == QProcess::NotRunning; },
-             QStringLiteral("the launcher did not start a session"));
-        CHECK(launcher.spawned());
+        launcher.waitForSpawn();
         const auto launched = launcher.checkSpawnArguments();
         CHECK(launcher.process.state() == QProcess::Running);
         openController(controller, repo, launched, true);
@@ -1043,9 +1051,7 @@ void addLauncherFailureCases(test_support::Suite &suite)
         Application controller{test_support::windowConfig()};
         SpawnedLauncher launcher(repo);
         launcher.start();
-        pump([&] { return launcher.spawned() || launcher.process.state() == QProcess::NotRunning; },
-             QStringLiteral("the launcher did not start a session"));
-        CHECK(launcher.spawned());
+        launcher.waitForSpawn();
         const auto launched = launcher.checkSpawnArguments();
         // The launcher spawned the session because nothing listened, so the session below starts
         // listening after the launcher began its retries.

@@ -18,7 +18,13 @@
 #    Unix Makefiles generator is set, since -k is a make option.
 # 5. The tests run the first git on PATH. craftenv.sh puts Craft's dev-utils/bin/git shim first,
 #    which no user runs, so ctest gets a directory first on PATH that holds only a link to Apple's
-#    /usr/bin/git, the Git that every Mac has.
+#    Git. /usr/bin/git, the Git that every Mac has, is a shim that runs xcrun on every call, so the
+#    link names the Command Line Tools git it runs, when that git is there and the adapter trusts
+#    it. xcrun --find git is not used: on the runners it names the git in Xcode.app, and admin
+#    users can write /Applications, so the adapter refuses that one. The app under test still
+#    finds /usr/bin/git, because the fixtures set PATH to /usr/bin:/bin.
+# 6. Each Git call is 10 to 40 times slower on macOS than on Linux, so ctest runs with
+#    BRANCH_TRUCE_TEST_SLOWNESS, which scales the fixture waits in tests/fixtures/EventLoop.h.
 #
 # BRANCH_TRUCE_CI_JOBS sets the build parallelism (default: the number of processors). ctest reads
 # CTEST_PARALLEL_LEVEL.
@@ -33,12 +39,34 @@ repo=$(cd -- "$here/../.." && pwd)
 # Craft's default MacDeploymentTarget at the revision in CraftSettings.ini (bin/CraftCompiler.py).
 # The Craft libraries are built for it, so the app cannot run on an older macOS anyway.
 deployment_target=13.3
-test_git=/usr/bin/git
+apple_git=/usr/bin/git
+tools_git=/Library/Developer/CommandLineTools/usr/bin/git
+# The fixture waits last this many times longer than on Linux.
+test_slowness=8
 
 usage() { echo "usage: $0 --craft-root <dir> --build-dir <dir> [--version <semver>]"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 step() { printf '\n::group::%s\n' "$*"; }
 end() { printf '::endgroup::\n'; }
+
+# adapter_trusts FILE: whether GitAdapter (src/git/GitAdapterProcess.cpp, secureExecutable) runs
+# FILE: it and each directory above it belong to root or this user, and none of them is writable
+# by group or others, except a root-owned directory with the sticky bit.
+adapter_trusts() {
+    local path owner mode
+    if [ ! -f "$1" ] || [ ! -x "$1" ] || [ -L "$1" ]; then return 1; fi
+    path=$(cd -P -- "$(dirname -- "$1")" && pwd -P)/$(basename -- "$1") || return 1
+    while :; do
+        owner=$(stat -f '%u' -- "$path") && mode=$(stat -f '%Mp%Lp' -- "$path") || return 1
+        [[ $owner =~ ^[0-9]+$ && $mode =~ ^[0-7]{3,4}$ ]] || return 1
+        if [ "$owner" -ne 0 ] && [ "$owner" -ne "$(id -u)" ]; then return 1; fi
+        if (((8#$mode & 8#022) != 0)); then
+            if [ ! -d "$path" ] || [ "$owner" -ne 0 ] || (((8#$mode & 8#1000) == 0)); then return 1; fi
+        fi
+        if [ "$path" = / ]; then return 0; fi
+        path=$(dirname -- "$path")
+    done
+}
 
 # load_craft_env CRAFT_ROOT: exports the Craft environment into this shell. craftenv.sh reads
 # variables that may be unset and changes to the Craft root, so both are undone here.
@@ -101,11 +129,14 @@ main() {
     end
 
     step 'Test'
-    local git_dir=$build/test-git
+    local git_dir=$build/test-git test_git=$apple_git
+    if adapter_trusts "$tools_git"; then test_git=$tools_git; fi
     mkdir -p -- "$git_dir" || fail "cannot create $git_dir"
     ln -sfn -- "$test_git" "$git_dir/git" || fail "cannot link $git_dir/git to $test_git"
+    echo "The tests run $test_git:"
     "$git_dir/git" --version || fail "$test_git does not run"
-    PATH="$git_dir:$PATH" ctest --test-dir "$build" --output-on-failure || fail "ctest failed"
+    PATH="$git_dir:$PATH" BRANCH_TRUCE_TEST_SLOWNESS=$test_slowness ctest --test-dir "$build" --output-on-failure \
+        || fail "ctest failed"
     end
 }
 

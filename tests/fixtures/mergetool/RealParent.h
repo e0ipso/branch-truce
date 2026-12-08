@@ -19,12 +19,14 @@
 #include <QProcess>
 #include <QProcessEnvironment>
 #include <QTemporaryDir>
+#include <QTextStream>
 #include <QTimer>
 
 #include <csignal>
 #include <sys/types.h>
 #include <unistd.h>
 
+#include <exception>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -170,9 +172,20 @@ class ParentProcess : public QProcess {
 public:
     ~ParentProcess() override
     {
-        if (state() == QProcess::NotRunning) return;
-        ::kill(-static_cast<pid_t>(processId()), SIGKILL);
-        waitForFinished(5000);
+        const bool running = state() != QProcess::NotRunning;
+        if (running) {
+            ::kill(-static_cast<pid_t>(processId()), SIGKILL);
+            waitForFinished(5000);
+        }
+        // A failed case unwinds through here. Git's output, with the launcher's standard error,
+        // then says how far the run got, for example that the launcher never attached.
+        if (std::uncaught_exceptions() > 0) {
+            QTextStream(stderr) << "git mergetool "
+                                << (running ? QStringLiteral("was still running")
+                                            : QStringLiteral("exited %1").arg(exitCode()))
+                                << ":\n"
+                                << readAllStandardError() << readAllStandardOutput() << '\n';
+        }
     }
     // Delivers a signal to every process in the parent's group, like a terminal interrupt.
     void signalGroup(int signal) const

@@ -350,6 +350,20 @@ if(BRANCH_TRUCE_BUILD_DESKTOP)
             APPEND PROPERTY ENVIRONMENT_MODIFICATION "QT_QUICK_CONTROLS_STYLE=set:${branch_truce_test_style}")
     endif()
 
+    # macOS timeouts for the offscreen scene suites. In the second macOS CI run, each journey that
+    # finished took 2.1 to 4.4 times its Linux time, mostly in Git, so the review and handoff
+    # groups ran out of time with no failed wait. Platform took 66 s there. Boundary passed its
+    # 262144-byte case and was still shaping and replaying the 8388608-byte buffer at 60 s, where
+    # Linux CI needs 28 s for both cases. Each timeout is at least twice the macOS run time that
+    # those ratios predict. The Linux values above do not change.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+        set_tests_properties(app.comparison-view-boundary PROPERTIES TIMEOUT 240)
+        set_tests_properties(acceptance.journeys-review PROPERTIES TIMEOUT 400)
+        set_tests_properties(acceptance.journeys-handoff PROPERTIES TIMEOUT 700)
+        set_tests_properties(acceptance.journeys-window PROPERTIES TIMEOUT 300)
+        set_tests_properties(acceptance.journeys-platform PROPERTIES TIMEOUT 150)
+    endif()
+
     # One executable from the startup route files; StartupRouteTests.cpp selects the group, and each
     # group is its own CTest entry so they can run in parallel.
     add_executable(branch_truce_startup_route_tests app/StartupRouteTests.cpp app/StartupPublicationTests.cpp
@@ -441,6 +455,12 @@ if(BRANCH_TRUCE_BUILD_DESKTOP)
         set_tests_properties(git.adapter git.conflict-classification git.text-conversion git.mergetool-parent
             PROPERTIES TIMEOUT 900)
         set_tests_properties(app.session-coordinator PROPERTIES TIMEOUT 120)
+        # In the second macOS CI run, app.mark-resolved finished 9 of its 28 cases in 90 s, 12 times
+        # what those cases take on Linux, and app.mergetool-launcher finished 11 of 23 cases in
+        # 360 s, 8 times. Neither stopped in a wait; both ran out of time. Each timeout is at least
+        # twice the full run that those ratios predict.
+        set_tests_properties(app.mark-resolved PROPERTIES TIMEOUT 700)
+        set_tests_properties(app.mergetool-launcher PROPERTIES TIMEOUT 1000)
     endif()
 
     # Linux only: the measurements read memory, threads and the host from /proc, and the

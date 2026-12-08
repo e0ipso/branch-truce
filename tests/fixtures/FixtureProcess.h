@@ -121,7 +121,7 @@ inline bool spawn(Child &child, std::vector<std::string> &arguments,
 inline bool writeInput(Child &child, const std::string &input, std::size_t &sent, ProcessOutput &output)
 {
     if (child.fd[0] >= 0) {
-        const auto count = sendWithoutSignal(child.fd[0], input.data() + sent, input.size() - sent, MSG_DONTWAIT);
+        const auto count = sendWithoutSignal(child.fd[0], input.data() + sent, input.size() - sent, 0);
         if (count > 0) sent += static_cast<std::size_t>(count);
         if (sent == input.size() || (count < 0 && (errno == EPIPE || errno == ECONNRESET)))
             child.close(0);
@@ -177,9 +177,11 @@ inline ProcessOutput readProcess(std::vector<std::string> arguments,
     child.close(1);
     child.close(3);
     child.close(5);
-    for (std::size_t index : {2u, 4u}) {
+    // The input end needs O_NONBLOCK too: macOS send() blocks despite MSG_DONTWAIT, and a
+    // blocked send deadlocks with a child that waits for its full output pipe to drain.
+    for (std::size_t index : {0u, 2u, 4u}) {
         if (::fcntl(child.fd[index], F_SETFL, O_NONBLOCK) < 0) {
-            output.diagnostic = "fixture nonblocking pipe failed";
+            output.diagnostic = "fixture nonblocking descriptor failed";
             return output;
         }
     }
