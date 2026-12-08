@@ -95,7 +95,9 @@ public:
     void acceptCopiedLaunches();
 
 Q_SIGNALS:
-    void notice(const QString &message);
+    // subjectFileId names the file whose waiting state message describes, so
+    // the window does not show it beside that file's own waiting notice.
+    void notice(const QString &message, const QString &subjectFileId = {});
     void changed();
 
 private:

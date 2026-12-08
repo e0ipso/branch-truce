@@ -110,6 +110,10 @@ window has this repository open, the launcher starts one, which opens on the
 path Git launched. If a window already has it open, for example one started
 with `branch-truce /path/to/repository`, the launcher attaches to that
 window. The window shows "Git is waiting on this path." on the waiting file.
+If another file is selected when Git attaches, the window names the path
+instead: "Git is waiting on <path>. Mark resolved hands it back, or leave it
+unresolved." The window hides that message while the waiting file shows its
+own waiting notice, so there is one waiting notice.
 
 A window the launcher starts writes nothing into the `git mergetool`
 terminal. The launcher waits 15 seconds for it to open; add

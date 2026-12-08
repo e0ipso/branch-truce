@@ -59,7 +59,7 @@ Application::Application(Config config, QObject *parent)
         if (feedback_.message() != message) feedback_.show(message);
     });
     connect(&loader_, &SessionLoader::notice, &feedback_, &CommandFeedback::show);
-    connect(&mergetool_, &MergetoolSession::notice, &feedback_, &CommandFeedback::show);
+    connect(&mergetool_, &MergetoolSession::notice, &feedback_, &CommandFeedback::showAbout);
 }
 
 Application::~Application() { gitProcesses_->stopAll(); }

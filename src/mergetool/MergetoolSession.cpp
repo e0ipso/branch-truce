@@ -278,17 +278,18 @@ void MergetoolSession::intakeChecked(quint64 connection, const AttachMessage &me
         return;
     }
     // A large file takes the wait once the user loads it; see the constructor.
-    const auto waiting = file->support() == Support::LargeFile
-        ? tr("Git is waiting on %1. Load the large file to resolve it, or leave it unresolved.")
-              .arg(git::displayPath(path))
-        : tr("Git is waiting. Mark resolved hands this path back, or leave it unresolved.");
+    // The message names the path, since another file can be selected.
+    const auto waiting = (file->support() == Support::LargeFile
+                              ? tr("Git is waiting on %1. Load the large file to resolve it, or leave it unresolved.")
+                              : tr("Git is waiting on %1. Mark resolved hands it back, or leave it unresolved."))
+                             .arg(git::displayPath(path));
     // Reply before taking the waiter: a launcher that left meanwhile changes nothing.
     if (!server_.send(connection, AttachedMessage{message.invocation})) return;
     waiters_.append(Waiter{message.invocation, path, message.intake, check.intake->mergedSha256, connection});
     parentSession_ = true;
     acceptCopiedLaunches();
     tryAssign();
-    Q_EMIT notice(waiting);
+    Q_EMIT notice(waiting, QString::fromLatin1(path.toHex()));
     Q_EMIT changed();
 }
 
