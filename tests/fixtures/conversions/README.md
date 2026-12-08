@@ -8,6 +8,11 @@ the ASCII source `s\n`, edit `r\n` and mode `100644`. Unicode rows use `Aé🙂`
 including a UTF-16 surrogate pair, with tabs and explicit final-newline choices.
 Expected bytes never come from the production serializer.
 
+Git writes `working-tree-encoding=UTF-16` with a BOM in the byte order of its
+iconv: little endian with glibc, big endian with macOS's libiconv. Those rows
+spell both orders literally. `GitUtf16.h` asks the fixture Git which order it
+writes, and the cases expect that one.
+
 Run the local conversion entry point after preparing the desktop build:
 
 ```sh
@@ -31,7 +36,7 @@ The 26 data rows cover these explicit combinations:
 - Explicit UTF-8 with BOM and CRLF retains the BOM in worktree and canonical
   bytes, with LF in the canonical blob.
 - Explicit UTF-16LE emits no BOM and LF. Explicit UTF-16BE emits no BOM and
-  CRLF. Generic UTF-16 emits the checkout's little-endian BOM and LF.
+  CRLF. Generic UTF-16 emits the BOM and byte order of Git's checkout and LF.
 - `core.autocrlf=true` with explicit CRLF, `core.eol=crlf` with `text`,
   `core.autocrlf=input` with `text=auto`, and `-text` overriding autocrlf.
 - Unicode UTF-8, UTF-8 BOM/CRLF, and UTF-16LE without a final newline.
@@ -61,8 +66,8 @@ expansion, the staged `$Id$` canonical token and its expected object ID.
   EOL, ISO-8859-1 and UTF-32, for both source reading and result preparation.
 - Ten edited-buffer rows reject malformed UTF-8, binary controls, CR, CRLF,
   mixed separators and an initial BOM in editable text.
-- LF preservation under autocrlf and a big-endian UTF-16 launch that Git checks
-  out in little endian reject because checkout changes the reviewed bytes.
+- LF preservation under autocrlf and a UTF-16 launch in the byte order that Git
+  does not check out reject because checkout changes the reviewed bytes.
 - Editing an expanded `ident` token's document makes its embedded object ID
   stale. Preparation rejects it and leaves the previously staged token intact.
 

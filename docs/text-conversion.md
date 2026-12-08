@@ -11,8 +11,9 @@ The controller must fence those identities and retain editable buffers on failur
 - Explicit `working-tree-encoding=UTF-8`, `UTF-16LE`, `UTF-16BE` or `UTF-16`.
   Encoding names are case insensitive and permit omission of hyphens.
   Git requires a BOM for `UTF-16` and prohibits it for explicit LE/BE encodings.
-  `UTF-16` retains a captured result's byte order, defaulting to little endian
-  when an explicit attribute changes a UTF-8 result to UTF-16.
+  `UTF-16` retains a captured result's byte order. When an explicit attribute
+  changes a UTF-8 result to UTF-16, it takes the byte order of Git's checkout:
+  little endian with glibc's iconv, big endian with macOS's.
 - Uniform LF or CRLF separators, including empty files and files without a final
   newline. Editable buffers contain UTF-8 with LF separators. The buffer's final
   newline is serialized exactly; metadata never appends one implicitly.

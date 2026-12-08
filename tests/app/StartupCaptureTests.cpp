@@ -3,6 +3,7 @@
 #include "StartupRoutes.h"
 #include "fixtures/AppSession.h"
 #include "fixtures/Await.h"
+#include "fixtures/conversions/GitUtf16.h"
 
 using test_support::await;
 
@@ -326,14 +327,24 @@ void addCaptureProvenanceCases(test_support::Suite &suite)
             SnapshotFormat::Encoding encoding;
             bool sourceBom;
             bool launchBom;
+            // Git checks the sources out; it can pick another byte order than the launch file's.
+            SnapshotFormat::Encoding sourceEncoding = encoding;
         };
+        // Git writes generic UTF-16 sources in its iconv's byte order; the launch file stays little endian.
+        const bool bigEndian = conversion_fixtures::gitWritesBigEndianUtf16();
         const FormatCase cases[]{
             {"text eol=crlf", "base\r\n", "main\r\n", "side\r\n", "\xef\xbb\xbfmanual \xc3\xa9\r\nkept",
              SnapshotFormat::Encoding::Utf8, false, true},
-            {"text eol=crlf working-tree-encoding=UTF-16", QByteArray::fromHex("fffe62006100730065000d000a00"),
-             QByteArray::fromHex("fffe6d00610069006e000d000a00"), QByteArray::fromHex("fffe73006900640065000d000a00"),
+            {"text eol=crlf working-tree-encoding=UTF-16",
+             bigEndian ? QByteArray::fromHex("feff0062006100730065000d000a")
+                       : QByteArray::fromHex("fffe62006100730065000d000a00"),
+             bigEndian ? QByteArray::fromHex("feff006d00610069006e000d000a")
+                       : QByteArray::fromHex("fffe6d00610069006e000d000a00"),
+             bigEndian ? QByteArray::fromHex("feff0073006900640065000d000a")
+                       : QByteArray::fromHex("fffe73006900640065000d000a00"),
              QByteArray::fromHex("fffe6d0061006e00750061006c002000e9000d000a006b00650070007400"),
-             SnapshotFormat::Encoding::Utf16LittleEndian, true, true},
+             SnapshotFormat::Encoding::Utf16LittleEndian, true, true,
+             bigEndian ? SnapshotFormat::Encoding::Utf16BigEndian : SnapshotFormat::Encoding::Utf16LittleEndian},
             {"text eol=crlf working-tree-encoding=UTF-16BE", QByteArray::fromHex("0062006100730065000d000a"),
              QByteArray::fromHex("006d00610069006e000d000a"), QByteArray::fromHex("0073006900640065000d000a"),
              QByteArray::fromHex("006d0061006e00750061006c002000e9000d000a006b006500700074"),
@@ -362,7 +373,7 @@ void addCaptureProvenanceCases(test_support::Suite &suite)
                 CHECK(sources[i]->worktree.bytes == checkout[i].toStdString());
                 CHECK(sources[i]->worktree.bytes != sources[i]->rawBytes);
                 CHECK(sources[i]->worktree.format
-                      == SnapshotFormat{format.encoding, format.sourceBom, SnapshotFormat::Newline::CrLf, true});
+                      == SnapshotFormat{format.sourceEncoding, format.sourceBom, SnapshotFormat::Newline::CrLf, true});
             }
             CHECK(selected.current().draft.text == "manual \xc3\xa9\nkept");
             CHECK(captured.launchResult.text.utf8 == selected.current().draft.text);

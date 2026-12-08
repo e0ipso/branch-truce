@@ -156,7 +156,26 @@ public:
             return;
         }
         text.document = *serialized.document;
+        // UTF-16 with a BOM comes out of Git in its iconv's byte order: little endian with glibc,
+        // big endian on macOS. A UTF-8 launch result has no order to keep, so Git's checkout picks it.
+        checkoutPicksByteOrder = format->bom && format->encoding != storage::TextEncoding::Utf8
+            && request.launchResultFormat.encoding == storage::TextEncoding::Utf8;
         run(Step::Canonical, Operation::CanonicalizeText, {}, text.document.originalBytes);
+    }
+    // Takes the edit in the other UTF-16 byte order when that is exactly what Git checked out.
+    // The caller cleans those bytes again, so Git confirms them before they are accepted.
+    bool takeCheckoutByteOrder(const QByteArray &checkout)
+    {
+        if (!checkoutPicksByteOrder) return false;
+        checkoutPicksByteOrder = false;
+        auto format = text.document.format;
+        format.encoding = format.encoding == storage::TextEncoding::Utf16LittleEndian
+            ? storage::TextEncoding::Utf16BigEndian
+            : storage::TextEncoding::Utf16LittleEndian;
+        const auto serialized = storage::serializeText(result.request.editedUtf8, format);
+        if (!serialized.document || serialized.document->originalBytes != checkout) return false;
+        text.document = *serialized.document;
+        return true;
     }
     void consume(const Result &observed)
     {
@@ -211,7 +230,10 @@ public:
             if (observed.conversionPolicy != text.policy) {
                 reject(ProblemCode::ConversionPolicyChangedReload);
             } else if (observed.standardOutput != text.document.originalBytes) {
-                reject(ProblemCode::ConversionChangesBytes);
+                if (takeCheckoutByteOrder(observed.standardOutput))
+                    run(Step::Canonical, Operation::CanonicalizeText, {}, text.document.originalBytes);
+                else
+                    reject(ProblemCode::ConversionChangesBytes);
             } else if (request.operation == TextOperation::ReadSource
                        && (observed.canonicalObjectId != request.objectId
                            || observed.canonicalBytes != text.canonicalBytes)) {
@@ -262,6 +284,7 @@ public:
     Step step = Step::Attributes;
     bool active = false;
     bool cancelled = false;
+    bool checkoutPicksByteOrder = false;
 };
 
 TextConversion::TextConversion(const GitRunners &runners, QObject *parent)
@@ -281,6 +304,7 @@ bool TextConversion::start(const TextConversionRequest &request)
     d->result.request = request;
     d->text = {};
     d->cancelled = false;
+    d->checkoutPicksByteOrder = false;
     d->active = true;
     QTimer::singleShot(0, this, [this] { d->begin(); });
     return true;
