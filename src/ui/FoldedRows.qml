@@ -1,6 +1,8 @@
 // The rows that stand for the result's folded conflict-marker blocks. A folded block keeps
 // only its opening marker line in the layout, and its row lies over that line with the label
-// "Unresolved conflict". The conflict's actions sit on the same row in ConflictActionRows.
+// "Unresolved conflict", or, when a line choice decided one side of a conflict in the block,
+// which side is decided and which side is open. The conflict's actions sit on the same row
+// in ConflictActionRows.
 // The layer sits in the pane's Flickable above the TextArea, takes its rows from the pane's
 // gutter and scrolls with the text; the gutter, declared after it, keeps the line number and
 // the glyph of the row. A row is current, as LineBackgrounds draws a line, when one of the
@@ -14,7 +16,27 @@ Item {
     id: foldedRows
     required property LineGutter gutter
     property var current: []
+    // The unresolved conflicts by row line; see ComparisonPresentation::resultSections.
+    property var conflicts: ({})
+    // The source names from the pane headers.
+    property string leftName: ""
+    property string rightName: ""
     z: 1
+    function rowLabel(line: int): string {
+        const labels = []
+        const conflicts = foldedRows.conflicts[line] || []
+        for (let i = 0; i < conflicts.length; ++i) {
+            const decided = conflicts[i].decided
+            if (decided !== "left" && decided !== "right")
+                continue
+            const label = decided === "left"
+                ? qsTr("Decided: %1 · Open: %2").arg(foldedRows.leftName).arg(foldedRows.rightName)
+                : qsTr("Decided: %1 · Open: %2").arg(foldedRows.rightName).arg(foldedRows.leftName)
+            if (labels.indexOf(label) < 0)
+                labels.push(label)
+        }
+        return labels.length > 0 ? labels.join("; ") : qsTr("Unresolved conflict")
+    }
     PaneMarks { id: paneMarks }
     Kirigami.Theme.colorSet: Kirigami.Theme.View
     Kirigami.Theme.inherit: false
@@ -65,7 +87,7 @@ Item {
                         // At the left edge of the text in view, however far the pane is scrolled.
                         x: foldedRows.gutter.x + foldedRows.gutter.width + Kirigami.Units.smallSpacing
                         anchors.verticalCenter: parent.verticalCenter
-                        text: qsTr("Unresolved conflict")
+                        text: foldedRows.rowLabel(slot.line)
                         font.weight: Font.DemiBold
                         color: Kirigami.Theme.negativeTextColor
                     }

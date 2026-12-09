@@ -2,6 +2,7 @@
 #include "ComparisonPresentation.h"
 #include "core/SessionState.h"
 #include <algorithm>
+#include <utility>
 
 namespace branch_truce {
 namespace {
@@ -16,6 +17,22 @@ QString sideState(const ComparisonContribution &c)
         return left ? ComparisonPresentation::tr("Left edited by hand")
                     : ComparisonPresentation::tr("Right edited by hand");
     return left ? ComparisonPresentation::tr("Left undecided") : ComparisonPresentation::tr("Right undecided");
+}
+// How a decided section was resolved, as resultSections describes it, and
+// whether a combination put the right side first.
+std::pair<QString, bool> sectionOutcome(const ComparisonContribution &left, const ComparisonContribution &right)
+{
+    const auto is = [](const ComparisonContribution &c, const char *state) {
+        return !c.id.isEmpty() && c.state == QLatin1String(state);
+    };
+    if (is(left, "manual") || is(right, "manual")) return {QStringLiteral("edited"), false};
+    const bool leftKept = is(left, "accepted"), rightKept = is(right, "accepted");
+    if (leftKept && rightKept)
+        // Without a recorded order the kept text stays in section order, left first.
+        return {QStringLiteral("both"), left.order > 0 && right.order > 0 && right.order < left.order};
+    if (leftKept) return {QStringLiteral("left"), false};
+    if (rightKept) return {QStringLiteral("right"), false};
+    return {QStringLiteral("ignored"), false};
 }
 void appendPaneRange(QVariantMap &ranges, const QString &pane, int begin, int end)
 {
@@ -234,6 +251,12 @@ QVariantMap ComparisonPresentation::conflictView(const Section &s) const
     const auto label = left.id.isEmpty() ? right.label
         : right.id.isEmpty()             ? left.label
                                          : tr("%1 and %2").arg(left.label, right.label);
+    // A line choice can decide one side while the other stays open.
+    const bool leftOpen = left.id.isEmpty() || left.undecided();
+    const bool rightOpen = right.id.isEmpty() || right.undecided();
+    const auto decided = !left.id.isEmpty() && !right.id.isEmpty() && leftOpen != rightOpen
+        ? QString::fromLatin1(leftOpen ? "right" : "left")
+        : QString{};
     return {{"section", s.id},
             {"label", label},
             {"left", left.id},
@@ -241,7 +264,8 @@ QVariantMap ComparisonPresentation::conflictView(const Section &s) const
             {"useLeft", !left.id.isEmpty() && left.available},
             {"useRight", !right.id.isEmpty() && right.available},
             {"both", both},
-            {"edit", edit}};
+            {"edit", edit},
+            {"decided", decided}};
 }
 QVariantMap ComparisonPresentation::resultSections(bool markersShown) const
 {
@@ -264,7 +288,14 @@ QVariantMap ComparisonPresentation::resultSections(bool markersShown) const
             const auto label = s.left.id.isEmpty() ? sideState(s.right)
                 : s.right.id.isEmpty()             ? sideState(s.left)
                                                    : tr("%1, %2").arg(sideState(s.left), sideState(s.right));
-            decisions.insert(key, QVariantMap{{"state", state}, {"label", label}});
+            const auto [outcome, rightFirst] = sectionOutcome(s.left, s.right);
+            decisions.insert(key, QVariantMap{{"state", state},
+                                              {"label", label},
+                                              {"section", s.id},
+                                              {"outcome", outcome},
+                                              {"rightFirst", rightFirst},
+                                              {"undo", data_.undoSections.contains(s.id)},
+                                              {"conflict", conflicts_.value(s.id)}});
             continue;
         }
         // A conflict's actions sit on its first Result row: the opening marker

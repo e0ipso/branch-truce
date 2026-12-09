@@ -39,6 +39,7 @@ qt_add_qml_module(branch_truce_ui STATIC
         ChoiceMenu.qml
         ConflictActions.qml
         ConflictActionRows.qml
+        ResolvedBands.qml
         SessionFooter.qml
         NamedAction.qml
         MenuAction.qml

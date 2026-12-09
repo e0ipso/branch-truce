@@ -15,6 +15,8 @@ ColumnLayout {
     required property string paneRole
     required property var source
     property string versionName: ""
+    // The source's name in the pane header: its version name, its label or its role.
+    readonly property string title: versionName || source.label || paneRole
     // Line marks for the gutter and backgrounds, and the navigation target's line ranges.
     required property var marks
     required property var current
@@ -50,7 +52,7 @@ ColumnLayout {
     PaneHeader {
         Layout.fillWidth: true
         titleName: sourcePane.paneName + "Label"
-        title: sourcePane.versionName || sourcePane.source.label || sourcePane.paneRole
+        title: sourcePane.title
         identityName: sourcePane.paneName + "Identity"
         identity: sourcePane.versionName.length > 0
             ? qsTr("%1 · %2").arg(sourcePane.source.label || sourcePane.paneRole)

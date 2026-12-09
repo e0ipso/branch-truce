@@ -339,6 +339,10 @@ ColumnLayout {
                 fold: comparison.markerFold
                 decisions: comparison.resultSections.decisions
                 actions: comparison.showChoices ? comparison.resultSections.actions || ({}) : ({})
+                conflicts: comparison.resultSections.actions || ({})
+                offerChoices: comparison.showChoices
+                leftName: leftPane.title
+                rightName: rightPane.title
                 choosing: comparison.choosing
                 onChoiceChosen: (target, action) => comparison.choiceChosen(target, action)
                 onChoiceFocused: (target, active) => comparison.setFocus(target, active)

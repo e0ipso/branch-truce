@@ -1,6 +1,7 @@
 // The editable result as a pane: its header above the text, with line numbers and
 // one state glyph, inspectable provenance and decisions, diff colours, whitespace
-// markers, folded conflict-marker blocks as rows, and each unresolved conflict's actions.
+// markers, folded conflict-marker blocks as rows, each unresolved conflict's actions and
+// each resolved conflict's band.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -22,8 +23,17 @@ ColumnLayout {
     required property var fold
     // The gutter's section decisions by line; see LineGutter.
     required property var decisions
-    // The unresolved conflicts' actions by row line; see ConflictActionRows.
+    // The unresolved conflicts' actions by row line; see ConflictActionRows. Empty while
+    // the choices are hidden.
     required property var actions
+    // The unresolved conflicts by row line, for the folded rows' labels, even while the
+    // choices are hidden.
+    required property var conflicts
+    // Whether the resolved bands offer Change and Undo.
+    required property bool offerChoices
+    // The source names from the pane headers, for the conflict labels.
+    required property string leftName
+    required property string rightName
     // Whether the file takes choices now: it can be edited and no input is composing.
     required property bool choosing
     required property real tabStop
@@ -178,6 +188,25 @@ ColumnLayout {
                 height: resultGutter.height
                 gutter: resultGutter
                 current: resultPane.current
+                conflicts: resultPane.conflicts
+                leftName: resultPane.leftName
+                rightName: resultPane.rightName
+            }
+            ResolvedBands {
+                objectName: "resultResolvedBands"
+                width: Math.max(resultEditor.width, resultViewport.width)
+                height: resultGutter.height
+                gutter: resultGutter
+                decisions: resultPane.decisions
+                leftName: resultPane.leftName
+                rightName: resultPane.rightName
+                offerActions: resultPane.offerChoices
+                choosing: resultPane.choosing
+                canUndo: resultPane.edits.undo.enabled
+                trailingInset: resultBar.visible ? resultBar.width : 0
+                onChosen: (target, action) => resultPane.choiceChosen(target, action)
+                onFocused: (target, active) => resultPane.choiceFocused(target, active)
+                onUndoRequested: resultPane.edits.undo.trigger()
             }
             ConflictActionRows {
                 objectName: "resultConflictActions"

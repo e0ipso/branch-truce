@@ -3,7 +3,10 @@
 #include "QtText.h"
 #include "Selection.h"
 #include "SourceIdentity.h"
+#include "core/SessionCheckpoint.h"
 #include <algorithm>
+#include <climits>
+#include <cstdint>
 #include <set>
 #include <utility>
 
@@ -89,6 +92,8 @@ struct ProjectedDecisions {
     bool undecided = true;
     bool anyUndecided = false;
     bool ignored = false;
+    // The lowest combination order among the accepted decisions, or 0.
+    std::uint64_t order = 0;
 };
 ProjectedDecisions projectDecisions(const Draft &draft, const ChoiceTarget &target)
 {
@@ -101,6 +106,9 @@ ProjectedDecisions projectDecisions(const Draft &draft, const ChoiceTarget &targ
         result.undecided = result.undecided && state == DecisionValue::Undecided;
         result.anyUndecided = result.anyUndecided || state == DecisionValue::Undecided;
         result.ignored = result.ignored && state == DecisionValue::Ignored;
+        if (state == DecisionValue::Accepted && found->second.order
+            && (result.order == 0 || *found->second.order < result.order))
+            result.order = *found->second.order;
         result.states.push_back(state == DecisionValue::Accepted      ? SelectedFile::tr("accepted")
                                     : state == DecisionValue::Ignored ? SelectedFile::tr("ignored")
                                                                       : SelectedFile::tr("undecided"));
@@ -132,6 +140,7 @@ ComparisonContribution projectChoice(const FileSession &file, const ChoiceTarget
     contribution.section = utf8(target.section);
     contribution.decisionIds = std::move(decisions.ids);
     contribution.decisionState = decisions.states.join(QStringLiteral(", "));
+    contribution.order = static_cast<int>(std::min<std::uint64_t>(decisions.order, INT_MAX));
     contribution.state = decisions.anyUndecided ? QStringLiteral("undecided")
         : handEdited                            ? QStringLiteral("manual")
         : decisions.ignored                     ? QStringLiteral("ignored")
@@ -164,6 +173,34 @@ ComparisonContribution projectChoice(const FileSession &file, const ChoiceTarget
         : !mapped ? SelectedFile::tr("This scope cannot be mapped safely. Edit the result directly.")
                   : QString{};
     return contribution;
+}
+
+// The sections whose decisions undo would change: the newest history entry,
+// the one undo takes back, decided them last.
+QStringList undoSections(const FileSession &file)
+{
+    if (!file.canUndo()) return {};
+    const auto history = SessionCheckpoint::capture(file).history;
+    const auto *previous =
+        history.cursor > 0 && history.cursor <= history.entries.size()
+        ? file.revision(history.entries[history.cursor - 1])
+        : nullptr;
+    if (!previous) return {};
+    const auto &before = previous->draft.decisions;
+    const auto &after = file.current().draft.decisions;
+    const auto value = [](const std::map<std::string, Decision> &decisions, const std::string &id) {
+        const auto found = decisions.find(id);
+        return found == decisions.end() ? Decision{} : found->second;
+    };
+    QStringList sections;
+    for (const auto &target : file.choices()) {
+        const auto section = utf8(target.section);
+        if (sections.contains(section)) continue;
+        if (std::any_of(target.decisions.begin(), target.decisions.end(),
+                        [&](const auto &id) { return value(before, id) != value(after, id); }))
+            sections.push_back(section);
+    }
+    return sections;
 }
 
 void projectMarkers(const FileSession &file, const std::vector<MarkerSection> &sections,
@@ -332,6 +369,7 @@ void SelectedFile::project(const FileSession *file)
     if (file->support() == Support::Supported && !files_.store().pendingDraft(file->id())) {
         projectMarkers(*file, sections, projection);
     }
+    projection.undoSections = undoSections(*file);
     projection.choiceNotice = projection.contributions.empty() && !file->choices().empty()
         ? tr("Scoped choices are unavailable for this earlier draft. Direct editing remains available.")
         : QString{};

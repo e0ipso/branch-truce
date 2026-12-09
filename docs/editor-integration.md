@@ -75,6 +75,17 @@ combination in the chosen order, which always opens the replacement dialog, and
 Edit places the result cursor at the start of the conflict's mapped range,
 showing the markers first when that range is folded.
 
+A resolved conflict keeps its band: `ResolvedBands` puts a label on the first
+row of its Result range, at the trailing edge of the text in view, over the
+range's accepted or hand-edited fill. The label comes from the `outcome` of
+`ComparisonPresentation::resultSections`: "Resolved: <side>" for one accepted
+side, "Both: <first>, then <second>" in the recorded combination order, or
+"Edited", with the source names of the pane headers. Change shows the
+conflict's four actions again on the same row, through the same choice path.
+Undo is the shared history undo. It shows only while the newest history entry
+changed that conflict's decisions, which `SelectedFile` finds by comparing the
+current decisions with those of the entry undo would restore.
+
 Source panes carry no choice buttons and reserve no column. `ChoiceLane` holds
 one `ChoiceMenu` per source range, and the source editor's right-click, hold,
 Menu and Shift+F10 routes open the menu of the range under the line. It lists
@@ -115,8 +126,10 @@ choice sections it encloses, so its marker lines are still the ones Git wrote.
 expected text. While both endpoints match, it hides every block after the
 opening line through the closing line with `QTextBlock::setVisible`. The opening
 line stays in the layout as a single non-wrapping row, covered by `FoldedRows`
-with the label "Unresolved conflict" in DemiBold and `negativeTextColor`; the
-conflict's actions sit on the same row. The gutter keeps the opening line's number and `!` glyph
+with the label "Unresolved conflict" in DemiBold and `negativeTextColor`, or,
+when a line choice decided one side of a conflict in the block, a label that
+names the decided side and the open side; the conflict's actions sit on the
+same row. The gutter keeps the opening line's number and `!` glyph
 on `negativeBackgroundColor`; the next number skips the rest of the block.
 Block formatting refreshes layout without editing text. The buffer, positions
 and line numbers stay the document's, so Save, recovery and Mark resolved see
