@@ -309,15 +309,16 @@ path per scheme. The PNGs go to `PREVIEW_OUTPUT`, or to a new
 `/tmp/bt-preview-shots.*` directory that you remove when done. The script
 writes nothing to the checkout or `$HOME` and stops only the app it started.
 
-Captures repeat from run to run. The fixture always lives in
-`/tmp/bt-preview-fixture`, so the window heading shows the same path, and its
-commits carry fixed dates, so the footer shows the same commit ids. Two runs on
-one build, size and scheme give byte-identical decoded pixels, and a before and
-after comparison needs no masking. The script creates that directory
-exclusively with mode 700 and deletes it on exit. A second run that starts
-while one is active stops with an error that names the directory, so run the
-script under `flock` when several sessions share a host. A run killed with
-SIGKILL leaves the directory behind; remove it.
+Captures repeat from run to run. Each run builds the fixture, its home and its
+logs in a new `/tmp/bt-fixture.*` directory and deletes it on exit. The window
+heading shows only the repository name, not that path, and the fixture's
+commits carry fixed dates, so the footer shows the same commit ids. Two runs
+on one build at `PREVIEW_SIZE=1280x800` with `PREVIEW_FILE=tracked.txt` gave
+byte-identical decoded pixels in both schemes, so a before and after
+comparison needs no masking. Concurrent runs do not share a fixture, but they
+share the sway session, so run the script under `flock` when several sessions
+share a host. A run killed with SIGKILL leaves its `/tmp/bt-fixture.*`
+directory behind; remove it.
 
 Without `PREVIEW_FILE` the app selects its first file, `image.bin`, so the
 captures show the outside-app notice instead of the comparison. `PREVIEW_FILE`

@@ -15,11 +15,12 @@
 # more. The script prints one PNG path per scheme on stdout. Without
 # PREVIEW_FILE the app selects its first file, image.bin.
 #
-# Captures repeat from run to run: two runs on one build, size and scheme give
-# byte-identical decoded pixels. The fixture always lives at the same path, so
-# the window heading is the same, and its commits carry fixed dates, so the
-# footer's commit ids are the same. A plain pixel comparison of two runs, such
-# as before and after a UI change, needs no masking.
+# Captures repeat from run to run: two runs on one build, size and scheme gave
+# byte-identical decoded pixels. Each run makes a new /tmp/bt-fixture.*
+# directory, but the window heading shows only the repository name, and the
+# fixture's commits carry fixed dates, so the footer's commit ids are the same.
+# A plain pixel comparison of two runs, such as before and after a UI change,
+# needs no masking.
 #
 # Environment:
 #   PREVIEW_FILE    fixture file to select at launch: tracked.txt, notes.md or
