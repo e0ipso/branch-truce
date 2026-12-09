@@ -179,9 +179,10 @@ bool FileCommands::launchPending(const FileSession &file)
     const auto path = QByteArray::fromStdString(file.path());
     if (!mergetool_.blocks(path)) return false;
     // A launched path waits for the hand-back of an earlier path, not for a launch.
-    feedback_.show(mergetool_.hasWaiter(path)
-                       ? tr("Git launched this path. Try again once Git has staged the earlier path. It is not resolved.")
-                       : tr("Waiting for Git to launch this path. It is not resolved."));
+    feedback_.show(
+        mergetool_.hasWaiter(path)
+            ? tr("Git launched this path. Try again once Git has staged the earlier path. It is not resolved.")
+            : tr("Waiting for Git to launch this path. It is not resolved."));
     return true;
 }
 

@@ -253,8 +253,8 @@ QVariantMap ComparisonPresentation::conflictView(const Section &s) const
 {
     const auto &left = s.left;
     const auto &right = s.right;
-    const bool both = !left.id.isEmpty() && !right.id.isEmpty() && left.combinationAvailable
-        && right.combinationAvailable;
+    const bool both =
+        !left.id.isEmpty() && !right.id.isEmpty() && left.combinationAvailable && right.combinationAvailable;
     // Edit locates the conflict through a mapped scope, the left one first.
     const auto edit = left.combinationAvailable ? left.id : right.combinationAvailable ? right.id : QString{};
     const auto label = left.id.isEmpty() ? right.label
@@ -299,13 +299,14 @@ QVariantMap ComparisonPresentation::resultSections(bool markersShown) const
             const auto label = s.left.id.isEmpty() ? sideState(s.right)
                 : s.right.id.isEmpty()             ? sideState(s.left)
                                                    : tr("%1, %2").arg(sideState(s.left), sideState(s.right));
-            decisions.insert(key, QVariantMap{{"state", state},
-                                              {"label", label},
-                                              {"section", s.id},
-                                              {"outcome", outcome},
-                                              {"rightFirst", rightFirst},
-                                              {"undo", data_.undoSections.contains(s.id)},
-                                              {"conflict", conflicts_.value(s.id)}});
+            decisions.insert(key,
+                             QVariantMap{{"state", state},
+                                         {"label", label},
+                                         {"section", s.id},
+                                         {"outcome", outcome},
+                                         {"rightFirst", rightFirst},
+                                         {"undo", data_.undoSections.contains(s.id)},
+                                         {"conflict", conflicts_.value(s.id)}});
             continue;
         }
         // A conflict's actions sit on its first Result row: the opening marker

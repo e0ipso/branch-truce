@@ -344,20 +344,20 @@ QVariantMap ChoicePreviewFlow::choiceView(const ChoicePreview &preview, const Fi
             rangeLabel(sideLabel(scope.side), sources.lines(scope.side), scope.range),
             sourceIdentity(utf8(captured.label), captured.commitId ? utf8(*captured.commitId) : QString{})));
     }
-    return {{QStringLiteral("before"), utf8(preview.before)},
-            {QStringLiteral("replacement"), utf8(preview.replacement)},
-            {QStringLiteral("detail"), engine_text::choice(preview)},
-            {QStringLiteral("orderedCombination"), !preview.sourceOrder.empty()},
-            {QStringLiteral("order"),
-             preview.action == ChoiceAction::CombineLeftFirst ? tr("Left then Right") : tr("Right then Left")},
-            {QStringLiteral("sourceScopes"), scopes.join(QLatin1Char('\n'))},
-            {QStringLiteral("replacesManual"), preview.replacesManual},
-            {QStringLiteral("confirmationRequired"), preview.state == Transition::ConfirmationRequired},
-            // Where Edit puts the cursor: the UTF-16 offset of its range in the result.
-            {QStringLiteral("edit"), preview.action == ChoiceAction::Edit},
-            {QStringLiteral("editAt"),
-             preview.affectedRange ? TextPositions(file.current().draft.text).utf16(preview.affectedRange->begin)
-                                   : -1}};
+    return {
+        {QStringLiteral("before"), utf8(preview.before)},
+        {QStringLiteral("replacement"), utf8(preview.replacement)},
+        {QStringLiteral("detail"), engine_text::choice(preview)},
+        {QStringLiteral("orderedCombination"), !preview.sourceOrder.empty()},
+        {QStringLiteral("order"),
+         preview.action == ChoiceAction::CombineLeftFirst ? tr("Left then Right") : tr("Right then Left")},
+        {QStringLiteral("sourceScopes"), scopes.join(QLatin1Char('\n'))},
+        {QStringLiteral("replacesManual"), preview.replacesManual},
+        {QStringLiteral("confirmationRequired"), preview.state == Transition::ConfirmationRequired},
+        // Where Edit puts the cursor: the UTF-16 offset of its range in the result.
+        {QStringLiteral("edit"), preview.action == ChoiceAction::Edit},
+        {QStringLiteral("editAt"),
+         preview.affectedRange ? TextPositions(file.current().draft.text).utf16(preview.affectedRange->begin) : -1}};
 }
 
 QVariantMap ChoicePreviewFlow::wholeFileView(const WholeFilePreview &preview, const FileSession &file) const

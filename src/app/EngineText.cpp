@@ -213,11 +213,11 @@ QString choice(const ChoicePreview &preview)
     switch (preview.note) {
     case ChoiceNote::Combine: return combination(preview);
     case ChoiceNote::ResolveUsingSide:
-        return removed ? QCoreApplication::translate("EngineText",
-                                                     "Use this side keeps its text, declines the other side and "
-                                                     "removes the conflict's marker lines and declined text.")
-                       : QCoreApplication::translate("EngineText",
-                                                     "Use this side keeps its text and declines the other side.");
+        return removed
+            ? QCoreApplication::translate("EngineText",
+                                          "Use this side keeps its text, declines the other side and "
+                                          "removes the conflict's marker lines and declined text.")
+            : QCoreApplication::translate("EngineText", "Use this side keeps its text and declines the other side.");
     case ChoiceNote::Edit:
         return QCoreApplication::translate("EngineText",
                                            "Edit places the cursor in the conflict. Change its text in the result.");
