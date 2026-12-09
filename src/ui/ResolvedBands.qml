@@ -2,8 +2,10 @@
 // that says how the conflict was resolved, Change, which shows the conflict's four actions
 // again, and Undo while that conflict's last decision is the newest history entry. The range
 // keeps the fill of its outcome from LineBackgrounds; this layer adds the label and controls
-// at the trailing edge of the text in view and takes no row of its own. It sits in the pane's
-// Flickable over the text, takes its rows from the pane's gutter and scrolls with the text.
+// at the trailing edge of the text in view and takes no row of its own. On a folded row that
+// also carries an open conflict's actions, the band sits before those actions. The layer sits
+// in the pane's Flickable over the text, takes its rows from the pane's gutter and scrolls
+// with the text.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -26,6 +28,8 @@ Item {
     property bool canUndo: false
     // The width the vertical scroll bar covers at the trailing edge of the view.
     property real trailingInset: 0
+    // The open conflicts' actions on the same rows, which a band keeps clear of.
+    property ConflictActionRows actionRows: null
     signal chosen(target: string, action: int)
     signal focused(target: string, active: bool)
     signal undoRequested()
@@ -56,12 +60,17 @@ Item {
                 readonly property var modelData: bands.gutter.rows[index] || bands.gutter.noRow
                 readonly property int line: modelData.number
                 readonly property var decision: bands.decisions[line] || null
+                // The width the actions on this row take, with the gap before them.
+                readonly property real actionsWidth: {
+                    const taken = bands.actionRows ? bands.actionRows.widthAt(index) : 0
+                    return taken > 0 ? taken + Kirigami.Units.largeSpacing : 0
+                }
                 readonly property real trailingEdge: bands.gutter.viewport.contentX
                     + bands.gutter.viewport.width - bands.trailingInset - Kirigami.Units.smallSpacing
                 active: !!decision && !!decision.outcome
                 visible: active
                 y: modelData.top
-                x: Math.max(bands.gutter.x + bands.gutter.width, trailingEdge - width)
+                x: Math.max(bands.gutter.x + bands.gutter.width, trailingEdge - actionsWidth - width)
                 sourceComponent: Row {
                     id: band
                     readonly property var decision: slot.decision

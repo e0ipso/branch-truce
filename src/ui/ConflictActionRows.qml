@@ -3,6 +3,7 @@
 // of the conflict's range when the file has no markers. The layer sits in the pane's
 // Flickable over the text, takes its rows from the pane's gutter and scrolls with the text.
 // The actions keep to the trailing edge of the text in view and take no row of their own.
+// ResolvedBands reads widthAt to keep a band on the same row clear of them.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -20,13 +21,24 @@ Item {
     property real trailingInset: 0
     signal chosen(target: string, action: int)
     signal focused(target: string, active: bool)
+    // Counts the row slots made, so a binding on widthAt sees slots made after it.
+    property int slotsMade: 0
     z: 2
+
+    // The width of the actions on the gutter's row slot index, or 0 when that row has none.
+    function widthAt(index: int): real {
+        void actionRows.slotsMade
+        const slot = rows.itemAt(index)
+        return slot && slot.visible ? slot.width : 0
+    }
 
     Item {
         objectName: actionRows.objectName + "Rows"
         anchors.fill: parent
         Repeater {
+            id: rows
             model: actionRows.gutter.rowSlots
+            onItemAdded: ++actionRows.slotsMade
             delegate: Loader {
                 id: slot
                 required property int index

@@ -204,11 +204,13 @@ ColumnLayout {
                 choosing: resultPane.choosing
                 canUndo: resultPane.edits.undo.enabled
                 trailingInset: resultBar.visible ? resultBar.width : 0
+                actionRows: resultActions
                 onChosen: (target, action) => resultPane.choiceChosen(target, action)
                 onFocused: (target, active) => resultPane.choiceFocused(target, active)
                 onUndoRequested: resultPane.edits.undo.trigger()
             }
             ConflictActionRows {
+                id: resultActions
                 objectName: "resultConflictActions"
                 width: Math.max(resultEditor.width, resultViewport.width)
                 height: resultGutter.height
