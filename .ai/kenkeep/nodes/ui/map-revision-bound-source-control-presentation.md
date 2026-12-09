@@ -22,7 +22,7 @@ kk_confidence: medium
 ---
 [ComparisonPresentation](../../../../src/app/ComparisonPresentation.h) owns a stable `QAbstractListModel` for each source pane. The [publication path](../../../../src/app/ComparisonPresentation.cpp) installs the full revision snapshot, contribution lookup, sections and both models' rows before completed model updates are emitted. Changed rows with the same source IDs emit `dataChanged`; a different file, row count or source-ID sequence resets the model. Unchanged rows retain their native controls, focus and popups. The `QList` row snapshots remain available for context inspection.
 
-[ChoiceButtons](../../../../src/ui/ChoiceButtons.qml) instantiates range-menu delegates only while the menu is visible. Controls resolve their contribution IDs against the current presentation and revision. Stable identity must retain truthful command availability, mapping and decision updates.
+[ChoiceLane](../../../../src/ui/ChoiceLane.qml) routes source context-menu requests to the matching range, including a deletion's boundary rule. [ChoiceMenu](../../../../src/ui/ChoiceMenu.qml) anchors to the source editor and instantiates its command entries only while open. Source hover highlights correspondence. [ConflictActionRows](../../../../src/ui/ConflictActionRows.qml) places whole-conflict actions on the conflict's first Result row. Both routes use the current presentation's contribution IDs and the same revision-bound preview flow. Stable identities let the controls reflect changes to availability, mapping and decisions.
 
 <!-- kk:related:start -->
 # Related

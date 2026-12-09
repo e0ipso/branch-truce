@@ -14,7 +14,7 @@ _None._
 - Open [**Keep unsupported and unfinished work visible**](practice-keep-unsupported-and-unfinished-work-visible.md) to learn about: Show all current files, prominent outside-app warnings, and an honest handoff that directs users to outstanding work. #product #scope #progress #handoff
 - Open [**Keep sources identifiable and the result editable**](practice-keep-sources-identifiable-and-the-result-editable.md) to learn about: Require truthful source identities, an editable center result, earlier context, and reading aids that preserve text. #product #comparison #editing
 - Open [**Recover unfinished work without changing its status**](practice-recover-unfinished-work-without-changing-its-status.md) to learn about: Restore unsaved edits and outstanding decisions after closing or a crash while preserving honest work status. #product #recovery #editing #progress
-- Open [**Make conflict choices explicit and reversible**](practice-make-conflict-choices-explicit-and-reversible.md) to learn about: Keep accept, ignore, combine, and broader choices distinct, inspectable, and reversible with their decision states. #product #choices #editing #undo
+- Open [**Make conflict choices explicit and reversible**](practice-make-conflict-choices-explicit-and-reversible.md) to learn about: Keep conflict actions, line choices and whole-file replacement distinct, inspectable and reversible. #product #choices #editing #undo
 - Open [**Separate Save from Mark resolved**](practice-separate-save-from-mark-resolved.md) to learn about: Save keeps app-only drafts; Mark resolved writes the reviewed result and resolves the file in Git. #product #saving #resolution #review
 - Open [**Keep PRD.md focused on user needs**](practice-keep-prd-focused-on-user-needs.md) to learn about: PRD.md describes user needs, interactions, and capabilities without technical or implementation details. #product #prd #documentation
 
@@ -45,7 +45,7 @@ _None._
 - Open [**Keep unsupported and unfinished work visible**](practice-keep-unsupported-and-unfinished-work-visible.md) — Show all current files, prominent outside-app warnings, and an honest handoff that directs users to outstanding work.
 - Open [**Repository discovery and verified source identities**](../git/map-repository-discovery-and-verified-source-identities.md) — Verify merge/rebase source identities and keep renamed text conflicts supported while isolating path provenance failures.
 ### #choices
-- Open [**Make conflict choices explicit and reversible**](practice-make-conflict-choices-explicit-and-reversible.md) — Keep accept, ignore, combine, and broader choices distinct, inspectable, and reversible with their decision states.
+- Open [**Make conflict choices explicit and reversible**](practice-make-conflict-choices-explicit-and-reversible.md) — Keep conflict actions, line choices and whole-file replacement distinct, inspectable and reversible.
 ### #comparison
 - Open [**Revision-bound source control presentation**](../ui/map-revision-bound-source-control-presentation.md) — Stable source-row models publish complete comparison snapshots and update command fields without recreating unaffected controls.
 - Open [**Revision-bound passage correspondence**](../core/map-revision-bound-passage-correspondence.md) — Map immutable source ranges to one result revision; reject uncertain targets and keep alignment memory linear.
@@ -69,7 +69,7 @@ _None._
 ### #review
 - Open [**Separate Save from Mark resolved**](practice-separate-save-from-mark-resolved.md) — Save keeps app-only drafts; Mark resolved writes the reviewed result and resolves the file in Git.
 ### #undo
-- Open [**Make conflict choices explicit and reversible**](practice-make-conflict-choices-explicit-and-reversible.md) — Keep accept, ignore, combine, and broader choices distinct, inspectable, and reversible with their decision states.
+- Open [**Make conflict choices explicit and reversible**](practice-make-conflict-choices-explicit-and-reversible.md) — Keep conflict actions, line choices and whole-file replacement distinct, inspectable and reversible.
 - Open [**Conflict marker sections**](../core/map-conflict-marker-sections.md) — Marker sections tie intact Git conflict frames to choices and clean up fully decided blocks in the same undo entry.
 ### #workflow
 - Open [**Branch Truce first-release scope**](map-branch-truce-first-release-scope.md) — PRD.md defines a standalone, offline Linux app for text conflicts during merges and rebases.

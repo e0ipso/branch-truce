@@ -2,8 +2,8 @@
 type: practice
 title: Make conflict choices explicit and reversible
 description: >-
-  Keep accept, ignore, combine, and broader choices distinct, inspectable, and
-  reversible with their decision states.
+  Keep conflict actions, line choices and whole-file replacement distinct,
+  inspectable and reversible.
 tags:
   - product
   - choices
@@ -21,19 +21,17 @@ kk_relates_to: []
 kk_depends_on: []
 kk_confidence: medium
 ---
-Provide a labeled accept arrow and ignore X for each side's change. Accepting one contribution leaves the competing contribution undecided. Keep 'resolve using this side' distinct: it accepts that contribution and rejects its competitor for the selected region. Make its effect clear before use.
+Offer Use left, Use right, Both and Edit on each unresolved conflict's first Result row. Use left and Use right accept one side and decline the other within that conflict. Both offers either order. Edit places the cursor in the result for manual editing. Once resolved, keep a band that names the outcome. Change offers the four actions again, and the band's Undo is available while that conflict's decision is the newest history entry.
 
-Treat Ignore as deciding against an undecided contribution without changing the current result, including manual edits. Leave the competing contribution undecided. Do not use Ignore to remove accepted text; require undoing acceptance first. Undoing Ignore makes that contribution undecided again.
+Offer line Accept and Ignore in the conflict's source context menu. A line choice leaves the competing contribution's decision alone. Ignore declines an undecided contribution and preserves the current result, including manual edits, unless the decision completes a tied marker block eligible for cleanup. Changing an accepted line to ignored requires undoing the acceptance first. Undoing Ignore makes the line undecided again.
 
-Allow individual-line choices, whole-section choices, and direct result editing. Show each choice's scope and leave other choices available. Allow both contributions with explicit ordering. After manual edits, preview and confirm any overlapping replacement; cancel without changing text or decisions. If the combination or its target is ambiguous, require manual editing rather than guessing. Do not present omitted edits or duplicated text as a clean combination. Undo follows the history stack; it does not selectively remove an old contribution through newer edits.
+Show the scope of each choice and leave other conflicts available. Preview and confirm any replacement that overlaps manual work. Cancellation preserves text and decisions. When a combination or its target is ambiguous, require direct editing. Undo follows the history stack.
 
-Limit bulk non-conflict choices to the stated file and changes, leaving competing choices and unrelated manual edits alone. Explain whole-file replacement, including contributions and manual edits it gives up, and allow inspection, undo, and review before saving. Make undo and redo restore both text and undecided states for manual edits and choices at every supported scope.
+Git's cleanly merged text stays in place during conflict choices and offers no choice controls or batch actions. Direct editing and whole-file replacement can change that text. Explain the contributions and manual edits a whole-file replacement would discard, and allow inspection, undo and review before saving.
 
 Scoped Accept, Ignore and resolve using one side in [EditingCommands](../../../../src/core/EditingCommands.cpp) share [SessionState](../../../../src/core/SessionState.cpp) history with manual edits. Undo and redo restore text and decision state together. [SessionModel](../../../../src/app/SessionModel.cpp) commits each completed command, undo and redo across the recovery boundary before acknowledgment. Earlier recovered drafts retain their existing decision vocabulary. When a scoped choice is absent or cannot be mapped safely, keep it unavailable and leave direct result editing available for otherwise editable files.
 
 `CombineLeftFirst` and `CombineRightFirst` preview both immutable source scopes and require confirmation. `applyChoice` rebuilds that preview at the issued revision and rejects a stale or altered preview. The confirmed combination is one `EditingCommand`, one history entry, and one `replace-draft` recovery transaction.
-
-Left, Right, and Both batches apply only to the selected file. `previewNonConflicting` stays unavailable when the common earlier snapshot is absent. Ambiguous alignment stays outstanding, and so does an insertion that touches another changed range. A batch leaves competing decisions unchanged and leaves unrelated manual edits in place. Confirmation applies the regenerated preview. Cancellation and a stale preview leave text and decisions unchanged.
 
 `previewWholeFile` previews either captured source. `applyWholeFile` applies only the confirmed current revision. Recovered decisions that have no source scope stay unchanged.
 
