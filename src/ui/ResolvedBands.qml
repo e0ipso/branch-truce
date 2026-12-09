@@ -3,9 +3,12 @@
 // again, and Undo while that conflict's last decision is the newest history entry. The range
 // keeps the fill of its outcome from LineBackgrounds; this layer adds the label and controls
 // at the trailing edge of the text in view and takes no row of its own. On a folded row that
-// also carries an open conflict's actions, the band sits before those actions. The layer sits
-// in the pane's Flickable over the text, takes its rows from the pane's gutter and scrolls
-// with the text.
+// also carries an open conflict's actions, the band sits before those actions. When the row
+// in view is too narrow for the whole band, the label is elided so that Change and Undo stay
+// in view. When even a band with its shortest label does not fit before the open actions, the
+// band moves to the row under them, over that row's text as the actions are over theirs. The
+// layer sits in the pane's Flickable over the text, takes its rows from the pane's gutter and
+// scrolls with the text.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -67,20 +70,47 @@ Item {
                 }
                 readonly property real trailingEdge: bands.gutter.viewport.contentX
                     + bands.gutter.viewport.width - bands.trailingInset - Kirigami.Units.smallSpacing
+                readonly property real leadingEdge: bands.gutter.x + bands.gutter.width
+                // The width of the band with its shortest label; the band sets it.
+                property real minimumWidth: 0
+                // Whether the band moves under the row because it does not fit before its actions.
+                readonly property bool under: actionsWidth > 0
+                    && trailingEdge - actionsWidth - leadingEdge < minimumWidth
+                // The actions the band keeps clear of on its own row.
+                readonly property real besideWidth: under ? 0 : actionsWidth
+                // The width the band can take between the gutter and any open actions.
+                readonly property real room: trailingEdge - besideWidth - leadingEdge
                 active: !!decision && !!decision.outcome
                 visible: active
-                y: modelData.top
-                x: Math.max(bands.gutter.x + bands.gutter.width, trailingEdge - actionsWidth - width)
+                y: modelData.top + (under ? modelData.height : 0)
+                x: Math.max(leadingEdge, trailingEdge - besideWidth - width)
                 sourceComponent: Row {
                     id: band
                     readonly property var decision: slot.decision
                     readonly property string section: decision.section || ""
                     readonly property string label: bands.outcomeLabel(decision)
                     readonly property real rowHeight: slot.modelData.height
+                    // The width of the controls after the label, with the gaps before them.
+                    readonly property real controlsWidth: {
+                        let taken = 0
+                        for (const control of [change, changeActions, undo])
+                            if (control.visible) taken += control.width + band.spacing
+                        return taken
+                    }
+                    // The shortest the label gets before the band moves or runs past the edge.
+                    readonly property real shortestLabel: Math.min(outcome.implicitWidth, Kirigami.Units.gridUnit * 2)
+                    // The label's width: its whole text when the row has room, else elided.
+                    readonly property real labelWidth: Math.min(outcome.implicitWidth, Math.max(band.shortestLabel,
+                        slot.room - band.controlsWidth - Kirigami.Units.smallSpacing * 2))
                     spacing: Kirigami.Units.smallSpacing
+                    Binding {
+                        target: slot
+                        property: "minimumWidth"
+                        value: band.shortestLabel + Kirigami.Units.smallSpacing * 2 + band.controlsWidth
+                    }
                     Rectangle {
                         objectName: "resultResolved-" + band.section
-                        width: outcome.implicitWidth + Kirigami.Units.smallSpacing * 2
+                        width: band.labelWidth + Kirigami.Units.smallSpacing * 2
                         height: band.rowHeight
                         radius: Kirigami.Units.cornerRadius
                         color: Kirigami.Theme.backgroundColor
@@ -93,6 +123,7 @@ Item {
                             id: outcome
                             objectName: "resultResolvedLabel-" + band.section
                             anchors.centerIn: parent
+                            width: band.labelWidth
                             text: band.label
                             font.weight: Font.DemiBold
                             color: DiffStyle.textColor(band.decision.state || "", outcome)
@@ -121,6 +152,7 @@ Item {
                             ? band.decision.conflict.left || band.decision.conflict.right || "" : "", activeFocus)
                     }
                     Loader {
+                        id: changeActions
                         active: change.visible && change.checked && !!band.decision.conflict
                         visible: active
                         sourceComponent: ConflictActions {
@@ -135,6 +167,7 @@ Item {
                         }
                     }
                     ToolButton {
+                        id: undo
                         objectName: "resultUndo-" + band.section
                         visible: bands.offerActions && !!band.decision.undo
                         height: band.rowHeight

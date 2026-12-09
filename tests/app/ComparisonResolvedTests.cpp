@@ -66,13 +66,15 @@ QStringList rowLabels(Fixture &fixture)
 
 QRectF sceneRect(QQuickItem *item) { return item->mapRectToScene(item->boundingRect()); }
 
-// Widens the window so the Result pane has room for a resolved band beside a
-// row's open actions.
-void roomForBands(Fixture &fixture)
+// Waits until the visible item named name lies inside the Result viewport and can be clicked.
+QQuickItem *expectInView(Fixture &fixture, const QString &name)
 {
-    fixture.window->resize(3000, 1100);
-    settleFor("a Result pane 750 wide", [&] { return fixture.item("resultViewport")->width() > 750; });
-    settlePanes(fixture);
+    auto *viewport = fixture.item("resultViewport");
+    settleFor(name.toStdString() + " inside the Result viewport", [&] {
+        auto *item = shown(fixture, name);
+        return item && sceneRect(viewport).contains(sceneRect(item)) && test_support::reachable(fixture.window, item);
+    });
+    return shown(fixture, name);
 }
 
 void addResolvedBandCases(Group &scenes)
@@ -80,7 +82,7 @@ void addResolvedBandCases(Group &scenes)
     scenes.run("a partly decided conflict names its sides, and Undo is offered only for the newest decision", [] {
         Application controller(test_support::windowConfig());
         Fixture fixture(controller, test_support::markedFile());
-        roomForBands(fixture);
+        settlePanes(fixture);
         const auto first = test_support::choiceTarget(fixture.file(), SourceSide::Stage3, ChoiceScope::Section);
         const auto second = test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Section, 1);
         // Ignoring the left side decides it and leaves the right side open, so the
@@ -103,6 +105,9 @@ void addResolvedBandCases(Group &scenes)
         decide(controller, fixture, SourceSide::Stage2, ChoicePreviewFlow::Action::CombineLeftFirst, 1);
         CHECK(bandLabel(fixture, second).startsWith(QStringLiteral("Both: ")));
         expectShown(fixture, named("resultUndo-", second.section), true);
+        // The Both band, the longest label, keeps its label, Change and Undo in view.
+        for (const auto *prefix : {"resultResolved-", "resultChange-", "resultUndo-"})
+            expectInView(fixture, named(prefix, second.section));
         expectShown(fixture, named("resultUndo-", first.section), false);
         CHECK(shown(fixture, named("resultChange-", first.section)));
         // The band's Undo reopens the second conflict with its actions; the first
@@ -149,7 +154,7 @@ void addResolvedBandCases(Group &scenes)
         Application controller(test_support::windowConfig());
         // One marker block holds two sections, so it stays folded until both are decided.
         Fixture fixture(controller, test_support::splitFile());
-        roomForBands(fixture);
+        settlePanes(fixture);
         const auto decided = test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Section);
         const auto open = test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Section, 1);
         CHECK(decided.section != open.section);
@@ -162,13 +167,24 @@ void addResolvedBandCases(Group &scenes)
         auto *band = test_support::waitForLayout(fixture.window, bandName, 60);
         auto *action = test_support::waitForLayout(fixture.window, actionName, 60);
         const auto bandRect = sceneRect(band), actionRect = sceneRect(action);
-        // Both sit on the folded row and neither covers the other.
-        CHECK(std::abs(bandRect.center().y() - actionRect.center().y()) < bandRect.height());
-        CHECK(!bandRect.intersects(actionRect) && bandRect.right() < actionRect.left());
-        for (const auto *prefix : {"resultUseRight-", "resultBoth-", "resultEdit-"})
-            if (auto *other = shown(fixture, named(prefix, open.source.contributionId)))
-                CHECK(!bandRect.intersects(sceneRect(other)));
+        // The band sits before the open actions on the folded row or, when the row has no
+        // room for it there, on the row under them.
+        if (std::abs(bandRect.center().y() - actionRect.center().y()) < bandRect.height())
+            CHECK(bandRect.right() < actionRect.left());
+        else
+            CHECK(bandRect.top() >= actionRect.bottom() - 1 && bandRect.top() < actionRect.bottom() + bandRect.height());
         CHECK(test_support::reachable(fixture.window, band) && test_support::reachable(fixture.window, action));
+        // No part of the band covers an open action, and all of it is in view.
+        const auto openRight =
+            test_support::choiceTarget(fixture.file(), SourceSide::Stage3, ChoiceScope::Section, 1).source.contributionId;
+        const QStringList actionNames{actionName, named("resultUseRight-", openRight),
+                                      named("resultBoth-", open.source.contributionId),
+                                      named("resultEdit-", open.source.contributionId)};
+        for (const auto *prefix : {"resultResolved-", "resultChange-", "resultUndo-"}) {
+            const auto part = sceneRect(expectInView(fixture, named(prefix, decided.section)));
+            for (const auto &name : actionNames)
+                if (auto *other = shown(fixture, name)) CHECK(!part.intersects(sceneRect(other)));
+        }
         // The band's Change reopens the resolved conflict's actions on the same row,
         // beside the open conflict's, and changes no text.
         const auto before = fixture.text();
