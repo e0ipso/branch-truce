@@ -93,6 +93,16 @@
     </message>
 </context>
 <context>
+    <name>branch_truce::FileNavigator</name>
+    <message numerus="yes">
+        <source>%n undecided decision(s) from a recovered draft have no conflict to step to</source>
+        <translation>
+            <numerusform>%n undecided decision from a recovered draft has no conflict to step to</numerusform>
+            <numerusform>%n undecided decisions from a recovered draft have no conflict to step to</numerusform>
+        </translation>
+    </message>
+</context>
+<context>
     <name>branch_truce::ResolutionPublisher</name>
     <message numerus="yes">
         <source>%n conflict-marker block(s)</source>

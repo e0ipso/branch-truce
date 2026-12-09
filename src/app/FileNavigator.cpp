@@ -124,10 +124,17 @@ bool FileNavigator::navigateWithinFile(Mode mode, int direction)
     const auto targets = mode == Mode::Difference ? differenceTargets(*file)
         : mode == Mode::Conflict                  ? conflictTargets(*file)
                                                   : undecidedTargets(*file);
+    // The stepper counts these too, so it says why they have no stop.
+    const auto stray = mode == Mode::Conflict ? file->conflicts().stray : 0;
+    const auto strayNote = [&] {
+        return tr("%n undecided decision(s) from a recovered draft have no conflict to step to", nullptr,
+                  static_cast<int>(stray));
+    };
     if (targets.empty()) {
         return fail(mode == Mode::Difference     ? tr("No differences in this file.")
-                        : mode == Mode::Conflict ? tr("No conflicts to step through")
-                                                 : tr("No undecided work in this file."));
+                        : mode != Mode::Conflict ? tr("No undecided work in this file.")
+                        : stray                  ? strayNote()
+                                                 : tr("No conflicts to step through"));
     }
     const auto &result = file->current().draft.text;
     const int count = static_cast<int>(targets.size());
@@ -181,11 +188,18 @@ bool FileNavigator::navigateWithinFile(Mode mode, int direction)
                     .arg(static_cast<qulonglong>(target.byteBegin))
                     .arg(static_cast<qulonglong>(target.byteEnd));
     } else if (mode == Mode::Conflict) {
-        label = tr("Conflict %1 of %2 · result bytes %3-%4")
-                    .arg(index + 1)
-                    .arg(count)
-                    .arg(static_cast<qulonglong>(target.byteBegin))
-                    .arg(static_cast<qulonglong>(target.byteEnd));
+        label = target.resultRange ? tr("Conflict %1 of %2 · result bytes %3-%4")
+                                         .arg(index + 1)
+                                         .arg(count)
+                                         .arg(static_cast<qulonglong>(target.byteBegin))
+                                         .arg(static_cast<qulonglong>(target.byteEnd))
+                                   : tr("Conflict %1 of %2 · %3 · source bytes %4-%5, not mapped in the result")
+                                         .arg(index + 1)
+                                         .arg(count)
+                                         .arg(side)
+                                         .arg(static_cast<qulonglong>(target.byteBegin))
+                                         .arg(static_cast<qulonglong>(target.byteEnd));
+        if (stray) label += QStringLiteral(" · ") + strayNote();
     } else if (target.resultRange) {
         label = tr("Undecided %1 of %2 · %3 · result bytes %4-%5")
                     .arg(index + 1)

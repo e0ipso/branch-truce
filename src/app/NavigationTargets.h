@@ -32,8 +32,10 @@ struct ScopeTarget {
 // result order, one entry per range. Empty without a correspondence.
 [[nodiscard]] std::vector<ScopeTarget> differenceTargets(const FileSession &file);
 
-// The same actual conflict regions FileSession counts, one result stop per
-// block or orphan marker. Source choices remain separately navigable below.
+// One stop per conflict FileSession::conflicts() counts that has a place:
+// each region in result order, then the source scope of each conflict whose
+// result text cannot be mapped (resultRange false). Stray recorded decisions
+// have none. Source choices remain separately navigable below.
 [[nodiscard]] std::vector<ScopeTarget> conflictTargets(const FileSession &file);
 
 // The undecided choices, one entry per choice, at their mapped result range

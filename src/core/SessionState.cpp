@@ -10,6 +10,7 @@
 #include <ranges>
 #include <set>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 namespace branch_truce {
@@ -385,30 +386,42 @@ FileSession::Conflicts FileSession::conflicts() const
         if (!scan.blocks.empty())
             for (const auto &section : markerSections()) held.insert(section.sections.begin(), section.sections.end());
         const auto *mapping = correspondence();
-        // One conflict per launch block, or per section that no launch block held.
-        std::map<std::pair<std::optional<std::size_t>, std::string>, std::optional<ByteRange>> sections;
+        // One conflict per launch block, or per section that no launch block
+        // held: its mapped result text, or else its first undecided scope.
+        struct Place {
+            std::optional<ByteRange> range;
+            const SourceAnchor *scope = nullptr;
+        };
+        std::map<std::pair<std::optional<std::size_t>, std::string>, Place> sections;
         for (const auto &target : choices()) {
             const bool undecided = std::any_of(target.decisions.begin(), target.decisions.end(),
                                                [&](const auto &id) { return open.contains(id); });
             if (!undecided || held.contains(target.section)) continue;
             const auto block = launchBlocks_->find(target.section);
-            auto &range =
+            auto &place =
                 sections[block == launchBlocks_->end() ? std::pair{std::optional<std::size_t>{}, target.section}
                                                        : std::pair{std::optional{block->second}, std::string{}}];
+            // The catalogue lists a section's scope before its lines.
+            if (!place.scope) place.scope = &target.source;
             const auto *anchor = mapping ? mapping->anchor(target.source.contributionId) : nullptr;
             if (!anchor || anchor->state != AnchorState::Mapped || !anchor->result) continue;
             const auto mapped = *anchor->result;
+            auto &range = place.range;
             range = range ? ByteRange{std::min(range->begin, mapped.begin), std::max(range->end, mapped.end)} : mapped;
         }
-        for (const auto &range : sections | std::views::values) {
-            if (range)
-                regions.push_back(*range);
+        for (const auto &place : sections | std::views::values) {
+            if (place.range)
+                regions.push_back(*place.range);
             else
-                ++result.unplaced;
+                result.unmapped.push_back(*place.scope);
         }
+        std::sort(result.unmapped.begin(), result.unmapped.end(), [](const auto &left, const auto &right) {
+            return std::tie(left.range.begin, left.range.end, left.contributionId)
+                < std::tie(right.range.begin, right.range.end, right.contributionId);
+        });
         for (const auto &target : choices())
             for (const auto &id : target.decisions) open.erase(id);
-        result.unplaced += open.size();
+        result.stray = open.size();
     }
     std::sort(regions.begin(), regions.end(), [](const auto &left, const auto &right) {
         return left.begin != right.begin ? left.begin < right.begin : left.end < right.end;
@@ -418,11 +431,7 @@ FileSession::Conflicts FileSession::conflicts() const
 
 std::vector<ByteRange> FileSession::conflictRegions() const { return conflicts().regions; }
 
-std::size_t FileSession::conflictCount() const
-{
-    const auto found = conflicts();
-    return found.regions.size() + found.unplaced;
-}
+std::size_t FileSession::conflictCount() const { return conflicts().count(); }
 
 std::vector<MarkerSection> FileSession::markerSections() const
 {

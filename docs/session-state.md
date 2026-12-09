@@ -116,9 +116,14 @@ file row, its chip and summary and the conflict stepper show. Each marker block
 or stray marker line in the current result is one conflict. Outside those
 blocks, a conflict with an undecided decision is one more: the sections one
 launch block held count once after its markers were edited away, and in a
-result without markers each conflict section counts on its own. The count is
-zero exactly when no marker remains and the undecided count is zero, so it
-never disagrees with the settled fact.
+result without markers each conflict section counts on its own. A conflict
+whose result text cannot be mapped still counts, and so does an undecided
+decision that a recovered draft kept for no section. The count is zero exactly
+when no marker remains and the undecided count is zero, so it never disagrees
+with the settled fact. `FileSession::conflicts` gives the count and the
+stepper's stops from one scan: the stepper stops at each conflict's result
+range, or at the source text of a section of a conflict it cannot map. A stray
+recorded decision has no place to show, so the stepper says so instead.
 Failures, unsupported/unreadable content and known remaining markers stay
 outstanding. An earlier staged result beside a different current transaction
 produces "Earlier result staged; current draft not applied". An outside-app or

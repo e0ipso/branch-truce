@@ -114,12 +114,25 @@ public:
     // sections' mapped result text: the sections one launch block held, whose
     // markers were edited away, or a section of a result without markers.
     [[nodiscard]] std::vector<ByteRange> conflictRegions() const;
-    // The unresolved Git conflicts: the regions, plus each open conflict whose
-    // result text cannot be mapped and each undecided decision a recovery
-    // record kept for no section. These last two have no region to step to.
-    // The file row, its status and the conflict stepper show this one count.
-    // It is zero exactly when no marker remains and no decision of Git's
-    // conflicts is undecided, so readiness agrees with it.
+    // The unresolved Git conflicts of the current result, from one scan, so
+    // that the count and the conflict stepper's stops cannot drift apart.
+    struct Conflicts {
+        // The conflictRegions().
+        std::vector<ByteRange> regions;
+        // One section scope of each open conflict whose result text cannot be
+        // mapped, in source byte order. The stepper stops at its source text.
+        std::vector<SourceAnchor> unmapped;
+        // The undecided decisions a recovery record kept for no section. Mark
+        // resolved still asks about them, so they count, but no conflict holds
+        // them and they have no place to step to.
+        std::size_t stray = 0;
+        [[nodiscard]] std::size_t count() const noexcept { return regions.size() + unmapped.size() + stray; }
+    };
+    [[nodiscard]] Conflicts conflicts() const;
+    // The number of unresolved Git conflicts: conflicts().count(). The file
+    // row, its status and the conflict stepper show this one count. It is zero
+    // exactly when no marker remains and no decision of Git's conflicts is
+    // undecided, so readiness agrees with it.
     [[nodiscard]] std::size_t conflictCount() const;
     // Blocks in the current result tied to the choice sections they enclose,
     // in text order. A block whose marker lines or base text no launch block
@@ -201,13 +214,6 @@ public:
 
 private:
     friend struct SessionCheckpoint;
-    // The unresolved conflicts of the current result: the ranges of those it
-    // places, and how many it cannot place.
-    struct Conflicts {
-        std::vector<ByteRange> regions;
-        std::size_t unplaced = 0;
-    };
-    [[nodiscard]] Conflicts conflicts() const;
     // Why the session holds a text back instead of editing it.
     struct Hold {
         Support support;
