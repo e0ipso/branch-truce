@@ -31,9 +31,14 @@ def main():
             before = client.command(path='src/net/retry.cpp', target='resultUseLeft-section/1/392/446')
             assert before['path'] == 'src/net/retry.cpp' and before['items'], before
             assert not before['pendingInput'] and before['recoveryState'] == 0
-            assert '<<<<<<<' in before['resultText'], 'the fixture must start with its conflict markers'
+            # retry.cpp has two conflicts; the target is the second one (local line 20).
+            left = 'logAttempt(request, attempt, result.error());'
+            right = 'std::this_thread::sleep_for(baseDelay * attempt);'
+            assert before['resultText'].count('<<<<<<<') == 2, 'the fixture must start with two conflicts'
+            assert left in before['resultText'] and right in before['resultText']
             after = client.command('click', target='resultUseLeft-section/1/392/446')
-            assert '<<<<<<<' not in after['resultText'], 'Use left must resolve the conflict and remove its markers'
+            assert after['resultText'].count('<<<<<<<') == 1, 'Use left must remove only its own conflict markers'
+            assert left in after['resultText'] and right not in after['resultText'], 'Use left must keep only the left text'
             assert any(r['side'] == 'stage2' and r['scope'] == 'section' and r['sourceLineBegin'] == 19
                        and r['state'] == 'accepted' for r in after['regions'])
             assert any(r['side'] == 'stage3' and r['scope'] == 'section' and r['state'] == 'ignored'
