@@ -173,11 +173,11 @@ QVariantList ConnectorBands::projectBands() const
     const auto decide = [](QMap<int, QString> &states, int line, const QString &kind) {
         if (!states.contains(line) || PaneMarks::rank(states.value(line)) < PaneMarks::rank(kind)) states[line] = kind;
     };
-    const auto conflicts = PaneMarks::conflictingLines(passages_);
+    // Contributions exist only for sections Git left in conflict, so an
+    // undecided one is a conflict. Git's merged ranges keep their passage kind.
     for (const auto &region : PaneMarks::stylingRegions(contributions_)) {
         if (region.side != side_) continue;
         const auto state = region.state;
-        if (state == QLatin1String("undecided") && !PaneMarks::conflictingRegion(region, conflicts)) continue;
         const auto kind = state == QLatin1String("undecided") ? QStringLiteral("conflict") : state;
         const int begin = region.sourceLineBegin, end = region.sourceLineEnd;
         if (begin == end) decide(boundaries, begin, kind);

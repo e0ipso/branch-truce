@@ -85,10 +85,11 @@ decisions remain inspectable there. Both source lanes sit in one
 menus and the Result actions without changing the panes' widths or heights.
 
 Diff colours come from the selected file's `passages` and `regions`. Each line
-gets one kind: added, changed, an actual competing conflict, or manual when a
-hand-edited result region covers it. Remaining result marker blocks and stray
-marker lines retain their warning kind. Optional undecided choices do not turn
-ordinary additions or changes into conflicts. Accepted/ignored styling is
+gets one kind: added, changed, conflict, or manual when a hand-edited result
+region covers it. Remaining result marker blocks and stray marker lines retain
+their warning kind. Only sections Git left in conflict have choices, so their
+undecided ranges take the conflict kind in the panes and connector bands. Ranges
+Git merged have no choice and keep their added or changed kind. Accepted/ignored styling is
 projected separately, with precise line decisions taking precedence over a
 section's state and manual edits and marker warnings retaining their precedence.
 Where the compared text has lines this pane
