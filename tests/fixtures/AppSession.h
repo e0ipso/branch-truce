@@ -52,7 +52,8 @@ inline bool previewResult(branch_truce::Application &application, bool accepted)
 // The GUI returns request acceptance; tests await its real persistence boundary.
 inline bool commandResult(branch_truce::Application &application, bool accepted)
 {
-    waitUntil([&] { return !application.store()->recording(); }, "GUI command did not settle");
+    waitUntil([&] { return !application.choices()->previewPending() && !application.store()->recording(); },
+              "GUI command did not settle");
     if (!accepted || application.store()->hasPendingRecovery()) return false;
     for (const auto &file : application.store()->files()) {
         const auto aligned = await(application.store()->awaitAlignment(file.id(), file.current().id));
