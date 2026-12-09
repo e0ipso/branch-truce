@@ -88,7 +88,12 @@ current decisions with those of the entry undo would restore.
 
 Source panes carry no choice buttons and reserve no column. `ChoiceLane` holds
 one `ChoiceMenu` per source range, and the source editor's right-click, hold,
-Menu and Shift+F10 routes open the menu of the range under the line. It lists
+Menu and Shift+F10 routes open the menu of the range under the line. An empty
+range (a deletion) has no line: a pointer within a small distance of its rule,
+where the line backgrounds and connector bands draw it, opens its menu, and the
+line after the rule does not. The rule after a last line without a line ending
+is line count + 1, on the last row's bottom edge. Menu and Shift+F10 reach an
+empty range with the cursor at its boundary. The menu lists
 Accept and Ignore for each line of the range, then the conflict's actions.
 Decided ranges keep their menu. The number gutter keeps one state glyph; full
 decisions remain inspectable there. Both source lanes sit in one

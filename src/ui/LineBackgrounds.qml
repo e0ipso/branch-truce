@@ -64,6 +64,26 @@ Item {
                 color: DiffStyle.textColor(kind, gapFill)
             }
         }
+        // The boundary after a last line without a line ending has no row of its own;
+        // its rule lies on the last row's bottom edge, where the connector bands draw it.
+        Fill {
+            id: endGapFill
+            readonly property int line: backgrounds.gutter.blocks.blockCount + 1
+            readonly property string kind: backgrounds.gutter.marks.gaps[line] ? "removed" : ""
+            readonly property var lastRow: {
+                const rows = backgrounds.gutter.rows
+                for (let i = rows.length - 1; i >= 0; --i) {
+                    if (rows[i].number === endGapFill.line - 1)
+                        return rows[i]
+                }
+                return null
+            }
+            visible: kind.length > 0 && lastRow !== null
+            y: lastRow ? lastRow.top + lastRow.extent - height / 2 : 0
+            width: backgrounds.width
+            height: backgrounds.rule
+            color: DiffStyle.textColor(kind, endGapFill)
+        }
     }
     Item {
         objectName: backgrounds.objectName + "CurrentConflict"

@@ -31,8 +31,9 @@ ColumnLayout {
     property alias blocks: sourceBlocks
     readonly property int hoveredLine: textHover.line
     property EditActions edits: null
-    // A comparison pane overrides this method to offer its source-range menu.
-    function openChoicesAt(line: int, x: real, y: real): bool {
+    // A comparison pane overrides this method to offer its source-range menu. request is
+    // {y}, a pointer's document y in the text, or {position}, the keyboard cursor's position.
+    function openChoicesAt(request: var, x: real, y: real): bool {
         return false
     }
     // Full identities remain available in the tooltips and accessibility descriptions.
@@ -72,10 +73,10 @@ ColumnLayout {
         Kirigami.Theme.inherit: false
         editor: sourceText
         onPointerMenuRequested: position => sourceText.openContextMenu(
-            sourceBlocks.lineAt(sourceText.positionAt(position.x, position.y)), position.x, position.y)
+            {y: position.y - sourceText.topPadding}, position.x, position.y)
         onKeyboardMenuRequested: {
             const rect = sourceText.cursorRectangle
-            sourceText.openContextMenu(sourceBlocks.lineAt(sourceText.cursorPosition), rect.x, rect.y + rect.height)
+            sourceText.openContextMenu({position: sourceText.cursorPosition}, rect.x, rect.y + rect.height)
         }
         Rectangle {
             anchors.fill: parent
@@ -174,9 +175,9 @@ ColumnLayout {
                 // deferred formatter can move the source cursor's viewport.
                 onTextChanged: sourceBlocks.flushSpacing()
                 Accessible.name: qsTr("%1 · %2").arg(sourcePane.paneRole).arg(sourcePane.displayIdentity)
-                function openContextMenu(line: int, x: real, y: real): void {
+                function openContextMenu(request: var, x: real, y: real): void {
                     sourceText.forceActiveFocus(Qt.PopupFocusReason)
-                    if (sourcePane.openChoicesAt(line, x, y))
+                    if (sourcePane.openChoicesAt(request, x, y))
                         return
                     sourceMenu.popup(sourceText, x, y)
                 }
@@ -185,7 +186,7 @@ ColumnLayout {
                     acceptedButtons: Qt.LeftButton
                     acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
                     onLongPressed: sourceText.openContextMenu(
-                        sourceBlocks.lineAt(sourceText.positionAt(touchContext.point.position.x, touchContext.point.position.y)),
+                        {y: touchContext.point.position.y - sourceText.topPadding},
                         touchContext.point.position.x, touchContext.point.position.y)
                 }
                 Menu {

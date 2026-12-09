@@ -329,7 +329,7 @@ QString ChoicePreviewFlow::sideLabel(SourceSide side) { return side == SourceSid
 QString ChoicePreviewFlow::rangeLabel(const QString &label, const TextPositions &lines, ByteRange range)
 {
     return range.begin == range.end
-        ? tr("%1, empty scope at line %2").arg(label).arg(lines.line(range.begin))
+        ? tr("%1, empty scope at line %2").arg(label).arg(lines.boundaryLine(range.begin))
         : tr("%1, lines %2–%3").arg(label).arg(lines.line(range.begin)).arg(lines.line(range.end - 1));
 }
 

@@ -76,10 +76,10 @@ void projectRanges(const CorrespondenceMap &mapping, const std::map<SourceSide, 
             projection.passages.push_back(entry);
         }
     }
-    // A deletion marks the joined line, or the last line after a final newline.
+    // A deletion marks the joined line, or the last line at the end of the text.
     const auto &draft = mapping.text();
     for (auto range : mapping.handEditedRanges()) {
-        if (range.begin == range.end && range.begin == draft.size() && draft.ends_with('\n'))
+        if (range.begin == range.end && range.begin == draft.size() && range.begin > 0)
             range = {range.begin - 1, range.begin - 1};
         QVariantMap entry;
         resultPositions.insert(entry, QStringLiteral("result"), range);
@@ -150,7 +150,8 @@ ComparisonContribution projectChoice(const FileSession &file, const ChoiceTarget
     contribution.mapped = resultMapped;
     const auto range = [](const TextPositions &positions, ByteRange bytes, int &first, int &end, int &beginUtf,
                           int &endUtf) {
-        first = positions.line(bytes.begin);
+        // An empty range (a deletion) sits on its boundary rule, after the last line at the end.
+        first = bytes.end > bytes.begin ? positions.line(bytes.begin) : positions.boundaryLine(bytes.begin);
         end = bytes.end > bytes.begin ? positions.line(bytes.end - 1) + 1 : first;
         beginUtf = positions.utf16(bytes.begin);
         endUtf = positions.utf16(bytes.end);

@@ -282,8 +282,8 @@ ColumnLayout {
         required property ChoiceLane choices
         readonly property bool leftSide: paneName === "stage2"
         edits: comparison.edits
-        function openChoicesAt(line: int, x: real, y: real): bool {
-            return choices.openMenuForLine(line, x, y)
+        function openChoicesAt(request: var, x: real, y: real): bool {
+            return choices.openMenuAt(request, x, y)
         }
         SplitView.minimumWidth: Kirigami.Units.gridUnit * 8
         SplitView.preferredWidth: panes.defaultPaneWidth

@@ -33,6 +33,13 @@ public:
     {
         return static_cast<int>(std::distance(starts_.begin(), lineAt(offset))) + 1;
     }
+    // The line of the boundary at offset, where an empty range there is drawn as a rule:
+    // the line that starts at offset, or, at the end of a last line without a line
+    // ending, the boundary after that line (line count + 1), never the line itself.
+    [[nodiscard]] int boundaryLine(std::size_t offset) const
+    {
+        return line(offset) + (offset == text_.size() && offset > lineAt(offset)->byte ? 1 : 0);
+    }
     [[nodiscard]] int utf16(std::size_t offset) const
     {
         const auto start = lineAt(offset);
@@ -42,7 +49,7 @@ public:
     }
     void insert(QVariantMap &map, const QString &prefix, ByteRange range) const
     {
-        const auto first = line(range.begin);
+        const auto first = range.end > range.begin ? line(range.begin) : boundaryLine(range.begin);
         map.insert(prefix + QStringLiteral("LineBegin"), first);
         map.insert(prefix + QStringLiteral("LineEnd"), range.end > range.begin ? line(range.end - 1) + 1 : first);
         map.insert(prefix + QStringLiteral("Utf16Begin"), utf16(range.begin));
