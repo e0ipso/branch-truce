@@ -40,7 +40,7 @@ void PaneMarks::refresh()
                                          : marks(side, {}, {}, {}, {}, {}));
     const auto fold = folds(presentation_ ? presentation_->markerBlocks() : QVariantList{}, markersShown_);
     const auto sections = presentation_ ? presentation_->resultSections(markersShown_)
-                                        : QVariantMap{{"decisions", QVariantMap{}}, {"combinations", QVariantMap{}}};
+                                        : QVariantMap{{"decisions", QVariantMap{}}, {"actions", QVariantMap{}}};
     const bool mc = lineMarks_ != marksByPane, fc = fold_ != fold, sc = sections_ != sections;
     lineMarks_ = marksByPane;
     fold_ = fold;

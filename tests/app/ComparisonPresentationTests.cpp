@@ -182,7 +182,7 @@ int main(int argc, char **argv)
     suite.run("unchanged source commands and result offers keep their notification identity", [] {
         ComparisonPresentation p;
         PaneMarks marks;
-        CHECK(marks.fold().contains("hidden") && marks.sections().contains("combinations"));
+        CHECK(marks.fold().contains("hidden") && marks.sections().contains("actions"));
         CHECK(marks.lineMarks().value("result").toMap().contains("lines"));
         marks.setPresentation(&p);
         auto d = data();
