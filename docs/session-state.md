@@ -111,6 +111,14 @@ after a failed app Save clears that failure without claiming a new saved draft.
 resolved facts plus all finish blockers. The undecided count, and the status,
 blockers and settled fact built on it, count Git's conflicts only. Confirmed undecided contributions stay
 visible as decisions; they stop blocking finish for that reviewed revision.
+`FileSession::conflictCount` is the one count of unresolved conflicts that the
+file row, its chip and summary and the conflict stepper show. Each marker block
+or stray marker line in the current result is one conflict. Outside those
+blocks, a conflict with an undecided decision is one more: the sections one
+launch block held count once after its markers were edited away, and in a
+result without markers each conflict section counts on its own. The count is
+zero exactly when no marker remains and the undecided count is zero, so it
+never disagrees with the settled fact.
 Failures, unsupported/unreadable content and known remaining markers stay
 outstanding. An earlier staged result beside a different current transaction
 produces "Earlier result staged; current draft not applied". An outside-app or

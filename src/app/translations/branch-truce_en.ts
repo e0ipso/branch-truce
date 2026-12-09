@@ -20,13 +20,6 @@
             <numerusform>%n conflicts left</numerusform>
         </translation>
     </message>
-    <message numerus="yes">
-        <source>%n undecided</source>
-        <translation>
-            <numerusform>%n undecided</numerusform>
-            <numerusform>%n undecided</numerusform>
-        </translation>
-    </message>
 </context>
 <context>
     <name>Main</name>

@@ -108,14 +108,19 @@ public:
     // captured side, or in the earlier version inside a diff3 base region, is
     // source content, not a marker.
     [[nodiscard]] const MarkerScan &markers() const noexcept { return *current().markers; }
-    // Actual unresolved result regions, independent of source decisions. Each
-    // recognized block or orphan marker is one stop, in result byte order.
-    // Markerless drafts retain their decisions without inventing conflicts.
+    // The result ranges of the unresolved Git conflicts, in byte order. Each
+    // recognized block or orphan marker is one. Outside the blocks of the
+    // current result, so is each conflict with an undecided decision, at its
+    // sections' mapped result text: the sections one launch block held, whose
+    // markers were edited away, or a section of a result without markers.
     [[nodiscard]] std::vector<ByteRange> conflictRegions() const;
-    [[nodiscard]] std::size_t conflictCount() const noexcept
-    {
-        return support_ == Support::Supported ? current().draft.unresolvedMarkers : 0;
-    }
+    // The unresolved Git conflicts: the regions, plus each open conflict whose
+    // result text cannot be mapped and each undecided decision a recovery
+    // record kept for no section. These last two have no region to step to.
+    // The file row, its status and the conflict stepper show this one count.
+    // It is zero exactly when no marker remains and no decision of Git's
+    // conflicts is undecided, so readiness agrees with it.
+    [[nodiscard]] std::size_t conflictCount() const;
     // Blocks in the current result tied to the choice sections they enclose,
     // in text order. A block whose marker lines or base text no launch block
     // has is orphaned.
@@ -200,6 +205,13 @@ public:
 
 private:
     friend struct SessionCheckpoint;
+    // The unresolved conflicts of the current result: the ranges of those it
+    // places, and how many it cannot place.
+    struct Conflicts {
+        std::vector<ByteRange> regions;
+        std::size_t unplaced = 0;
+    };
+    [[nodiscard]] Conflicts conflicts() const;
     // Why the session holds a text back instead of editing it.
     struct Hold {
         Support support;
@@ -209,6 +221,8 @@ private:
     // the session can open it that way. Only a file the app edits has its
     // captures and line count checked.
     [[nodiscard]] std::optional<Hold> holdFor(std::string_view text, Support support) const;
+    // The launch block, by its index, that holds each choice section.
+    using SectionBlocks = std::map<std::string, std::size_t, std::less<>>;
     // Everything opening a launch text derives, built before any member
     // changes so a failure leaves the session as it was.
     struct Launch {
@@ -219,6 +233,7 @@ private:
         std::shared_ptr<const std::vector<NonConflictingTarget>> nonConflictingTargets =
             std::make_shared<const std::vector<NonConflictingTarget>>();
         std::shared_ptr<const LaunchFrames> launchFrames = std::make_shared<const LaunchFrames>();
+        std::shared_ptr<const SectionBlocks> launchBlocks = std::make_shared<const SectionBlocks>();
         RevisionHistory history = {};
     };
     // A Supported launch of a captured file is aligned; any other is not.
@@ -268,6 +283,8 @@ private:
     std::shared_ptr<const std::vector<NonConflictingTarget>> nonConflictingTargets_;
     // Marker lines and base text of each complete block in the launch result.
     std::shared_ptr<const LaunchFrames> launchFrames_;
+    // The sections each launch block holds, which stay one conflict without it.
+    std::shared_ptr<const SectionBlocks> launchBlocks_ = std::make_shared<const SectionBlocks>();
     RevisionHistory history_;
     PublicationState publication_;
 };

@@ -46,7 +46,7 @@ void addFileListNavigationCases(Group &scenes)
         CHECK(revision == 1);
         CHECK(fixture.file().facts().undecided == 4);
         expectProgress(*controller.selection(), *controller.selectedFile(), false, false, false, false,
-                       QStringLiteral("1"), {}, {}, {}, 4);
+                       QStringLiteral("1"), {}, {}, {}, 4, 2);
         expectFooterPosition(fixture, {});
 
         select(fixture, 0, 0);
@@ -67,10 +67,11 @@ void addFileListNavigationCases(Group &scenes)
                          QStringLiteral("choices"), QStringLiteral("result"), 1, 2, 13, 17,
                          QStringLiteral("Difference 2 of 2 · result bytes 13-17"));
 
-        // Contribution decisions remain four, while this markerless draft has no conflicts.
+        // Without an earlier version both sections are conflicts. Each counts
+        // once, whatever the number of its four undecided decisions.
         for (const auto *name : {"nextUndecided", "previousUndecided", "undecidedCounter"})
-            CHECK(!fixture.item(name)->isEnabled());
-        CHECK(controller.selectedFile()->progress().value("conflicts").toInt() == 0);
+            CHECK(fixture.item(name)->isEnabled());
+        CHECK(controller.selectedFile()->progress().value("conflicts").toInt() == 2);
         // Explicit legacy source-decision callers retain their exact four targets.
         select(fixture, 0, 0);
         CHECK(controller.navigator()->navigate(FileNavigator::Mode::Undecided, 1));
@@ -112,7 +113,7 @@ void addFileListNavigationCases(Group &scenes)
         CHECK(!fixture.file().publication().written() && !fixture.file().publication().staged()
               && !fixture.file().publication().reviewed());
         expectProgress(*controller.selection(), *controller.selectedFile(), true, false, false, false,
-                       QStringLiteral("1"), QStringLiteral("1"), {}, {}, 4);
+                       QStringLiteral("1"), QStringLiteral("1"), {}, {}, 4, 2);
 
         // Progress keeps the review, write and stage revisions separate.
         CHECK(await(controller.store()->beginMarkResolved("choices", revision, true)) == Transition::Applied);
@@ -120,7 +121,7 @@ void addFileListNavigationCases(Group &scenes)
         CHECK(!fixture.file().publication().written() && !fixture.file().publication().staged()
               && !fixture.file().facts().resolved);
         expectProgress(*controller.selection(), *controller.selectedFile(), true, true, false, false,
-                       QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("1"), {}, 4);
+                       QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("1"), {}, 4, 2);
         CHECK(await(controller.store()->recordWrite("choices", revision, Outcome::Succeeded)) == Transition::Applied);
         CHECK(
             await(controller.store()->recordStage("choices", revision, Outcome::Succeeded, "verified-object", "100644"))
@@ -128,7 +129,7 @@ void addFileListNavigationCases(Group &scenes)
         CHECK(fixture.file().facts().resolved && fixture.file().publication().staged()->revision == revision);
         CHECK(fixture.text().toStdString() == result);
         expectProgress(*controller.selection(), *controller.selectedFile(), true, true, true, false,
-                       QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("1"), 4);
+                       QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("1"), 4, 2);
 
         CHECK(controller.store()->appendFile(FileSession(
             "outside", "diagram.png", {}, {.support = Support::OutsideApp, .supportDetail = "image content"})));
@@ -171,7 +172,7 @@ void addFileListNavigationCases(Group &scenes)
               && fixture.file().facts().unsaved);
         settle([&] { return fixture.text().toStdString() == newer.text; });
         expectProgress(*controller.selection(), *controller.selectedFile(), false, false, false, true,
-                       QStringLiteral("2"), {}, {}, QStringLiteral("1"), 4);
+                       QStringLiteral("2"), {}, {}, QStringLiteral("1"), 4, 2);
 
         const auto heldRevision = fixture.file().current().id;
         const auto heldText = fixture.text();

@@ -5,8 +5,10 @@
 
 #include <algorithm>
 #include <limits>
+#include <map>
 #include <new>
 #include <ranges>
+#include <set>
 #include <stdexcept>
 #include <utility>
 
@@ -266,6 +268,13 @@ FileSession::Launch FileSession::launch(RevisionId revision, Draft initial, Supp
                 if (!validDecisions(decisions)) throw std::length_error("Decision metadata limit");
                 initial.decisions = std::move(decisions);
             }
+            // The sections a launch block holds stay one conflict once its markers are gone.
+            auto blocks = std::make_shared<SectionBlocks>();
+            const auto held =
+                MarkerPlanner(*choices, launched.frames, markerSize_).sections(initial.text, *bound, &launched.markers);
+            for (std::size_t block = 0; block < held.size(); ++block)
+                for (const auto &section : held[block].sections) blocks->try_emplace(section, block);
+            result.launchBlocks = std::move(blocks);
             correspondence = std::move(bound);
             scanned = std::move(launched.markers);
             result.choices = std::move(choices);
@@ -305,6 +314,7 @@ void FileSession::open(Launch opened) noexcept
     mergedDecisions_ = std::move(opened.mergedDecisions);
     nonConflictingTargets_ = std::move(opened.nonConflictingTargets);
     launchFrames_ = std::move(opened.launchFrames);
+    launchBlocks_ = std::move(opened.launchBlocks);
     publication_ = PublicationState(opened.history.launchId());
     history_ = std::move(opened.history);
 }
@@ -365,17 +375,60 @@ void SessionCheckpoint::restore(FileSession &file, std::vector<RecordedRevision>
     file = std::move(restored);
 }
 
-std::vector<ByteRange> FileSession::conflictRegions() const
+FileSession::Conflicts FileSession::conflicts() const
 {
-    if (support_ != Support::Supported) return {};
+    Conflicts result;
+    if (support_ != Support::Supported) return result;
     const auto &scan = markers();
-    std::vector<ByteRange> regions;
-    regions.reserve(scan.count());
+    auto &regions = result.regions;
     for (const auto &block : scan.blocks) regions.push_back({block.begin.bytes.begin, block.end.bytes.end});
     for (const auto &orphan : scan.orphans) regions.push_back(orphan.bytes);
-    std::sort(regions.begin(), regions.end(),
-              [](const auto &left, const auto &right) { return left.begin < right.begin; });
-    return regions;
+    DecisionIds open;
+    for (const auto &[id, decision] : current().draft.decisions)
+        if (decision.value == DecisionValue::Undecided && !mergedDecisions_->contains(id)) open.insert(id);
+    if (!open.empty()) {
+        // A block in the current result holding a section is already one conflict.
+        std::set<std::string, std::less<>> held;
+        if (!scan.blocks.empty())
+            for (const auto &section : markerSections()) held.insert(section.sections.begin(), section.sections.end());
+        const auto *mapping = correspondence();
+        // One conflict per launch block, or per section that no launch block held.
+        std::map<std::pair<std::optional<std::size_t>, std::string>, std::optional<ByteRange>> sections;
+        for (const auto &target : choices()) {
+            const bool undecided = std::any_of(target.decisions.begin(), target.decisions.end(),
+                                               [&](const auto &id) { return open.contains(id); });
+            if (!undecided || held.contains(target.section)) continue;
+            const auto block = launchBlocks_->find(target.section);
+            auto &range =
+                sections[block == launchBlocks_->end() ? std::pair{std::optional<std::size_t>{}, target.section}
+                                                       : std::pair{std::optional{block->second}, std::string{}}];
+            const auto *anchor = mapping ? mapping->anchor(target.source.contributionId) : nullptr;
+            if (!anchor || anchor->state != AnchorState::Mapped || !anchor->result) continue;
+            const auto mapped = *anchor->result;
+            range = range ? ByteRange{std::min(range->begin, mapped.begin), std::max(range->end, mapped.end)} : mapped;
+        }
+        for (const auto &range : sections | std::views::values) {
+            if (range)
+                regions.push_back(*range);
+            else
+                ++result.unplaced;
+        }
+        for (const auto &target : choices())
+            for (const auto &id : target.decisions) open.erase(id);
+        result.unplaced += open.size();
+    }
+    std::sort(regions.begin(), regions.end(), [](const auto &left, const auto &right) {
+        return left.begin != right.begin ? left.begin < right.begin : left.end < right.end;
+    });
+    return result;
+}
+
+std::vector<ByteRange> FileSession::conflictRegions() const { return conflicts().regions; }
+
+std::size_t FileSession::conflictCount() const
+{
+    const auto found = conflicts();
+    return found.regions.size() + found.unplaced;
 }
 
 std::vector<MarkerSection> FileSession::markerSections() const

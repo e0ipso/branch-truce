@@ -26,9 +26,10 @@ public:
         bool reviewed;
         bool resolved;
         bool earlierStaged;
-        // Current conflict regions used by the file row and conflict stepper.
+        // Unresolved Git conflicts, the one count that the file row, its chip
+        // and summary and the conflict stepper show.
         std::size_t conflicts = 0;
-        // Every choice is decided and no marker remains; Mark resolved is next.
+        // No conflict is left, so conflicts is zero; Mark resolved is next.
         bool settled = false;
     };
     // The handoff group a file belongs to and what it offers to do next.

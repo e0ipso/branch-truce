@@ -703,7 +703,7 @@ void addFoldNavigationCases(Group &scenes)
         expectLook(fixture, "with the choices hidden", markedFolded());
         checkUnchanged(fixture, *controller.selectedFile(), before);
     });
-    scenes.run("a markerless draft decides only what both sides changed, without conflict navigation", [] {
+    scenes.run("a markerless draft counts its one conflict alike in the stepper and the file status", [] {
         const std::string result = "same\nAAA\nmid\nBBB\n";
         Application controller(test_support::windowConfig());
         // Both sides changed the second line. Only the right side changed the
@@ -713,16 +713,26 @@ void addFoldNavigationCases(Group &scenes)
             test_support::diff3File("same\nleftA\nmid\nleftB\n", result, "same\nbaseA\nmid\nleftB\n", result));
         CHECK(fixture.file().choices().size() == 4);
         CHECK(fixture.file().facts().undecided == 2);
-        const auto noConflicts = [&] {
+        const auto rowLine = [&] {
+            const auto row = controller.files()->rowOf("choices");
+            return controller.files()->data(controller.files()->index(row), SessionModel::StatusLineRole).toString();
+        };
+        // The stepper and the file row show the same count of conflicts, and
+        // the stepper stops on the conflict, never on the line Git merged.
+        const auto oneConflict = [&] {
             settle([&] {
                 return fixture.item("undecidedCounter")->property("text").toString()
-                    == QStringLiteral("No conflicts to step through");
+                    == QStringLiteral("1 conflict left");
             });
             for (const auto *name : {"previousUndecided", "undecidedCounter", "nextUndecided"})
-                CHECK(!fixture.item(name)->isEnabled());
-            CHECK(controller.selectedFile()->progress().value("conflicts").toInt() == 0);
+                CHECK(fixture.item(name)->isEnabled());
+            CHECK(fixture.file().conflictCount() == 1 && fixture.file().conflictRegions().size() == 1);
+            CHECK(controller.selectedFile()->progress().value("conflicts").toInt() == 1);
+            CHECK(rowLine() == QStringLiteral("1 conflict left"));
+            CHECK(!controller.selectedFile()->progress().value("settled").toBool());
         };
-        noConflicts();
+        oneConflict();
+        // Ignoring one side leaves the conflict partly decided, so it still counts once.
         const auto &target = test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Section);
         CHECK(test_support::previewResult(
             controller,
@@ -732,12 +742,12 @@ void addFoldNavigationCases(Group &scenes)
         CHECK(commandResult(controller, controller.choices()->applyChoice(true)));
         CHECK(fixture.file().facts().undecided == 1);
         CHECK(fixture.text().toStdString() == result);
-        noConflicts();
+        oneConflict();
         CHECK(commandResult(controller,
                             controller.commands()->undo("choices", QString::number(fixture.file().current().id))));
         CHECK(fixture.file().facts().undecided == 2);
         CHECK(fixture.text().toStdString() == result);
-        noConflicts();
+        oneConflict();
     });
     scenes.run("conflict controls navigate whole marker regions independently of decisions", [] {
         Application controller(test_support::windowConfig());

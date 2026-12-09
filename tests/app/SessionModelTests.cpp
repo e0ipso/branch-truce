@@ -74,7 +74,7 @@ int main(int argc, char **argv)
             unique.insert(it.value());
         }
     });
-    suite.run("conflict counts follow marker history without erasing source decisions", [] {
+    suite.run("a conflict counts once while its decisions are undecided, with or without its markers", [] {
         QTemporaryDir directory;
         CHECK(directory.isValid());
         auto [store, rows] = test_support::TestSession(directory.path() + "/recovery");
@@ -88,15 +88,16 @@ int main(int argc, char **argv)
         edited.text = "manual result without conflict markers\n";
         edited.unresolvedMarkers = 0;
         CHECK(await(store.replaceDraft("choices", 1, edited)) == Transition::Applied);
-        // The conflicts follow the launch block, not the current text.
-        CHECK(role(rows, SessionModel::ConflictCountRole).toInt() == 0);
+        // Without its markers, the launch block's sections with undecided
+        // decisions are still one conflict, not one per section or decision.
+        CHECK(role(rows, SessionModel::ConflictCountRole).toInt() == 1);
         CHECK(role(rows, SessionModel::UndecidedRole).toInt() == 4);
         CHECK(await(store.undo("choices", store.file("choices")->current().id)) == Transition::Applied);
         CHECK(store.file("choices")->current().draft == launch);
         CHECK(role(rows, SessionModel::ConflictCountRole).toInt() == 1);
         CHECK(await(store.redo("choices", store.file("choices")->current().id)) == Transition::Applied);
         CHECK(store.file("choices")->current().draft == edited);
-        CHECK(role(rows, SessionModel::ConflictCountRole).toInt() == 0);
+        CHECK(role(rows, SessionModel::ConflictCountRole).toInt() == 1);
         CHECK(replayedFile(store.recoveryDirectory()).current().draft == edited);
     });
     suite.run("saved and reviewed drafts do not receive the published check tile", [] {
@@ -373,7 +374,7 @@ int main(int argc, char **argv)
               && store.supportCount(Support::Unreadable) == 1);
         const auto at = [&](const std::string &id, int value) { return role(rows, value, rows.rowOf(id)); };
 
-        CHECK(at("undecided", SessionModel::StatusLineRole).toString() == "1 undecided");
+        CHECK(at("undecided", SessionModel::StatusLineRole).toString() == "1 conflict left");
         CHECK(at("published", SessionModel::StatusLineRole).toString() == "Resolved");
         CHECK(at("outside", SessionModel::StatusLineRole).toString() == "Handle outside the app");
         CHECK(at("unreadable", SessionModel::StatusLineRole).toString() == "Load error");
@@ -388,9 +389,9 @@ int main(int argc, char **argv)
         CHECK(at("unreadable", SessionModel::StatusIconRole).toString() == "dialog-error");
 
         CHECK(at("published", SessionModel::SummaryRole).toString()
-              == "Written and resolved. Undecided: 0. Saved. Reviewed. Resolved.");
+              == "Written and resolved. Conflicts left: 0. Saved. Reviewed. Resolved.");
         CHECK(at("undecided", SessionModel::SummaryRole).toString()
-              == "Source choices remain undecided. Undecided: 1. Not saved. Not reviewed. Not resolved.");
+              == "Source choices remain undecided. Conflicts left: 1. Not saved. Not reviewed. Not resolved.");
         const QSet<QString> tones{"neutral", "positive", "negative", "warning"};
         for (int row = 0; row < rows.rowCount(); ++row) {
             CHECK(!role(rows, SessionModel::SummaryRole, row).toString().contains(QStringLiteral(" \u00b7 ")));
@@ -412,10 +413,10 @@ int main(int argc, char **argv)
             return result;
         };
         CHECK(texts("published")
-              == QStringList({"Written and resolved", "Manual Save checkpoint retained", "Undecided: 0", "Saved",
+              == QStringList({"Written and resolved", "Manual Save checkpoint retained", "Conflicts left: 0", "Saved",
                               "Reviewed", "Resolved"}));
         CHECK(texts("undecided")
-              == QStringList({"Source choices remain undecided", "Unsaved draft", "Undecided: 1", "Not saved",
+              == QStringList({"Source choices remain undecided", "Unsaved draft", "Conflicts left: 1", "Not saved",
                               "Not reviewed", "Not resolved"}));
         // A file the app cannot edit has no draft chip.
         CHECK(!texts("outside").join("\n").contains("draft", Qt::CaseInsensitive));
