@@ -109,7 +109,8 @@ ObjectModel {
             : qsTr("Git is waiting on this path, but Branch Truce cannot resolve it. Leave returns the original file to Git unresolved.")
         actions: [NamedAction { controlName: "leaveMergetool"; text: qsTr("Leave unresolved"); enabled: !fileNotices.commands.resolutionBusy; onTriggered: fileNotices.mergetool.leave() }]
     }
-    // A path whose result Git already staged is not waiting for a launch.
+    // A path whose result Git already staged is not waiting for a launch, and neither is a path
+    // Git launched that waits for an earlier hand-back.
     PlainInlineMessage {
         objectName: "mergetoolWait"
         onPlainTextRequested: item => fileNotices.plainTextRequested(item)
@@ -117,6 +118,7 @@ ObjectModel {
         icon.name: "chronometer"
         Layout.fillWidth: true
         visible: fileNotices.mergetool.parentSessionActive && !fileNotices.mergetool.waiting
+                 && !fileNotices.mergetool.waitingUnassigned
                  && fileNotices.mergetool.parentStagingPath.length === 0 && fileNotices.supportedSelection
                  && !fileNotices.selectedFile.resolved
                  && !(fileNotices.selectedFile.progress && fileNotices.selectedFile.progress.earlierResolved)

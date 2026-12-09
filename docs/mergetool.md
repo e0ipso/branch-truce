@@ -159,7 +159,10 @@ window selects that path. If you selected another file after Mark resolved,
 that file stays selected.
 
 Mark resolved on a path Git has not launched yet waits for Git to reach it
-("Waiting for Git to launch this path. It is not resolved."). When no
+("Waiting for Git to launch this path. It is not resolved."). A path Git
+launched while the window still waits for Git to stage an earlier path shows
+no waiting text, and Mark resolved on it says "Git launched this path. Try
+again once Git has staged the earlier path. It is not resolved." When no
 launcher is waiting and the index holds every result handed to Git, Parent
 Git is finished hands the remaining files back to the app. From then on the
 app stages a file itself when you mark it resolved.
