@@ -345,6 +345,29 @@ keeps its size. The PNG names end in the size, such as
 Agents sharing the headless session run the script under
 `flock /tmp/branch-truce-preview.lock`, so two runs never add outputs at once.
 
+`PREVIEW_MERGETOOL=1` captures Git's waiting notice and checks its colour:
+
+```sh
+PREVIEW_MERGETOOL=1 PREVIEW_SIZE=1280x800 tools/preview-app.sh
+PREVIEW_ACCENT=227,0,22 PREVIEW_MERGETOOL=1 PREVIEW_SIZE=1280x800 tools/preview-app.sh  # must fail
+```
+
+The script then runs `git mergetool --no-prompt --tool=truce -- FILE` in the
+fixture, with `FILE` from `PREVIEW_FILE` (default `tracked.txt`) and the
+`truce` tool in the fixture's private Git configuration. The launcher Git runs
+starts the window, which the script finds by its arguments. After the journal
+it waits for the launcher's intake in the private runtime directory, then
+captures. The PNG names carry `-mergetool`. Kirigami paints an Information
+notice with a 1 px border in the colour set's `ForegroundActive` and a fill of
+20 % of that colour over `BackgroundNormal`. The script computes both from the
+stock `/usr/share/color-schemes` file for the Window and View sets and counts
+the framed bands of that fill in a PPM copy of the capture. It fails unless
+there is exactly one. `PREVIEW_ACCENT=R,G,B` writes that `ForegroundActive`
+into the app's private `kdeglobals`, as a user's accent colour does, while the
+expected colours stay stock, so a red accent fails the check. Stopping the
+window makes the launcher return a failure, and Git restores the file. Pass
+`PREVIEW_SIZE` so the capture has scale 1.
+
 `tools/lib/fixture.sh` builds the fixture. The installed-artifact validator,
 the package checkers and the install-prefix check use the same functions for
 their single `tracked.txt` conflict.
