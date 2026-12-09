@@ -356,10 +356,13 @@ void MergetoolSession::tryAssign()
         assigning_ = true;
         const bool assigned = publisher_.assignParentStaging(waiter.path);
         assigning_ = false;
-        if (!assigned) return;
-        waiter.assigned = true;
         const auto next = QString::fromLatin1(waiter.path.toHex());
-        Q_EMIT changed();
+        if (assigned) {
+            waiter.assigned = true;
+            Q_EMIT changed();
+        }
+        // A path that cannot take the staging yet, such as a large file that is not loaded,
+        // is still the path Git launched next. Loading it assigns it without another move.
         if (!acknowledged_.empty()) Q_EMIT advanced(QString::fromStdString(std::exchange(acknowledged_, {})), next);
         return;
     }
