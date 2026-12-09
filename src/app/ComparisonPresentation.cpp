@@ -285,6 +285,9 @@ QVariantMap ComparisonPresentation::resultSections(bool markersShown) const
             if (c->mapped && c->resultLineBegin > 0 && (first < 0 || c->resultLineBegin < first))
                 first = c->resultLineBegin;
         if (first < 0) continue;
+        // An empty range after a last line without a line ending lies on that line's
+        // bottom edge, past the last row; its band and actions sit on the last row.
+        if (data_.resultLines > 0) first = std::min(first, data_.resultLines);
         if (!s.left.undecided() && !s.right.undecided()) {
             const auto row = foldedRow(data_.markerBlocks, first, markersShown);
             const auto key = QString::number(row > 0 ? row : first);

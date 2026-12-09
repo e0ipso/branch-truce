@@ -29,6 +29,8 @@ public:
     {
         return range.begin <= range.end && range.end <= text_.size();
     }
+    // The number of lines, counting the empty line after a final line ending.
+    [[nodiscard]] int lineCount() const noexcept { return static_cast<int>(starts_.size()); }
     [[nodiscard]] int line(std::size_t offset) const
     {
         return static_cast<int>(std::distance(starts_.begin(), lineAt(offset))) + 1;

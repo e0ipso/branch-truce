@@ -67,7 +67,9 @@ with Left first and Right first) and Edit on its first Result row:
 `ConflictActionRows` places `ConflictActions` at the trailing edge of the text
 in view on the folded marker row, on the opening marker line while the markers
 are shown, or on the first row of the conflict's range without markers. They
-take no row of their own and accept keyboard focus. All four call
+take no row of their own and accept keyboard focus. An empty range after a last
+line without a line ending has no row, so its actions and resolved band sit on
+the last row. All four call
 `window.choose`, which previews through `ChoicePreviewFlow::previewChoice` and
 applies through `applyChoice`, the one path for every conflict action. Use left
 and Use right are ResolveUsingSide for that side's section, Both is the

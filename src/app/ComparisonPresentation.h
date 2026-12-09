@@ -114,6 +114,8 @@ public:
         // The sections whose decisions the newest history entry changed, so
         // that Undo takes back their last decision.
         QStringList undoSections;
+        // The result's line count, or 0 when it is unknown.
+        int resultLines = 0;
     };
     // Install every field before emitting any notifier. Rows retain identity
     // across result revisions when their observable source commands are equal.

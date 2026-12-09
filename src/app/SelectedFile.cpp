@@ -363,6 +363,7 @@ void SelectedFile::project(const FileSession *file)
     projection.fileId = fileId_;
     projection.revision = currentRevision();
     projection.correspondence = correspondenceIdentity(*file);
+    if (resultPositions) projection.resultLines = resultPositions->lineCount();
     if (mapping && resultPositions && file->support() == Support::Supported)
         projectRanges(*mapping, sourcePositions_, *resultPositions, projection);
 
