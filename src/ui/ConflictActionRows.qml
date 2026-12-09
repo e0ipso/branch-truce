@@ -3,6 +3,7 @@
 // of the conflict's range when the file has no markers. The layer sits in the pane's
 // Flickable over the text, takes its rows from the pane's gutter and scrolls with the text.
 // The actions keep to the trailing edge of the text in view and take no row of their own.
+// When the row in view has no room for the actions' text, they show their icons only.
 // ResolvedBands reads widthAt to keep a band on the same row clear of them.
 pragma ComponentBehavior: Bound
 
@@ -47,11 +48,22 @@ Item {
                 readonly property var conflicts: actionRows.actions[line] || []
                 readonly property real trailingEdge: actionRows.gutter.viewport.contentX
                     + actionRows.gutter.viewport.width - actionRows.trailingInset - Kirigami.Units.smallSpacing
+                readonly property real leadingEdge: actionRows.gutter.x + actionRows.gutter.width
                 active: conflicts.length > 0
                 visible: active
                 y: modelData.top
-                x: Math.max(actionRows.gutter.x + actionRows.gutter.width, trailingEdge - width)
+                x: Math.max(leadingEdge, trailingEdge - width)
                 sourceComponent: Row {
+                    id: row
+                    // The width of every conflict's actions with their text, with the gaps between.
+                    readonly property real wideWidth: {
+                        let taken = 0
+                        for (const child of row.children) {
+                            const conflictActions = child as ConflictActions
+                            if (conflictActions) taken += conflictActions.wideWidth + row.spacing
+                        }
+                        return Math.max(0, taken - row.spacing)
+                    }
                     spacing: Kirigami.Units.largeSpacing
                     Repeater {
                         model: slot.conflicts
@@ -59,6 +71,7 @@ Item {
                             required property var modelData
                             conflict: modelData
                             rowHeight: slot.modelData.height
+                            compact: row.wideWidth > slot.trailingEdge - slot.leadingEdge
                             choosing: actionRows.choosing
                             onChosen: (target, action) => actionRows.chosen(target, action)
                             onFocused: (target, active) => actionRows.focused(target, active)
