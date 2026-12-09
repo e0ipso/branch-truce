@@ -303,6 +303,32 @@ void addFileListNavigationCases(Group &scenes)
         settle([&] { return sidebar->isVisible() && sidebar->width() > 0; });
         CHECK(std::abs(sidebar->width() - chosen) < 2);
     });
+    scenes.run("a stray recorded decision counts and the stepper says it has no conflict to step to", [] {
+        auto file = test_support::choiceFile();
+        // Both conflicts are resolved with the left side.
+        for (const std::size_t occurrence : {0U, 1U}) {
+            const auto &target = test_support::choiceTarget(file, SourceSide::Stage2, ChoiceScope::Section, occurrence);
+            const auto preview =
+                previewChoice(file, file.current().id, target.source.contributionId, ChoiceAction::ResolveUsingSide);
+            CHECK(applyChoice(file, preview, true) == Transition::Applied);
+        }
+        // A recovered draft kept an undecided decision for no section.
+        auto recorded = file.current().draft;
+        recorded.decisions.emplace("recorded-for-no-section", Decision{});
+        const auto id = file.current().id + 1;
+        CHECK(file.replayDraft(file.current().id, {id, file.current().result, recorded, {}, {}})
+              == Transition::Applied);
+        Application controller(test_support::windowConfig());
+        Fixture fixture(controller, std::move(file));
+        CHECK(fixture.file().conflictCount() == 1 && fixture.file().conflicts().stray == 1);
+        CHECK(fixture.file().conflictRegions().empty());
+        CHECK(controller.selectedFile()->progress().value("conflicts").toInt() == 1);
+        for (const int direction : {1, -1}) {
+            CHECK(!controller.navigator()->navigate(FileNavigator::Mode::Conflict, direction));
+            CHECK_EQ(controller.navigator()->target().value(QStringLiteral("label")).toString(),
+                     QStringLiteral("1 undecided decision from a recovered draft has no conflict to step to"));
+        }
+    });
 }
 
 void addHistoryPlacementCases(Groups groups)

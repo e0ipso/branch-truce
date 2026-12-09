@@ -1,7 +1,9 @@
 #include "TestHarness.h"
 #include "app/NavigationTargets.h"
+#include "core/SessionFixtures.h"
 #include "fixtures/ChoiceFile.h"
 #include <algorithm>
+#include <string_view>
 
 using namespace branch_truce;
 
@@ -20,6 +22,33 @@ const std::string &lineChoice(const FileSession &file, SourceSide side, std::siz
 FileSession edgeFile()
 {
     return test_support::choiceFile("left start\nmiddle\nleft end\n", "right start\nmiddle\nright end\n");
+}
+
+// Deletes the line `line` at its `occurrence`-th place in the result, or
+// inserts it at the end when `occurrence` is npos.
+void typeOrDelete(FileSession &file, std::string_view line, std::size_t occurrence)
+{
+    const auto &text = file.current().draft.text;
+    if (occurrence == std::string::npos) {
+        CHECK(file.editResult(file.current().id, {{text.size(), text.size()}, std::string(line)})
+              == Transition::Applied);
+        return;
+    }
+    auto at = text.find(line);
+    for (; occurrence > 0 && at != std::string::npos; --occurrence) at = text.find(line, at + 1);
+    CHECK(at != std::string::npos);
+    CHECK(file.editResult(file.current().id, {{at, at + line.size()}, ""}) == Transition::Applied);
+}
+
+// The count the stepper and file row show equals `count`, and the stepper has
+// `stops` stops in byte order.
+void expectConflicts(const FileSession &file, std::size_t count, std::size_t stops)
+{
+    CHECK(file.conflictCount() == count);
+    const auto targets = conflictTargets(file);
+    CHECK(targets.size() == stops);
+    const auto resultStops = std::count_if(targets.begin(), targets.end(), [](const auto &t) { return t.resultRange; });
+    CHECK(static_cast<std::size_t>(resultStops) == file.conflictRegions().size());
 }
 }
 
@@ -94,6 +123,67 @@ int main()
         CHECK(after[0].byteBegin == before[2].byteBegin && after[0].byteEnd == before[2].byteEnd);
         CHECK(std::is_sorted(after.begin(), after.end(),
                              [](const auto &l, const auto &r) { return l.byteBegin < r.byteBegin; }));
+    });
+
+    suite.run("a conflict whose result text cannot be mapped is a stop at its source text", [] {
+        auto file = test_support::markedFile();
+        expectConflicts(file, 2, 2);
+        // The whole result is replaced with text neither side has, so no
+        // anchor of either conflict stays mapped.
+        auto draft = file.current().draft;
+        draft.text = "nothing either side wrote\n";
+        CHECK(file.replaceDraft(file.current().id, draft) == Transition::Applied);
+        CHECK(file.conflictRegions().empty() && file.conflicts().unmapped.size() == 2);
+        expectConflicts(file, 2, 2);
+        const auto targets = conflictTargets(file);
+        for (const auto &target : targets) {
+            CHECK(!target.resultRange && target.byteBegin < target.byteEnd);
+            CHECK(target.side == SourceSide::Stage2 || target.side == SourceSide::Stage3);
+        }
+        CHECK(targets[0].byteBegin < targets[1].byteBegin);
+    });
+
+    suite.run("an undecided decision a recovered draft kept for no section counts without a stop", [] {
+        auto file = test_support::choiceFile();
+        expectConflicts(file, 2, 2);
+        auto recorded = file.current().draft;
+        recorded.decisions.emplace("recorded-for-no-section", Decision{});
+        CHECK(test_support::replay(file, recorded) == Transition::Applied);
+        CHECK(file.current().draft.decisions == recorded.decisions);
+        CHECK(file.conflicts().stray == 1);
+        expectConflicts(file, 3, 2);
+        // Once both conflicts are resolved, only the stray decision is left to count.
+        for (const std::size_t occurrence : {0U, 1U})
+            CHECK(test_support::choose(file, SourceSide::Stage2, ChoiceAction::ResolveUsingSide, ChoiceScope::Section,
+                                       occurrence)
+                  == Transition::Applied);
+        expectConflicts(file, 1, 0);
+    });
+
+    suite.run("a conflict with one end marker deleted counts and stops once", [] {
+        auto file = test_support::markedFile();
+        typeOrDelete(file, ">>>>>>> theirs\n", 0);
+        CHECK(file.markers().blocks.size() == 1);
+        expectConflicts(file, 2, 2);
+        // An orphan marker line no launch block owns still counts and stops.
+        typeOrDelete(file, ">>>>>>> typed\n", std::string::npos);
+        expectConflicts(file, 3, 3);
+    });
+
+    suite.run("two conflicts joined into one marker block count and stop once each", [] {
+        auto file = test_support::markedFile();
+        // The first block's begin and separator join the second block's end.
+        typeOrDelete(file, ">>>>>>> theirs\n", 0);
+        typeOrDelete(file, "<<<<<<< ours\n", 1);
+        CHECK(file.markers().blocks.size() == 1);
+        expectConflicts(file, 2, 2);
+    });
+
+    suite.run("a typed marker block no launch block explains counts and stops once", [] {
+        auto file = test_support::markedFile();
+        typeOrDelete(file, "<<<<<<< typed\nmine\n=======\nyours\n>>>>>>> typed\n", std::string::npos);
+        CHECK(file.markers().blocks.size() == 3);
+        expectConflicts(file, 3, 3);
     });
 
     suite.run("utf16Offset counts UTF-16 units up to a byte offset and refuses one past the end", [] {
