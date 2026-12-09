@@ -729,14 +729,21 @@ Transition FileSession::validateTarget(const ResultAnchor &target) const
     return Transition::Applied;
 }
 
-// Edits come last range first. A mapped command replaces only its targets'
-// exact ranges, and one with manual work needs confirmation.
+// Edits come last range first. Two edits can start at one offset only when
+// the later one is an insertion there, which then lands before the earlier
+// one's replacement. A mapped command replaces only its targets' exact
+// ranges, and one with manual work needs confirmation.
 Transition FileSession::validateEdit(const EditingCommand &command, const ResultEdit &edit, const ResultEdit *previous,
                                      bool confirmReplacement) const
 {
     if (!validByteRange(current().draft.text, edit.range)) return Transition::InvalidAnchor;
     if (!editableText(edit.replacement)) return Transition::InvalidText;
-    if (previous && (edit.range.end > previous->range.begin || edit.range.begin == previous->range.begin))
+    const auto insertionBefore = [&] {
+        return edit.range.begin == edit.range.end && previous->range.begin != previous->range.end;
+    };
+    if (previous
+        && (edit.range.end > previous->range.begin
+            || (edit.range.begin == previous->range.begin && !insertionBefore())))
         return Transition::AmbiguousTarget;
     if (command.scope == EditingScope::WholeFile) return Transition::Applied;
     if (!targetOf(command, edit.range)) return Transition::InvalidAnchor;
@@ -786,7 +793,10 @@ Transition FileSession::admitCommandResources(const EditingCommand &command, std
         return Transition::TextTooLarge;
     edits.reserve(command.edits.size());
     for (const auto &edit : command.edits) edits.push_back(&edit);
-    std::sort(edits.begin(), edits.end(), [](const auto *a, const auto *b) { return a->range.begin > b->range.begin; });
+    // Last range first; at one offset a replacement comes before an insertion.
+    std::sort(edits.begin(), edits.end(), [](const auto *a, const auto *b) {
+        return a->range.begin != b->range.begin ? a->range.begin > b->range.begin : a->range.end > b->range.end;
+    });
     if (!work.take(edits.size(), correspondence()->anchorCount() + current().draft.text.size()))
         return Transition::TextTooLarge;
     MetadataBudget decisions;
@@ -823,12 +833,29 @@ Transition FileSession::applyCommand(const EditingCommand &command, bool confirm
         auto draft = current().draft;
         for (const auto &[id, value] : command.decisions) draft.decisions[id] = value;
         auto updated = std::make_shared<CorrespondenceMap>(*mapping);
-        for (const auto *edit : edits) {
-            if (!replacementFits(updated->text(), edit->range, edit->replacement)) return Transition::TextTooLarge;
+        // `issued` is the edit's range in the command, which names its target.
+        const auto apply = [&](const ResultEdit &edit, ByteRange issued) {
+            if (!replacementFits(updated->text(), edit.range, edit.replacement)) return false;
             *updated = wholeFile
-                ? updated->recomputed(next, edit->replacement, false)
-                : std::move(*updated).edited(next, *edit, false, targetOf(command, edit->range)->source.contributionId,
+                ? updated->recomputed(next, edit.replacement, false)
+                : std::move(*updated).edited(next, edit, false, targetOf(command, issued)->source.contributionId,
                                              Realignment::Deferred);
+            return true;
+        };
+        for (std::size_t i = 0; i < edits.size(); ++i) {
+            const auto *edit = edits[i];
+            // An insertion at the start of a replaced range goes in first, so
+            // that range's anchor moves past the inserted text instead of
+            // following it. The replacement then lies after the insertion.
+            if (i + 1 < edits.size() && edits[i + 1]->range.begin == edit->range.begin) {
+                const auto *insertion = edits[++i];
+                const auto shift = insertion->replacement.size();
+                if (!apply(*insertion, insertion->range)
+                    || !apply({{edit->range.begin + shift, edit->range.end + shift}, edit->replacement}, edit->range))
+                    return Transition::TextTooLarge;
+                continue;
+            }
+            if (!apply(*edit, edit->range)) return Transition::TextTooLarge;
         }
         draft.text = updated->text();
         // Deciding a marker section's last contribution resolves its block in

@@ -307,13 +307,12 @@ const ChoiceTarget *resolvedCompetitor(const Selection &selected)
 
 // The edits that turn a resolved conflict's text into the chosen side's text.
 // The chosen anchor takes that text and the other side's text goes, leaving
-// its anchor empty beside it. Two edits cannot start at one offset, so when
-// the chosen anchor is empty at the start of the other text, the other
-// text's anchor takes the chosen text instead.
+// its anchor empty beside it, also when the chosen anchor is empty at the
+// start of the other text. A range both anchors share is one edit, and the
+// other anchor follows the chosen text as it does for a first choice.
 std::vector<ResultEdit> changedConflictEdits(ByteRange mine, ByteRange theirs, const std::string &replacement)
 {
     if (mine == theirs || theirs.begin == theirs.end) return {{mine, replacement}};
-    if (mine.begin == mine.end && mine.begin == theirs.begin) return {{theirs, replacement}};
     return {{mine, replacement}, {theirs, {}}};
 }
 

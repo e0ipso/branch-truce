@@ -34,8 +34,11 @@ Change offers them again, and a section's ResolveUsingSide replaces the
 conflict's current result with the chosen side's text. Inside an intact
 marker block the chosen side's region is replaced and the marker cleanup drops
 the other region. Otherwise the two section anchors must share one range or
-meet; that text is replaced and the other side's anchor is left empty beside
-it. Text that holds manual work needs confirmation. Accept, Ignore and line scopes still refuse decided
+meet, and that text is replaced. Where they meet, the chosen side's anchor
+takes the text and the other side's anchor is left empty beside it, also when
+the chosen anchor was empty at the start of the other text. A range they share
+stays shared, as after a first choice. Text that holds manual work needs
+confirmation. Accept, Ignore and line scopes still refuse decided
 contributions, and so does a section whose competitor is still open. Both is
 CombineLeftFirst or CombineRightFirst. Edit takes the same path, places the
 cursor in the conflict's result range for manual editing and changes no text.
@@ -97,7 +100,9 @@ changes neither text nor decisions.
 `EditingCommand` is the shared value interface for mapped edits and explicit
 decision updates. `FileSession::applyCommand` validates all current registered
 targets, UTF-8 boundaries and nonoverlapping edits before publishing one history
-entry. It supports planners that need several ranges or ordered decisions.
+entry. Two edits can start at one offset only when one inserts text there and
+the other replaces a nonempty range; the inserted text comes first. It
+supports planners that need several ranges or ordered decisions.
 Its explicit `WholeFile` scope requires one full-result edit and confirmation,
 so whole-file choices do not depend on an uncertain passage mapping.
 
