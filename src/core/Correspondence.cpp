@@ -414,12 +414,18 @@ bool CorrespondenceMap::bind(const SourceAnchor &source)
     return true;
 }
 
-void CorrespondenceMap::settle(SourceSide side, const std::vector<ByteRange> &dropped)
+void CorrespondenceMap::settle(SourceSide side, const std::vector<ByteRange> &dropped, bool exact)
 {
     const auto *source = this->source(side);
-    if (!source || std::none_of(anchors_.begin(), anchors_.end(), [&](const auto &entry) {
-            return entry.second.source.side == side && entry.second.state == AnchorState::Ambiguous;
-        }))
+    // Launch text that differs from its source, never a hand edit.
+    const auto changed = [&](const ResultAnchor &anchor) {
+        return exact && anchor.state == AnchorState::Mapped && anchor.manualOverlap && !anchor.handEdited;
+    };
+    const auto unsettled = [&](const ResultAnchor &anchor) {
+        return anchor.source.side == side && (anchor.state == AnchorState::Ambiguous || changed(anchor));
+    };
+    if (!source
+        || std::none_of(anchors_.begin(), anchors_.end(), [&](const auto &entry) { return unsettled(entry.second); }))
         return;
     const KeptView kept(text_, dropped);
     const auto passages = algorithm_->compare(*source, kept.text());
@@ -427,10 +433,10 @@ void CorrespondenceMap::settle(SourceSide side, const std::vector<ByteRange> &dr
     const LinePairing pairing{sourceLines_->at(side), viewLines};
     for (auto &entry : anchors_) {
         auto &anchor = entry.second;
-        if (anchor.source.side != side || anchor.state != AnchorState::Ambiguous) continue;
+        if (!unsettled(anchor)) continue;
         const auto projected = project(passages, anchor.source.range, anchor.source.affinity, &pairing);
         const auto range = projected.range ? kept.place(*projected.range) : std::nullopt;
-        if (projected.state != AnchorState::Mapped || !range) continue;
+        if (projected.state != AnchorState::Mapped || !range || (changed(anchor) && projected.changed)) continue;
         anchor.state = AnchorState::Mapped;
         anchor.result = range;
         anchor.manualOverlap = projected.changed && range->begin != range->end;

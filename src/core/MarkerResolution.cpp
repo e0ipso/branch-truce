@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdint>
+#include <ranges>
 #include <utility>
 
 namespace branch_truce {
@@ -16,9 +17,40 @@ ByteRange sideRegion(const MarkerRange &block, SourceSide side)
     return {block.begin.bytes.end, block.base ? block.base->bytes.begin : block.separator.bytes.begin};
 }
 
-std::array<ByteRange, 2> sideRegions(const MarkerRange &block)
+// Git ends a side's last line before it writes the next marker line. In a
+// block at the end of the text, a side whose captured text has no final
+// newline ends its region with that added line ending, which is none of the
+// side's text.
+std::optional<ByteRange> addedEnding(const MarkerRange &block, SourceSide side, std::string_view text,
+                                     const CorrespondenceMap &mapping)
 {
-    return {sideRegion(block, SourceSide::Stage2), sideRegion(block, SourceSide::Stage3)};
+    const auto region = sideRegion(block, side);
+    const auto *source = mapping.source(side);
+    if (!source || source->empty() || source->back() == '\n' || region.begin == region.end
+        || block.end.bytes.end != text.size() || text[region.end - 1] != '\n')
+        return std::nullopt;
+    return ByteRange{region.end - 1, region.end};
+}
+
+// The side regions without the line endings Git added to them.
+std::array<ByteRange, 2> sideRegions(const MarkerRange &block, std::string_view text, const CorrespondenceMap &mapping)
+{
+    std::array<ByteRange, 2> result;
+    for (const auto side : {SourceSide::Stage2, SourceSide::Stage3}) {
+        auto &region = result[sideIndex(side)] = sideRegion(block, side);
+        if (addedEnding(block, side, text, mapping)) --region.end;
+    }
+    return result;
+}
+
+// Whether `removed`, disjoint ranges, together cover all of `range`.
+bool covered(ByteRange range, std::vector<ByteRange> removed)
+{
+    std::sort(removed.begin(), removed.end(), [](const auto &a, const auto &b) { return a.begin < b.begin; });
+    auto at = range.begin;
+    for (const auto &cut : removed)
+        if (cut.begin <= at && at < cut.end) at = cut.end;
+    return at >= range.end;
 }
 
 BlockFrame frame(const MarkerRange &block, std::string_view text)
@@ -59,9 +91,9 @@ std::optional<ByteRange> removable(const ResultAnchor *anchor, ByteRange region)
 
 // The section whose two source scopes fill the block's side regions.
 std::optional<std::string> filledSection(const ChoiceCatalogue &choices, const CorrespondenceMap &mapping,
-                                         const MarkerRange &block)
+                                         const MarkerRange &block, std::string_view text)
 {
-    const auto regions = sideRegions(block);
+    const auto regions = sideRegions(block, text, mapping);
     for (const auto &left : choices.targets()) {
         if (left.scope != ChoiceScope::Section || left.source.side != SourceSide::Stage2
             || !fills(mapping, left, regions[0]))
@@ -92,10 +124,11 @@ using PlacedScopes = std::array<std::vector<std::pair<ByteRange, std::string>>, 
 // Each side's mapped section scopes inside its region, in text order. A
 // deletion's insertion point counts only strictly inside its region, where it
 // lies between shared lines; at an edge it could belong outside the block.
-PlacedScopes placedScopes(const ChoiceCatalogue &choices, const CorrespondenceMap &mapping, const MarkerRange &block)
+PlacedScopes placedScopes(const ChoiceCatalogue &choices, const CorrespondenceMap &mapping, const MarkerRange &block,
+                          std::string_view text)
 {
     PlacedScopes placed;
-    const auto regions = sideRegions(block);
+    const auto regions = sideRegions(block, text, mapping);
     for (const auto &target : choices.targets()) {
         if (target.scope != ChoiceScope::Section || target.source.side == SourceSide::Earlier) continue;
         const auto *anchor = mapping.anchor(target.source.contributionId);
@@ -121,7 +154,7 @@ PlacedScopes placedScopes(const ChoiceCatalogue &choices, const CorrespondenceMa
 std::vector<std::string> enclosedSections(const ChoiceCatalogue &choices, const CorrespondenceMap &mapping,
                                           const MarkerRange &block, std::string_view text)
 {
-    const auto placed = placedScopes(choices, mapping, block);
+    const auto placed = placedScopes(choices, mapping, block, text);
     const auto &[left, right] = placed;
     if (left.empty() || left.size() != right.size()) return {};
     std::vector<std::string> sections;
@@ -134,7 +167,7 @@ std::vector<std::string> enclosedSections(const ChoiceCatalogue &choices, const 
         scopes[0].push_back(left[i].first);
         scopes[1].push_back(right[i].first);
     }
-    const auto regions = sideRegions(block);
+    const auto regions = sideRegions(block, text, mapping);
     const auto leftShared = sharedText(regions[0], scopes[0]);
     const auto rightShared = sharedText(regions[1], scopes[1]);
     for (std::size_t i = 0; i < leftShared.size(); ++i)
@@ -154,7 +187,9 @@ public:
           draft_(draft),
           decided_(decided),
           found_(found),
-          regions_(sideRegions(found.block))
+          regions_(sideRegions(found.block, draft.text, mapping)),
+          endings_{addedEnding(found.block, SourceSide::Stage2, draft.text, mapping),
+                   addedEnding(found.block, SourceSide::Stage3, draft.text, mapping)}
     {
         const auto &block = found.block;
         const auto base = block.base ? block.base->bytes.begin : block.separator.bytes.begin;
@@ -167,12 +202,12 @@ public:
     [[nodiscard]] std::vector<MarkerEdit> edits() const
     {
         if (!touched_ || !complete_) return {};
-        if (!placed_) return removals_;
+        if (!placed_) return withEndings(removals_);
         // MarkerPlanner::sections found the same shared text on both sides.
         const auto left = sharedText(regions_[0], scopes_[0]);
         const auto crossing = crossingSection();
         if (crossing == dropped_.size()) return rebuild(left);
-        return removeAround(crossing, left, sharedText(regions_[1], scopes_[1]));
+        return withEndings(removeAround(crossing, left, sharedText(regions_[1], scopes_[1])));
     }
 
 private:
@@ -268,7 +303,62 @@ private:
         }
         spans.push_back({left.back(), {}});
         const auto &block = found_.block;
-        return {{{block.begin.bytes.begin, block.end.bytes.end}, {}, std::move(spans)}};
+        return {{{block.begin.bytes.begin, block.end.bytes.end}, {}, separated(spans)}};
+    }
+
+    // A line ending Git added after a side's text stays only between that
+    // text and kept text after it in the block. Otherwise the chosen text
+    // keeps its side's missing final newline.
+    [[nodiscard]] std::vector<MarkerEdit> withEndings(std::vector<MarkerEdit> edits) const
+    {
+        std::vector<ByteRange> removed;
+        removed.reserve(edits.size());
+        for (const auto &edit : edits) removed.push_back(edit.range);
+        for (const auto index : {std::size_t{0}, std::size_t{1}}) {
+            const auto &ending = endings_[index];
+            if (!ending) continue;
+            const bool unended = !covered({ending->begin - 1, ending->begin}, removed);
+            // Only the right region's text follows the left region's ending.
+            const bool followed = index == 0 && !covered(regions_[1], removed);
+            if (!unended || !followed) edits.push_back({*ending, {}, {}});
+        }
+        return edits;
+    }
+
+    // The last byte a span keeps, if any.
+    [[nodiscard]] static std::optional<std::size_t> lastKept(const KeptSpan &kept)
+    {
+        auto end = kept.span.end;
+        for (const auto &cut : std::views::reverse(kept.dropped))
+            if (cut.end == end) end = cut.begin;
+        if (end == kept.span.begin) return std::nullopt;
+        return end - 1;
+    }
+
+    // The line ending Git added after the side text whose last byte is `last`.
+    [[nodiscard]] std::optional<ByteRange> endingAfter(std::size_t last) const
+    {
+        for (std::size_t index = 0; index < endings_.size(); ++index)
+            if (endings_[index] && regions_[index].end == last + 1) return endings_[index];
+        return std::nullopt;
+    }
+
+    // The rebuilt spans, with the line ending Git added after a side's text
+    // wherever that text ends without one and more kept text follows.
+    [[nodiscard]] std::vector<KeptSpan> separated(const std::vector<KeptSpan> &spans) const
+    {
+        std::vector<KeptSpan> result;
+        result.reserve(spans.size() * 2);
+        std::optional<ByteRange> pending;
+        for (const auto &kept : spans) {
+            const auto last = lastKept(kept);
+            if (last) {
+                if (pending) result.push_back({*pending, {}});
+                pending = draft_.text[*last] == '\n' ? std::nullopt : endingAfter(*last);
+            }
+            result.push_back(kept);
+        }
+        return result;
     }
 
     // The left copy of the shared lines stays up to the crossing section and
@@ -290,6 +380,8 @@ private:
     const std::map<std::string, Decision> &decided_;
     const MarkerSection &found_;
     std::array<ByteRange, 2> regions_;
+    // The line ending Git added after each side's text, if any.
+    std::array<std::optional<ByteRange>, 2> endings_;
     std::vector<MarkerEdit> removals_;
     bool touched_ = false;
     bool complete_ = true;
@@ -362,12 +454,16 @@ void settleLaunchAnchors(CorrespondenceMap &mapping, std::string_view text, std:
     for (const auto side : {SourceSide::Stage2, SourceSide::Stage3}) {
         std::vector<ByteRange> dropped;
         dropped.reserve(scan.blocks.size() * 2);
+        bool ended = false;
         for (const auto &block : scan.blocks) {
-            const auto kept = sideRegion(block, side);
+            const auto kept = sideRegions(block, text, mapping)[sideIndex(side)];
+            ended = ended || addedEnding(block, side, text, mapping);
             dropped.push_back({block.begin.bytes.begin, kept.begin});
             dropped.push_back({kept.end, block.end.bytes.end});
         }
-        mapping.settle(side, dropped);
+        // Without Git's added line ending, the side's last line can equal its
+        // source where the whole result showed it changed.
+        mapping.settle(side, dropped, ended);
     }
 }
 
@@ -378,7 +474,7 @@ std::vector<MarkerSection> MarkerPlanner::sections(std::string_view text, const 
     const auto scanned = scan ? MarkerScan{} : resultMarkers(text, markerSize_, &mapping, &launch_);
     for (const auto &block : (scan ? *scan : scanned).blocks) {
         if (!launch_.contains(frame(block, text))) continue;
-        if (auto section = filledSection(choices_, mapping, block))
+        if (auto section = filledSection(choices_, mapping, block, text))
             result.push_back({block, {std::move(*section)}});
         else if (auto sections = enclosedSections(choices_, mapping, block, text); !sections.empty())
             result.push_back({block, std::move(sections)});

@@ -149,7 +149,11 @@ ChoicePlan previewCombination(ChoicePlan preview, const Selection &selected, Sou
                 return refused(std::move(preview), Transition::Blocked, ChoiceNote::NoRecordedChoices);
             preview.command().decisions[id] = {DecisionValue::Accepted, order};
         }
-        preview.replacement += sourceText(*selected.input.snapshots, target->source);
+        const auto text = sourceText(*selected.input.snapshots, target->source);
+        // Only a side's last line can lack its line ending. Text after it starts a new line.
+        if (!preview.replacement.empty() && !text.empty() && preview.replacement.back() != '\n')
+            preview.replacement += '\n';
+        preview.replacement += text;
         ++order;
     }
     const auto theirs = other.range;

@@ -40,7 +40,9 @@ the chosen anchor was empty at the start of the other text. A range they share
 stays shared, as after a first choice. Text that holds manual work needs
 confirmation. Accept, Ignore and line scopes still refuse decided
 contributions, and so does a section whose competitor is still open. Both is
-CombineLeftFirst or CombineRightFirst. Edit takes the same path, places the
+CombineLeftFirst or CombineRightFirst. When the first side's text ends without
+a line ending, the combination adds one before the second side's text, so no
+two lines join. Edit takes the same path, places the
 cursor in the conflict's result range for manual editing and changes no text.
 Line-level Accept and Ignore come only from the source context menus and use the
 same path. `previewChoice` binds the action to the current revision and
@@ -75,6 +77,12 @@ combination order says otherwise, between single copies of the shared lines.
 leaves each ignored one empty beside its section's text, so undo, redo and
 recovery replay restore the same text and decisions. A hand edit to a marker line or to the base text orphans
 the block.
+Git ends a side's last line before it writes the next marker line. In a block
+at the end of the result, the line ending after a side whose source has no
+final newline is not that side's text, so the side's region holds its scopes
+without it. The cleanup keeps that line ending only between the left text and
+kept right text after it, so the chosen text keeps its side's final newline
+state.
 Ignored text that holds a hand edit or pre-launch work keeps the whole block.
 In all these cases the markers stay for direct editing and keep blocking Mark
 resolved. A deletion side fills only an empty region. A preview's `MarkerEffect` says when a choice removes the

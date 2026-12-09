@@ -46,7 +46,12 @@ text and other side region. A line that the other region or the base also
 holds then has one copy to match. An ambiguous anchor is mapped where every
 optimal alignment of that text agrees and its range lies inside one stretch of
 kept text. An empty anchor at the edge of removed text stays ambiguous, and so
-does everything when a marker line is left over. Settling happens once, before
+does everything when a marker line is left over. Git ends a side's last line
+before it writes the next marker line, so in a block at the end of the result,
+a side whose source has no final newline has a line ending in its region that
+its source lacks. `settle` removes that line ending too. A mapped anchor whose
+launch text differed from its source only by that line ending then moves to
+the side's unchanged text. Settling happens once, before
 the first revision, so undo, redo and recovery replay start from the same
 anchors.
 
