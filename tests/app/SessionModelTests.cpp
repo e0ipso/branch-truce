@@ -81,14 +81,16 @@ int main(int argc, char **argv)
         CHECK(store.appendFile(test_support::splitFile()));
         test_support::awaitRecovery(store);
         const auto launch = store.file("choices")->current().draft;
+        // One launch block holds two sections, each with a left and a right decision.
         CHECK(role(rows, SessionModel::ConflictCountRole).toInt() == 1);
-        CHECK(role(rows, SessionModel::UndecidedRole).toInt() > 1);
+        CHECK(role(rows, SessionModel::UndecidedRole).toInt() == 4);
         auto edited = launch;
         edited.text = "manual result without conflict markers\n";
         edited.unresolvedMarkers = 0;
         CHECK(await(store.replaceDraft("choices", 1, edited)) == Transition::Applied);
+        // The conflicts follow the launch block, not the current text.
         CHECK(role(rows, SessionModel::ConflictCountRole).toInt() == 0);
-        CHECK(role(rows, SessionModel::UndecidedRole).toInt() > 0);
+        CHECK(role(rows, SessionModel::UndecidedRole).toInt() == 4);
         CHECK(await(store.undo("choices", store.file("choices")->current().id)) == Transition::Applied);
         CHECK(store.file("choices")->current().draft == launch);
         CHECK(role(rows, SessionModel::ConflictCountRole).toInt() == 1);

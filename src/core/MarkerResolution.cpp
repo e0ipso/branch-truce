@@ -329,6 +329,32 @@ LaunchFrames launchFrames(std::string_view text, const MarkerScan &scan)
     return frames;
 }
 
+SectionPlacement placeSections(const std::vector<ChoiceTarget> &targets, const CorrespondenceMap &mapping,
+                               const MarkerScan &scan)
+{
+    SectionPlacement result;
+    if (scan.blocks.empty()) return result;
+    const auto inBlock = [&](ByteRange range) {
+        return std::any_of(scan.blocks.begin(), scan.blocks.end(), [&](const auto &block) {
+            if (range.begin != range.end) return overlaps(range, {block.begin.bytes.begin, block.end.bytes.end});
+            return block.begin.bytes.end <= range.begin && range.end <= block.end.bytes.begin;
+        });
+    };
+    std::set<std::string> mapped;
+    for (const auto &target : targets) {
+        if (target.scope != ChoiceScope::Section) continue;
+        const auto *anchor = mapping.anchor(target.source.contributionId);
+        if (!anchor || anchor->state != AnchorState::Mapped || !anchor->result) continue;
+        if (inBlock(*anchor->result))
+            result.inside.insert(target.section);
+        else if (anchor->result->begin != anchor->result->end)
+            mapped.insert(target.section);
+    }
+    for (const auto &section : mapped)
+        if (!result.inside.contains(section)) result.outside.insert(section);
+    return result;
+}
+
 void settleLaunchAnchors(CorrespondenceMap &mapping, std::string_view text, std::size_t markerSize)
 {
     const auto scan = resultMarkers(text, markerSize, &mapping);

@@ -64,6 +64,18 @@ struct MarkerEdit {
 // The frames of a scan's complete blocks.
 [[nodiscard]] LaunchFrames launchFrames(std::string_view text, const MarkerScan &scan);
 
+// Where the result Git launched puts each choice section against its complete
+// conflict blocks. A section with a mapped scope in a block is inside. A
+// section with a mapped nonempty scope and none in a block is outside: Git
+// merged it. A mapped empty scope proves only a place inside a side region.
+// Without a complete block, no section is placed.
+struct SectionPlacement {
+    std::set<std::string> inside;
+    std::set<std::string> outside;
+};
+[[nodiscard]] SectionPlacement placeSections(const std::vector<ChoiceTarget> &targets, const CorrespondenceMap &mapping,
+                                             const MarkerScan &scan);
+
 // Git writes each side's text once per block, so the launch result without
 // the marker lines and the other regions holds one side's text. A side whose
 // identical lines leave anchors ambiguous in the whole result can still map

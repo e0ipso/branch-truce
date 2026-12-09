@@ -31,7 +31,8 @@ void fileBatchesApplyOnlyEligibleContributionsAfterConfirmation(NonConflictingSc
             for (const auto &id : target->decisions)
                 CHECK(chosen.decisions.at(id) == Decision{DecisionValue::Accepted, {}});
         }
-    const auto competing = test_support::choiceTarget(file, SourceSide::Stage2, ChoiceScope::Section, 2);
+    // Git merged both batched changes, so the conflict is the only choice section.
+    const auto competing = test_support::choiceTarget(file, SourceSide::Stage2, ChoiceScope::Section);
     for (const auto &id : competing.decisions) CHECK(chosen.decisions.at(id).value == DecisionValue::Undecided);
     CHECK(file.undo(file.current().id) == Transition::Applied && file.current().draft == before.draft);
     CHECK(file.redo(file.current().id) == Transition::Applied && file.current().draft == chosen);
@@ -57,15 +58,16 @@ void manualOverlapAndExistingDecisionsAreExcludedFromBatches()
 void aPreviouslyIgnoredContributionStaysIgnoredInABatch()
 {
     auto file = test_support::batchFile();
+    // Git merged the changes only one side made, so the conflict is the only choice.
     const auto target = test_support::choiceTarget(file, SourceSide::Stage2, ChoiceScope::Section);
     const auto ignore = previewChoice(file, 1, target.source.contributionId, ChoiceAction::Ignore);
     CHECK(applyChoice(file, ignore) == Transition::Applied);
     const auto before = file.current().draft;
     const auto preview = previewNonConflicting(file, file.current().id);
-    CHECK(preview.state == Transition::ConfirmationRequired && preview.changes.size() == 1 && preview.skipped > 0);
-    CHECK(preview.changes.front().replacement == "right only\n");
+    CHECK(preview.state == Transition::ConfirmationRequired && preview.changes.size() == 2 && preview.skipped == 0);
+    CHECK(preview.changes[0].replacement == "left only\n" && preview.changes[1].replacement == "right only\n");
     CHECK(applyNonConflicting(file, preview, true) == Transition::Applied);
-    CHECK(file.current().draft.text == "header\nbase left\nbridge one\nright only\nbridge two\nbase conflict\ntail\n");
+    CHECK(file.current().draft.text == "header\nleft only\nbridge one\nright only\nbridge two\nbase conflict\ntail\n");
     for (const auto &id : target.decisions) {
         CHECK(before.decisions.at(id).value == DecisionValue::Ignored);
         CHECK(file.current().draft.decisions.at(id) == before.decisions.at(id));
@@ -284,7 +286,7 @@ int main()
                   [=] { fileBatchesApplyOnlyEligibleContributionsAfterConfirmation(scope); });
     suite.run("manual overlap and existing decisions are excluded while unrelated edits survive",
               manualOverlapAndExistingDecisionsAreExcludedFromBatches);
-    suite.run("a previously ignored eligible contribution stays ignored while the other side is batched",
+    suite.run("an ignored conflict stays ignored while the changes Git merged are batched",
               aPreviouslyIgnoredContributionStaysIgnoredInABatch);
     suite.run("absent earlier context stale and altered batches never apply",
               absentEarlierContextStaleAndAlteredBatchesNeverApply);

@@ -68,6 +68,15 @@ bool competes(ByteRange first, ByteRange second)
     return first == second || overlaps(first, second);
 }
 
+// Whether any change in `passages`, one side against the earlier version,
+// competes with `range` of that side.
+bool changed(const std::vector<Passage> &passages, ByteRange range)
+{
+    return std::any_of(passages.begin(), passages.end(), [&](const auto &passage) {
+        return passage.kind != PassageKind::Equal && competes(passage.result, range);
+    });
+}
+
 // The changes of one side against the earlier version that the other side's
 // changes leave alone. Identical changes on both sides do not compete.
 struct SideChanges {
@@ -129,6 +138,28 @@ std::vector<ChoiceTarget> choiceTargets(const FileSnapshots &snapshots, const Co
         addSection(result, section, SourceSide::Stage3, passage.result,
                    lines(SourceSide::Stage3, right, passage.result));
     }
+    return result;
+}
+
+std::set<std::string> baseConflicts(const FileSnapshots &snapshots, const std::vector<ChoiceTarget> &targets,
+                                    const CorrespondenceAlgorithm &compare)
+{
+    std::set<std::string> result;
+    if (!snapshots.earlier || !snapshots.stage2 || !snapshots.stage3) {
+        for (const auto &target : targets) result.insert(target.section);
+        return result;
+    }
+    const auto &earlier = snapshots.earlier->worktree.utf8;
+    const auto left = compare.compare(earlier, snapshots.stage2->worktree.utf8);
+    const auto right = compare.compare(earlier, snapshots.stage3->worktree.utf8);
+    // A section is Git's when one of its two scopes repeats the earlier text.
+    std::set<std::string> unchanged;
+    for (const auto &target : targets)
+        if (target.scope == ChoiceScope::Section
+            && !changed(target.source.side == SourceSide::Stage2 ? left : right, target.source.range))
+            unchanged.insert(target.section);
+    for (const auto &target : targets)
+        if (!unchanged.contains(target.section)) result.insert(target.section);
     return result;
 }
 

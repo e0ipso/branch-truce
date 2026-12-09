@@ -23,10 +23,11 @@ Each unit depends only on the ones listed before it.
   budget.
 - `ConflictMarkers`: recognizes marker lines of a given marker size and
   assembles blocks.
-- `ChoiceCatalogue`: the source scopes a user can accept or ignore, indexed by
-  contribution and section, and the non-conflicting changes.
-- `MarkerResolution`: ties marker blocks to choice sections and plans the
-  edits that resolve them.
+- `ChoiceCatalogue`: the source scopes of Git's conflicts a user can accept or
+  ignore, indexed by contribution and section, and the non-conflicting changes.
+- `MarkerResolution`: places candidate sections inside or outside the launch
+  marker blocks, ties marker blocks to choice sections and plans the edits
+  that resolve them.
 - `RevisionHistory`: shared immutable revisions and the undo cursor, keeping
   only reachable revisions within `kMaxHistoryBytes`.
 - `PublicationState`: Save, Mark resolved, write and stage outcomes and the

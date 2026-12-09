@@ -4,6 +4,7 @@
 #include "Correspondence.h"
 #include "FileSnapshot.h"
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,9 +31,17 @@ struct NonConflictingTarget {
 
 // Stable, immutable source scopes. A section groups the differing passages
 // between the two captured sides; its line decisions are shared with line
-// picks. `compare` aligns the left side with the right side.
+// picks. `compare` aligns the left side with the right side. These are the
+// candidates: a session keeps only the sections Git left in conflict.
 [[nodiscard]] std::vector<ChoiceTarget>
 choiceTargets(const FileSnapshots &snapshots, const CorrespondenceAlgorithm &compare, MetadataBudget budget = {});
+
+// The sections of `targets` where both sides differ from the earlier version,
+// which a merge cannot take from one side. Without an earlier capture (add/add)
+// every section. `compare` aligns the earlier version with each side.
+[[nodiscard]] std::set<std::string> baseConflicts(const FileSnapshots &snapshots,
+                                                  const std::vector<ChoiceTarget> &targets,
+                                                  const CorrespondenceAlgorithm &compare);
 
 // Only exact, non-competing changes relative to an available earlier capture.
 // Decision IDs belong to the existing scoped-choice vocabulary.

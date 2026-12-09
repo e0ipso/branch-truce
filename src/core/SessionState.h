@@ -22,6 +22,8 @@ namespace branch_truce {
 
 struct MetadataBudget;
 
+using DecisionIds = std::set<std::string, std::less<>>;
+
 // A revision a recovery journal recorded: its id, the id of the revision whose
 // result text it repeats, its draft and its hand-edited anchors and ranges.
 struct RecordedRevision {
@@ -40,8 +42,9 @@ struct FileLaunch {
     std::string supportDetail = {};
     // The immutable captures of the sources and the launch result, if any.
     std::optional<FileSnapshots> snapshots = std::nullopt;
-    // Adds an undecided decision for every choice scope to the launch draft,
-    // as a new load does; recovery replays the decisions it recorded instead.
+    // Adds an undecided decision for every choice scope of Git's conflicts to
+    // the launch draft, as a new load does; recovery replays the decisions it
+    // recorded instead.
     bool initializeChoices = false;
     // Aligns the captured sources with the result and the two sides with each
     // other; without one, ExactLineCorrespondence does. This is the engine's
@@ -120,6 +123,8 @@ public:
     // Ties the blocks of this session's results to its choice sections. It
     // refers to the session, so it is valid only while the session is unchanged.
     [[nodiscard]] MarkerPlanner planner() const noexcept { return {*choices_, *launchFrames_, markerSize_}; }
+    // The choice scopes of the sections Git left in conflict in the launch
+    // result. A range Git merged has none, and no decision or count.
     [[nodiscard]] const std::vector<ChoiceTarget> &choices() const noexcept { return catalogue().targets(); }
     [[nodiscard]] const ChoiceCatalogue &catalogue() const noexcept { return *choices_; }
     [[nodiscard]] const std::vector<NonConflictingTarget> &nonConflictingTargets() const noexcept
@@ -210,6 +215,7 @@ private:
         Support support = Support::Supported;
         std::optional<LoadFailure> failure;
         std::shared_ptr<const ChoiceCatalogue> choices = std::make_shared<const ChoiceCatalogue>();
+        std::shared_ptr<const DecisionIds> mergedDecisions = std::make_shared<const DecisionIds>();
         std::shared_ptr<const std::vector<NonConflictingTarget>> nonConflictingTargets =
             std::make_shared<const std::vector<NonConflictingTarget>>();
         std::shared_ptr<const LaunchFrames> launchFrames = std::make_shared<const LaunchFrames>();
@@ -257,6 +263,8 @@ private:
     // The conflict-marker-size Git used for this file.
     std::size_t markerSize_ = kDefaultConflictMarkerSize;
     std::shared_ptr<const ChoiceCatalogue> choices_;
+    // Decision IDs of the candidate sections Git merged, which never count.
+    std::shared_ptr<const DecisionIds> mergedDecisions_;
     std::shared_ptr<const std::vector<NonConflictingTarget>> nonConflictingTargets_;
     // Marker lines and base text of each complete block in the launch result.
     std::shared_ptr<const LaunchFrames> launchFrames_;

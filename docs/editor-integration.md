@@ -61,7 +61,8 @@ entry. Clearing the spacing removes its line-height properties. No full-buffer
 text replacement is used for spacing. Text padding and gutter insets also leave
 the stored bytes unchanged.
 
-Region choices overlay source text without reserving a column. `ChoiceLane`
+Region choices overlay source text without reserving a column. Only Git's
+conflicts have them; a range Git merged cleanly has no row, control or cue. `ChoiceLane`
 places Accept and Ignore on the range's first line at the edge facing the result,
 revealed by source hover, keyboard focus or an open menu. A section owns the row;
 its native context menu keeps precise line choices, Resolve using this side and

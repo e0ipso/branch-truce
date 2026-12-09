@@ -12,11 +12,14 @@
 
 namespace branch_truce {
 namespace {
-std::size_t undecidedCount(const Draft &draft)
+// Undecided decisions of Git's conflicts. A decision a recovery record kept
+// for a section Git merged never counts; any other recorded key keeps its status.
+std::size_t undecidedCount(const Draft &draft, const DecisionIds &merged)
 {
     return static_cast<std::size_t>(
-        std::count_if(draft.decisions.begin(), draft.decisions.end(),
-                      [](const auto &entry) { return entry.second.value == DecisionValue::Undecided; }));
+        std::count_if(draft.decisions.begin(), draft.decisions.end(), [&](const auto &entry) {
+            return entry.second.value == DecisionValue::Undecided && !merged.contains(entry.first);
+        }));
 }
 
 bool editableSources(const FileSnapshots &snapshots) noexcept
@@ -64,13 +67,15 @@ std::size_t sourceLines(const FileSnapshots &snapshots, std::string_view result)
     return lines;
 }
 
-// The anchors of every choice and non-conflicting target, bound to the launch
-// mapping. Empty deletions have a section control and one decision, without
-// pretending that deleting several lines is a line pick.
-void bindTargets(CorrespondenceMap &mapping, const ChoiceCatalogue &choices,
+// The anchors of every candidate choice and non-conflicting target, bound to
+// the launch mapping. Sections Git merged keep their anchors, so recovery
+// records that flagged them as hand edited still restore. Empty deletions
+// have a section control and one decision, without pretending that deleting
+// several lines is a line pick.
+void bindTargets(CorrespondenceMap &mapping, const std::vector<ChoiceTarget> &choices,
                  const std::vector<NonConflictingTarget> &nonConflicting)
 {
-    for (const auto &target : choices.targets()) {
+    for (const auto &target : choices) {
         if (!mapping.bind(target.source)) throw std::invalid_argument("Invalid choice scope");
         if (target.source.range.begin != target.source.range.end) continue;
         for (const auto &id : target.decisions) {
@@ -118,6 +123,49 @@ MarkerScan retainedMarkers(MarkerScan scan, std::string_view text, const std::ve
         scan.blocks.erase(retained, scan.blocks.end());
     }
     return scan;
+}
+
+// The launch result's marker scan, counted against the frames of its complete
+// blocks, and those frames.
+struct LaunchScan {
+    MarkerScan markers;
+    LaunchFrames frames;
+};
+
+LaunchScan launchScan(std::string_view text, std::size_t markerSize, const CorrespondenceMap &mapping)
+{
+    auto frames = launchFrames(text, resultMarkers(text, markerSize, &mapping));
+    auto markers = resultMarkers(text, markerSize, &mapping, &frames);
+    return {std::move(markers), std::move(frames)};
+}
+
+// The candidates Git left in conflict, and the decision IDs of the sections it merged.
+struct LaunchChoices {
+    std::vector<ChoiceTarget> conflicts;
+    DecisionIds merged;
+};
+
+// A launch block decides where the launch result places a section; elsewhere,
+// and in a result without blocks, a section is a conflict when both sides
+// differ from the earlier version, or always without one.
+LaunchChoices launchConflicts(std::vector<ChoiceTarget> targets, const FileSnapshots &snapshots,
+                              const CorrespondenceAlgorithm &compare, const CorrespondenceMap &mapping,
+                              const MarkerScan &scan)
+{
+    const auto placed = placeSections(targets, mapping, scan);
+    const bool unplaced = std::any_of(targets.begin(), targets.end(), [&](const auto &target) {
+        return !placed.inside.contains(target.section) && !placed.outside.contains(target.section);
+    });
+    const auto base = unplaced ? baseConflicts(snapshots, targets, compare) : std::set<std::string>{};
+    const auto conflict = [&](const ChoiceTarget &target) {
+        return placed.inside.contains(target.section)
+            || (!placed.outside.contains(target.section) && base.contains(target.section));
+    };
+    DecisionIds merged;
+    for (const auto &target : targets)
+        if (!conflict(target)) merged.insert(target.decisions.begin(), target.decisions.end());
+    std::erase_if(targets, [&](const auto &target) { return !conflict(target); });
+    return {std::move(targets), std::move(merged)};
 }
 
 // The conflict-marker-size of a capture, or nothing when it is over the limit.
@@ -185,6 +233,7 @@ FileSession::Launch FileSession::launch(RevisionId revision, Draft initial, Supp
 {
     Launch result{.support = support, .failure = failure};
     std::shared_ptr<const CorrespondenceMap> correspondence;
+    std::optional<MarkerScan> scanned;
     if (support == Support::Supported && lineCount(initial.text) > kMaxIndexedLines) {
         result.support = Support::OutsideApp;
         result.failure = LoadFailure{LoadFailureReason::MetadataTooLarge};
@@ -192,11 +241,18 @@ FileSession::Launch FileSession::launch(RevisionId revision, Draft initial, Supp
     if (result.support == Support::Supported && snapshots_) {
         try {
             auto bound = std::make_shared<CorrespondenceMap>(revision, snapshots_, initial.text, algorithm_);
-            auto choices = std::make_shared<const ChoiceCatalogue>(choiceTargets(*snapshots_, *algorithm_));
-            auto nonConflicting = std::make_shared<const std::vector<NonConflictingTarget>>(
-                branch_truce::nonConflictingTargets(*snapshots_, choices->targets(), *algorithm_));
-            bindTargets(*bound, *choices, *nonConflicting);
+            auto candidates = choiceTargets(*snapshots_, *algorithm_);
+            auto nonConflicting = branch_truce::nonConflictingTargets(*snapshots_, candidates, *algorithm_);
+            bindTargets(*bound, candidates, nonConflicting);
             settleLaunchAnchors(*bound, initial.text, markerSize_);
+            // Conflicts follow the launch blocks, so they are known before any
+            // decision exists and never follow later result text.
+            auto launched = launchScan(initial.text, markerSize_, *bound);
+            auto split = launchConflicts(std::move(candidates), *snapshots_, *algorithm_, *bound, launched.markers);
+            auto choices = std::make_shared<const ChoiceCatalogue>(std::move(split.conflicts));
+            // A change Git merged records no decision, whichever command applies it.
+            for (auto &target : nonConflicting)
+                std::erase_if(target.decisions, [&](const auto &id) { return split.merged.contains(id); });
             if (initializeChoices) {
                 MetadataBudget budget;
                 if (!validDecisions(initial.decisions, budget)) throw std::length_error("Decision metadata limit");
@@ -211,8 +267,12 @@ FileSession::Launch FileSession::launch(RevisionId revision, Draft initial, Supp
                 initial.decisions = std::move(decisions);
             }
             correspondence = std::move(bound);
+            scanned = std::move(launched.markers);
             result.choices = std::move(choices);
-            result.nonConflictingTargets = std::move(nonConflicting);
+            result.mergedDecisions = std::make_shared<const DecisionIds>(std::move(split.merged));
+            result.nonConflictingTargets =
+                std::make_shared<const std::vector<NonConflictingTarget>>(std::move(nonConflicting));
+            result.launchFrames = std::make_shared<const LaunchFrames>(std::move(launched.frames));
         } catch (const std::length_error &) {
             result.support = Support::OutsideApp;
             result.failure = LoadFailure{LoadFailureReason::MetadataTooLarge};
@@ -228,11 +288,8 @@ FileSession::Launch FileSession::launch(RevisionId revision, Draft initial, Supp
         }
     }
     MarkerScan scan;
-    if (result.support == Support::Supported) {
-        scan = resultMarkers(initial.text, markerSize_, correspondence.get());
-        if (snapshots_) result.launchFrames = std::make_shared<const LaunchFrames>(launchFrames(initial.text, scan));
-        scan = resultMarkers(initial.text, markerSize_, correspondence.get(), result.launchFrames.get());
-    }
+    if (result.support == Support::Supported)
+        scan = scanned ? std::move(*scanned) : resultMarkers(initial.text, markerSize_, nullptr);
     initial.unresolvedMarkers = scan.count();
     result.history =
         RevisionHistory(Revision{revision, revision, revision, std::move(initial), std::move(correspondence),
@@ -245,6 +302,7 @@ void FileSession::open(Launch opened) noexcept
     support_ = opened.support;
     loadFailure_ = opened.failure;
     choices_ = std::move(opened.choices);
+    mergedDecisions_ = std::move(opened.mergedDecisions);
     nonConflictingTargets_ = std::move(opened.nonConflictingTargets);
     launchFrames_ = std::move(opened.launchFrames);
     publication_ = PublicationState(opened.history.launchId());
@@ -679,7 +737,8 @@ Transition FileSession::beginMarkResolved(RevisionId expected, bool confirmUndec
                 installed != Transition::Applied)
                 return installed;
         if (support_ != Support::Supported || current().draft.unresolvedMarkers != 0) return Transition::Blocked;
-        if (undecidedCount(current().draft) != 0 && !confirmUndecided) return Transition::ConfirmationRequired;
+        if (undecidedCount(current().draft, *mergedDecisions_) != 0 && !confirmUndecided)
+            return Transition::ConfirmationRequired;
         auto next = publication_;
         next.markResolved(current().id, confirmUndecided);
         adopt(std::move(next));
@@ -793,6 +852,6 @@ FileFacts FileSession::facts() const
 {
     const auto checkpoint = publication_.checkpoint();
     return publication_.facts(current(), checkpoint ? history_.find(*checkpoint) : nullptr, support_,
-                              undecidedCount(current().draft));
+                              undecidedCount(current().draft, *mergedDecisions_));
 }
 }

@@ -703,11 +703,16 @@ void addFoldNavigationCases(Group &scenes)
         expectLook(fixture, "with the choices hidden", markedFolded());
         checkUnchanged(fixture, *controller.selectedFile(), before);
     });
-    scenes.run("markerless drafts retain decisions without conflict navigation", [] {
+    scenes.run("a markerless draft decides only what both sides changed, without conflict navigation", [] {
         const std::string result = "same\nAAA\nmid\nBBB\n";
         Application controller(test_support::windowConfig());
-        Fixture fixture(controller, test_support::choiceFile("same\nleftA\nmid\nleftB\n", result, result));
-        CHECK(fixture.file().facts().undecided == 4);
+        // Both sides changed the second line. Only the right side changed the
+        // last one, so Git merged it and it has no decisions.
+        Fixture fixture(
+            controller,
+            test_support::diff3File("same\nleftA\nmid\nleftB\n", result, "same\nbaseA\nmid\nleftB\n", result));
+        CHECK(fixture.file().choices().size() == 4);
+        CHECK(fixture.file().facts().undecided == 2);
         const auto noConflicts = [&] {
             settle([&] {
                 return fixture.item("undecidedCounter")->property("text").toString()
@@ -725,12 +730,12 @@ void addFoldNavigationCases(Group &scenes)
                                                 QString::fromStdString(target.source.contributionId),
                                                 ChoicePreviewFlow::Action::Ignore)));
         CHECK(commandResult(controller, controller.choices()->applyChoice(true)));
-        CHECK(fixture.file().facts().undecided == 3);
+        CHECK(fixture.file().facts().undecided == 1);
         CHECK(fixture.text().toStdString() == result);
         noConflicts();
         CHECK(commandResult(controller,
                             controller.commands()->undo("choices", QString::number(fixture.file().current().id))));
-        CHECK(fixture.file().facts().undecided == 4);
+        CHECK(fixture.file().facts().undecided == 2);
         CHECK(fixture.text().toStdString() == result);
         noConflicts();
     });

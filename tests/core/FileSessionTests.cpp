@@ -1272,7 +1272,7 @@ void aLargeFileWithOneConflictingLineLoadsItsChoices()
 // has on line 12,001, which Git already merged into the result. Ours differs
 // from theirs and from the result at both places, so the shared lines leave
 // almost the whole file between the changes. The changed lines are few, so
-// loading it still offers the conflict's choices.
+// loading it still offers the conflict's choices, and only those.
 void aLargeFileWithScatteredChangesLoadsItsChoices()
 {
     const auto package = [](std::size_t line, const std::string &version) {
@@ -1306,23 +1306,16 @@ void aLargeFileWithScatteredChangesLoadsItsChoices()
     CHECK(file.support() == Support::LargeFile);
     CHECK(file.loadLargeFile() == Transition::Applied);
     CHECK(file.support() == Support::Supported && !file.loadFailure());
-    // A section and a line pick on each side for the content-hash line, and
-    // the same for line 12,001, where ours and theirs differ too.
-    CHECK(file.choices().size() == 8);
-    std::size_t conflict = 0;
+    // A section and a line pick on each side for the content-hash line. Ours
+    // and theirs differ at line 12,001 too, but Git merged it, so it has none.
+    CHECK(file.choices().size() == 4);
     for (const auto &target : file.choices()) {
         const bool stage2 = target.source.side == SourceSide::Stage2;
         const auto &side = stage2 ? ours : theirs;
-        const auto text = side.substr(target.source.range.begin, target.source.range.end - target.source.range.begin);
-        if (target.source.range.begin == head.size()) {
-            CHECK(text == hash(stage2 ? "ours" : "theirs"));
-            ++conflict;
-        } else {
-            CHECK(target.source.range.begin == side.size() - tail.size() - kept.size());
-            CHECK(text == (stage2 ? kept : changed));
-        }
+        CHECK(target.source.range.begin == head.size());
+        CHECK(side.substr(target.source.range.begin, target.source.range.end - target.source.range.begin)
+              == hash(stage2 ? "ours" : "theirs"));
     }
-    CHECK(conflict == 4);
 }
 
 void textOutsideTheEnvelopeIsUnreadable()

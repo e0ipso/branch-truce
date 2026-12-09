@@ -138,7 +138,8 @@ Metadata has independent limits of 65536 entries and a conservative 16 MiB byte
 estimate. Choice construction preflights each differing passage's line picks
 and sections, reserving four entries per pick or section and 512 bytes plus
 capture identity lengths per entry for choices, indexes, decision identifiers
-and anchors. Non-conflicting targets preflight the same estimates against a
+and anchors. It reserves every candidate section, including those Git merged:
+they keep their anchors but get no choice or decision. Non-conflicting targets preflight the same estimates against a
 separate budget before generating IDs. Anchor binding separately charges its actual identity lengths
 before copying them. Initial and replacement decision maps are bounded by
 entry count and aggregate identifier bytes before copying; initialization

@@ -51,8 +51,9 @@ by storage and Git adapters, always for the captured transaction ID:
 
 1. Ordinary Save calls `recordCheckpoint` after persisting that exact app
    draft. It does not declare review, write a repository file or stage anything.
-2. Mark resolved calls `beginMarkResolved`. Undecided source choices require
-   explicit confirmation. Known remaining markers and unavailable/unsupported
+2. Mark resolved calls `beginMarkResolved`. Undecided decisions of Git's
+   conflicts require explicit confirmation; a decision a recovery record kept
+   for a range Git merged cleanly never does. Known remaining markers and unavailable/unsupported
    content block it. Cancelling confirmation calls nothing.
 3. After persisting the review declaration and draft, record a successful
    checkpoint for that transaction. A failed or uncertain checkpoint blocks
@@ -107,7 +108,8 @@ when undo has already restored the checkpoint's text and decisions. Discarding
 after a failed app Save clears that failure without claiming a new saved draft.
 
 `FileFacts` derives independent unsaved, undecided, review, earlier-staged and
-resolved facts plus all finish blockers. Confirmed undecided contributions stay
+resolved facts plus all finish blockers. The undecided count, and the status,
+blockers and settled fact built on it, count Git's conflicts only. Confirmed undecided contributions stay
 visible as decisions; they stop blocking finish for that reviewed revision.
 Failures, unsupported/unreadable content and known remaining markers stay
 outstanding. An earlier staged result beside a different current transaction

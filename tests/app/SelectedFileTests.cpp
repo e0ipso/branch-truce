@@ -33,22 +33,20 @@ using namespace branch_truce;
 using namespace session_fixtures;
 
 namespace {
-// One line added by the left side, one earlier line removed by the right side
-// and one line both sides changed. The result starts as the earlier version.
+// One line only the left side has, one line only the right side lacks and
+// one line both sides changed. Without an earlier version (add/add) each of
+// them is a conflict. The markerless result holds neither side's lines.
 // The multibyte first line keeps UTF-16 offsets apart from byte offsets.
 FileSession viewFile()
 {
-    const std::string earlier = "héader \U0001F600\nbridge one\nbase removed\nbridge two\nbase conflict\ntail\n";
+    const std::string result = "héader \U0001F600\nbridge one\nbase removed\nbridge two\nbase conflict\ntail\n";
     auto sources = *test_support::choiceFile(
                         "héader \U0001F600\nleft added\nbridge one\nbase removed\nbridge two\nleft conflict\ntail\n",
                         "héader \U0001F600\nbridge one\nbridge two\nright conflict\ntail\n")
                         .snapshots();
     sources.path = "src/view/choices.cpp";
-    sources.earlier =
-        SourceSnapshot{"earlier-object",        "100644", earlier, test_support::choiceText(earlier), "earlier-commit",
-                       "Common earlier version"};
-    sources.launchResult.text = test_support::choiceText(earlier);
-    return FileSession("choices", sources.path, {earlier, {}, 0}, {.snapshots = sources, .initializeChoices = true});
+    sources.launchResult.text = test_support::choiceText(result);
+    return FileSession("choices", sources.path, {result, {}, 0}, {.snapshots = sources, .initializeChoices = true});
 }
 
 // A deterministic alignment gate, armed only after the launch map exists.
@@ -110,13 +108,14 @@ struct ExpectedPassage {
     int sourceBegin, sourceEnd, resultBegin, resultEnd;
 };
 
-// Every differing passage, in order, after checking that each side's passages
-// partition both its source and the result from line 1 to the end.
+// Every differing passage, in order, after checking that each captured side's
+// passages partition both its source and the result from line 1 to the end.
 void checkPassages(const SelectedFile *file, const std::vector<ExpectedPassage> &expected)
 {
     const auto result = file->resultText();
     std::vector<QVariantMap> differing;
     for (const auto *side : {"stage2", "stage3", "earlier"}) {
+        if (!file->property(side).toMap().value("available").toBool()) continue;
         const auto source = file->property(side).toMap().value("text").toString();
         int sourceLine = 1;
         int resultLine = 1;
@@ -486,8 +485,7 @@ int main(int argc, char **argv)
                        {"stage2", "changed", 6, 7, 6, 7},
                        {"stage3", "result-only", 1, 1, 1, 2},
                        {"stage3", "result-only", 3, 3, 4, 5},
-                       {"stage3", "changed", 4, 5, 6, 7},
-                       {"earlier", "result-only", 1, 1, 1, 2}});
+                       {"stage3", "changed", 4, 5, 6, 7}});
         checkRegions(file,
                      {{"stage2", "section", "undecided", 2, 3, 3, 3},
                       {"stage2", "line", "undecided", 2, 3, 3, 3},
@@ -518,9 +516,7 @@ int main(int argc, char **argv)
                        {"stage2", "source-only", 2, 3, 3, 3},
                        {"stage3", "result-only", 1, 1, 1, 2},
                        {"stage3", "result-only", 3, 3, 4, 5},
-                       {"stage3", "changed", 4, 5, 6, 7},
-                       {"earlier", "result-only", 1, 1, 1, 2},
-                       {"earlier", "changed", 5, 6, 6, 7}});
+                       {"stage3", "changed", 4, 5, 6, 7}});
         checkRegions(file,
                      {{"stage2", "section", "ignored", 2, 3, 3, 3},
                       {"stage2", "line", "ignored", 2, 3, 3, 3},
@@ -550,7 +546,7 @@ int main(int argc, char **argv)
         CHECK(file->resultText().contains("\nleft conflict\n"));
     });
     suite.run("no region reports a hand edit at launch, even where the result already differs", [] {
-        // The earlier version, the left side, and conflict markers around both sides.
+        // A result neither side has, the left side, and conflict markers around both sides.
         const auto marked = test_support::choiceFile(
             "header\nleft first\nleft second\nbridge\nleft later\ntail\n",
             "header\nright first\nright second\nbridge\nright later\ntail\n",
