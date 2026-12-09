@@ -290,8 +290,82 @@ ChoicePlan previewEdit(ChoicePlan preview, const PlanningInput &input, const Res
     return preview;
 }
 
+// The conflict of a section scope when it holds no undecided contribution,
+// so Use left or Use right replaces its result. Otherwise nullptr.
+const ChoiceTarget *resolvedCompetitor(const Selection &selected)
+{
+    if (selected.target.scope != ChoiceScope::Section) return nullptr;
+    const auto *opposite = selected.input.choices.opposite(selected.target);
+    if (!opposite) return nullptr;
+    for (const auto *target : {&selected.target, opposite})
+        for (const auto &id : target->decisions)
+            if (!selected.input.draft.decisions.contains(id)
+                || decision(selected.input.draft, id).value == DecisionValue::Undecided)
+                return nullptr;
+    return opposite;
+}
+
+// The edits that turn a resolved conflict's text into the chosen side's text.
+// The chosen anchor takes that text and the other side's text goes, leaving
+// its anchor empty beside it. Two edits cannot start at one offset, so when
+// the chosen anchor is empty at the start of the other text, the other
+// text's anchor takes the chosen text instead.
+std::vector<ResultEdit> changedConflictEdits(ByteRange mine, ByteRange theirs, const std::string &replacement)
+{
+    if (mine == theirs || theirs.begin == theirs.end) return {{mine, replacement}};
+    if (mine.begin == mine.end && mine.begin == theirs.begin) return {{theirs, replacement}};
+    return {{mine, replacement}, {theirs, {}}};
+}
+
+// Outside a marker block a resolved conflict's result is the text its two
+// section anchors hold: one range they share, or two ranges that meet.
+Refusal planChangedConflict(const Selection &selected, const ChoiceTarget &opposite, ChoicePlan &preview)
+{
+    const auto *other = selected.input.mapping->anchor(opposite.source.contributionId);
+    const auto theirs = mappedRange(other);
+    if (!theirs || !adjoining(selected.range, *theirs))
+        return {{Transition::AmbiguousTarget, ChoiceNote::UnmappedScope}};
+    const auto mine = selected.range;
+    const ByteRange affected{std::min(mine.begin, theirs->begin), std::max(mine.end, theirs->end)};
+    preview.command().targets.push_back(*other);
+    if (const auto refusal = unselectedContribution(selected, preview.command(), {affected})) return refusal;
+    preview.affectedRange = affected;
+    preview.before = std::string(slice(selected.input.draft.text, affected));
+    preview.replacement = sourceText(*selected.input.snapshots, selected.target.source);
+    preview.command().edits = changedConflictEdits(mine, *theirs, preview.replacement);
+    return std::nullopt;
+}
+
+// Use left or Use right on a resolved conflict: the conflict's current result
+// becomes the chosen side's text, that side accepted and the other ignored,
+// in one history entry. Inside an intact marker block each side keeps its
+// own region, so the chosen side's region is replaced as for an undecided
+// conflict, and the marker cleanup drops the other region. Replacing text
+// that holds manual work needs confirmation.
+ChoicePlan previewChangedConflict(ChoicePlan preview, const Selection &selected, const ChoiceTarget &opposite)
+{
+    preview.command().expected = preview.revision;
+    preview.command().targets.push_back(selected.anchor);
+    for (const auto &id : selected.target.decisions) preview.command().decisions[id] = {DecisionValue::Accepted, {}};
+    for (const auto &id : opposite.decisions) preview.command().decisions[id] = {DecisionValue::Ignored, {}};
+    const auto refusal =
+        selected.block() ? planReplacement(selected, preview) : planChangedConflict(selected, opposite, preview);
+    if (refusal) return refused(std::move(preview), refusal->first, refusal->second);
+    const auto &targets = preview.command().targets;
+    const bool manual = std::any_of(targets.begin(), targets.end(),
+                                    [](const auto &anchor) { return anchor.manualOverlap || anchor.handEdited; });
+    preview.replacesManual = manual;
+    preview.state = manual ? Transition::ConfirmationRequired : Transition::Applied;
+    preview.note = ChoiceNote::ResolveUsingSide;
+    if (selected.completesMarkers(preview.command())) preview.markers = MarkerEffect::Removed;
+    return preview;
+}
+
 ChoicePlan previewSingleSide(ChoicePlan preview, const Selection &selected, const ActionRule &rule)
 {
+    if (rule.action == ChoiceAction::ResolveUsingSide)
+        if (const auto *opposite = resolvedCompetitor(selected))
+            return previewChangedConflict(std::move(preview), selected, *opposite);
     for (const auto &id : selected.target.decisions) {
         if (!selected.input.draft.decisions.contains(id))
             return refused(std::move(preview), Transition::Blocked, ChoiceNote::NoRecordedChoices);

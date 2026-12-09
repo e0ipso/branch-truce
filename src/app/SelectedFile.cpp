@@ -118,6 +118,21 @@ ProjectedDecisions projectDecisions(const Draft &draft, const ChoiceTarget &targ
     return result;
 }
 
+bool mappedAnchor(const FileSession &file, const ChoiceTarget &target)
+{
+    const auto *anchor = file.correspondence() ? file.correspondence()->anchor(target.source.contributionId) : nullptr;
+    return anchor && anchor->state == AnchorState::Mapped && anchor->result;
+}
+
+// Use left or Use right replaces a resolved conflict's result, so a decided
+// section scope stays available while its mapped competitor is decided too.
+bool competitorDecided(const FileSession &file, const ChoiceTarget &target)
+{
+    if (target.scope != ChoiceScope::Section) return false;
+    const auto *opposite = file.catalogue().opposite(target);
+    return opposite && mappedAnchor(file, *opposite) && !projectDecisions(file.current().draft, *opposite).anyUndecided;
+}
+
 ComparisonContribution projectChoice(const FileSession &file, const ChoiceTarget &target,
                                      const TextPositions &positions, const TextPositions *resultPositions,
                                      bool markersRemain)
@@ -129,7 +144,8 @@ ComparisonContribution projectChoice(const FileSession &file, const ChoiceTarget
     const auto *anchor = file.correspondence() ? file.correspondence()->anchor(target.source.contributionId) : nullptr;
     const auto mappedRange = anchor && anchor->state == AnchorState::Mapped ? anchor->result : std::nullopt;
     const bool mapped = mappedRange.has_value();
-    const bool available = decisions.undecided && mapped;
+    const bool resolvable = !decisions.anyUndecided && mapped && competitorDecided(file, target);
+    const bool available = (decisions.undecided && mapped) || resolvable;
     const bool resultMapped = resultPositions && mappedRange && resultPositions->contains(*mappedRange);
     // Only editor changes set this, never text that differed at launch.
     const bool handEdited = anchor && anchor->handEdited;
@@ -169,7 +185,8 @@ ComparisonContribution projectChoice(const FileSession &file, const ChoiceTarget
         : (left ? SelectedFile::tr("Left line %1") : SelectedFile::tr("Right line %1")).arg(line);
     contribution.available = available;
     contribution.combinationAvailable = mapped;
-    contribution.detail = !decisions.undecided
+    contribution.detail = resolvable ? SelectedFile::tr("Use a side or Both to replace this conflict's result.")
+        : !decisions.undecided
         ? SelectedFile::tr("Preview both to replace this scope, or undo intervening actions to change its decision.")
         : !mapped ? SelectedFile::tr("This scope cannot be mapped safely. Edit the result directly.")
                   : QString{};

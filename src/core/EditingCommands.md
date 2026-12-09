@@ -28,7 +28,15 @@ Every conflict action reaches the engine through one path: the QML
 `window.choose` request, `ChoicePreviewFlow::previewChoice` and `applyChoice`,
 then `planChoice` (ScopedChoicePlanner.cpp). The Result pane's Use left and Use
 right are ResolveUsingSide for that side: it accepts the selected source and
-ignores its competitor in that conflict in one history entry. Both is
+ignores its competitor in that conflict in one history entry. On a resolved
+conflict, one with no undecided contribution on either side, the band's
+Change offers them again, and a section's ResolveUsingSide replaces the
+conflict's current result with the chosen side's text. Inside an intact
+marker block the chosen side's region is replaced and the marker cleanup drops
+the other region. Otherwise the two section anchors must share one range or
+meet; that text is replaced and the other side's anchor is left empty beside
+it. Text that holds manual work needs confirmation. Accept, Ignore and line scopes still refuse decided
+contributions, and so does a section whose competitor is still open. Both is
 CombineLeftFirst or CombineRightFirst. Edit takes the same path, places the
 cursor in the conflict's result range for manual editing and changes no text.
 Line-level Accept and Ignore come only from the source context menus and use the
@@ -78,7 +86,8 @@ scope of that region when Git wrote the section between shared lines. Accept nev
 A section choice unmaps the line anchors inside it, so an accepted line of
 another section is located by its side's section anchor instead. The accept
 is refused when neither anchor is mapped or the located range overlaps.
-Undo the intervening actions before changing an earlier accepted decision.
+Undo the intervening actions, or resolve the conflict again with Use left,
+Use right or Both, to change an earlier accepted decision.
 
 Overlapping manual work requires an exact before/replacement preview and
 confirmation. `applyChoice` regenerates and compares that preview at its issued
