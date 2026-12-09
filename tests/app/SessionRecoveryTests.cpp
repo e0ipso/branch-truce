@@ -108,27 +108,24 @@ void addChoiceRecoveryCases(test_support::Suite &suite)
                 });
         }
     }
-    for (const auto scope : {NonConflictingScope::Left, NonConflictingScope::Right, NonConflictingScope::Both}) {
-        suite.run("file batch undo and redo recover together with protected manual work: " + nameOf(scope), [=] {
-            QTemporaryDir directory;
-            CHECK(directory.isValid());
-            SessionStore store(directory.path() + "/recovery");
-            CHECK(store.appendFile(test_support::batchFile()));
-            CHECK(awaitAligned(store, store.editResult("choices", 1, {{0, 0}, "manual prefix\n"}))
-                  == Transition::Applied);
-            CHECK(await(store.recordCheckpoint("choices", 2, Outcome::Succeeded)) == Transition::Applied);
-            const auto before = store.file("choices")->current().draft;
-            const auto preview = previewNonConflicting(*store.file("choices"), 2, scope);
-            const auto count = storage::RecoveryStore(store.recoveryDirectory()).read().transactions.size();
-            CHECK(await(store.applyNonConflicting("choices", preview)) == Transition::ConfirmationRequired);
-            CHECK(storage::RecoveryStore(store.recoveryDirectory()).read().transactions.size() == count);
-            CHECK(await(store.applyNonConflicting("choices", preview, true)) == Transition::Applied);
-            CHECK(storage::RecoveryStore(store.recoveryDirectory()).read().transactions.size() == count + 1);
-            const auto chosen = store.file("choices")->current().draft;
-            CHECK(chosen.text.starts_with("manual prefix\n") && chosen != before);
-            checkRecoveredHistory(store, before, chosen);
-        });
-    }
+    suite.run("an edit inside a change one side alone made replays with its recorded anchor", [] {
+        QTemporaryDir directory;
+        CHECK(directory.isValid());
+        SessionStore store(directory.path() + "/recovery");
+        CHECK(store.appendFile(test_support::batchFile()));
+        // The result holds the earlier version. Its "base left" line is the earlier
+        // range of a change only the left side made, so typing inside it flags that
+        // change's recorded anchor as hand edited. Records name such anchors, and a
+        // replay must still find them.
+        const auto at = store.file("choices")->current().draft.text.find("base left") + 4;
+        CHECK(awaitAligned(store, store.editResult("choices", 1, {{at, at}, " typed"})) == Transition::Applied);
+        const auto edited = store.file("choices")->current();
+        const auto flagged = edited.correspondence->handEditedAnchors();
+        CHECK(flagged.contains("non-conflicting/1/7/17/earlier"));
+        const auto replay = replayedFile(store.recoveryDirectory());
+        CHECK(replay.current().draft == edited.draft);
+        CHECK(replay.correspondence() && replay.correspondence()->handEditedAnchors() == flagged);
+    });
     for (const auto side : {SourceSide::Stage2, SourceSide::Stage3}) {
         suite.run("whole-file replacement undo and redo recover text and decisions: " + nameOf(side), [=] {
             QTemporaryDir directory;
@@ -153,29 +150,25 @@ void addChoiceRecoveryCases(test_support::Suite &suite)
 }
 void addCompoundAndPublicationCases(test_support::Suite &suite)
 {
-    for (const int operation : {0, 1, 2}) {
+    for (const bool whole : {false, true}) {
         suite.run(std::string("a failed compound command retains one atomic recovery candidate: ")
-                      + (operation == 0       ? "combination"
-                             : operation == 1 ? "file batch"
-                                              : "whole file"),
+                      + (whole ? "whole file" : "combination"),
                   [=] {
                       QTemporaryDir directory;
                       CHECK(directory.isValid());
                       const auto faults = std::make_shared<test_support::SyncFaults>();
                       SessionStore store(directory.path() + "/recovery", faults);
-                      CHECK(store.appendFile(operation == 1 ? test_support::batchFile() : test_support::choiceFile()));
+                      CHECK(store.appendFile(test_support::choiceFile()));
                       test_support::awaitRecovery(store);
                       const auto before = store.file("choices")->current().draft;
                       const auto target =
                           test_support::choiceTarget(*store.file("choices"), SourceSide::Stage2, ChoiceScope::Section);
                       const auto combination = previewChoice(*store.file("choices"), 1, target.source.contributionId,
                                                              ChoiceAction::CombineRightFirst);
-                      const auto batch = previewNonConflicting(*store.file("choices"), 1);
-                      const auto whole = previewWholeFile(*store.file("choices"), 1, SourceSide::Stage3);
+                      const auto wholeFile = previewWholeFile(*store.file("choices"), 1, SourceSide::Stage3);
                       const test_support::ArmedFault fault(*faults, test_support::SyncFaults::Point::JournalSync);
-                      const auto result = operation == 0 ? await(store.applyChoice("choices", combination, true))
-                          : operation == 1               ? await(store.applyNonConflicting("choices", batch, true))
-                                                         : await(store.applyWholeFile("choices", whole, true));
+                      const auto result = whole ? await(store.applyWholeFile("choices", wholeFile, true))
+                                                : await(store.applyChoice("choices", combination, true));
                       CHECK(result == Transition::Blocked && faults->failures == 1);
                       CHECK(store.file("choices")->current().id == 1
                             && store.file("choices")->current().draft == before);

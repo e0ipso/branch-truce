@@ -36,16 +36,6 @@ inline const char *name(ChoiceAction action)
     return "edit";
 }
 
-inline const char *name(NonConflictingScope scope)
-{
-    switch (scope) {
-    case NonConflictingScope::Left: return "left";
-    case NonConflictingScope::Right: return "right";
-    case NonConflictingScope::Both: break;
-    }
-    return "both sides";
-}
-
 inline const char *name(SourceSide side)
 {
     switch (side) {

@@ -63,16 +63,12 @@ void previewAndApplyFailuresAreTyped()
     const auto file = batchFile();
     const auto target = choiceTarget(file, SourceSide::Stage3, ChoiceScope::Section).source.contributionId;
     const auto choice = previewChoice(file, file.current().id, target, ChoiceAction::Accept);
-    const auto batch = previewNonConflicting(file, file.current().id);
     const auto whole = previewWholeFile(file, file.current().id, SourceSide::Stage3);
     everyAllocationFailureIsAtomic(
         file, [&](auto &copy) { return previewChoice(copy, copy.current().id, target, ChoiceAction::Accept).state; });
-    everyAllocationFailureIsAtomic(file,
-                                   [&](auto &copy) { return previewNonConflicting(copy, copy.current().id).state; });
     everyAllocationFailureIsAtomic(
         file, [&](auto &copy) { return previewWholeFile(copy, copy.current().id, SourceSide::Stage3).state; });
     everyAllocationFailureIsAtomic(file, [&](auto &copy) { return applyChoice(copy, choice, true); });
-    everyAllocationFailureIsAtomic(file, [&](auto &copy) { return applyNonConflicting(copy, batch, true); });
     everyAllocationFailureIsAtomic(file, [&](auto &copy) { return applyWholeFile(copy, whole, true); });
     const ResultEdit edit{{0, 0}, "typed\n"};
     everyAllocationFailureIsAtomic(file, [&](auto &copy) { return copy.editResult(copy.current().id, edit); });

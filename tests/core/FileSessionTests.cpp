@@ -378,11 +378,11 @@ void multiEditAndMarkerCleanupCommandsAlignOnlyTheirFinalText()
 void aFailedOpeningLeavesNothingHalfBuilt()
 {
     // Calls 1 to 3 align the sources, 4 builds the choices and 5 fails while
-    // finding the non-conflicting changes.
+    // comparing the earlier version with a side for the recorded change scopes.
     auto file = diff3Session(std::make_shared<CountingAlgorithm>(5));
     CHECK(file.support() == Support::Unreadable && !file.correspondence());
     CHECK(file.loadFailure() == LoadFailure{LoadFailureReason::OutOfMemory});
-    CHECK(file.choices().empty() && file.nonConflictingTargets().empty());
+    CHECK(file.choices().empty());
     CHECK(file.current().draft.decisions.empty() && file.markerSections().empty());
     CHECK(file.snapshots() && file.current().draft.text == file.snapshots()->launchResult.text.utf8);
     CHECK(file.editResult(1, {{0, 0}, "x"}) == Transition::Blocked);
@@ -1181,7 +1181,6 @@ void previewsRefuseProvisionalPassagesUntilAlignmentIsInstalled()
     const auto &target = test_support::choiceTarget(file, SourceSide::Stage2, ChoiceScope::Section);
     const auto choice = previewChoice(file, 2, target.source.contributionId, ChoiceAction::Accept);
     CHECK(choice.state == Transition::Blocked);
-    CHECK(previewNonConflicting(file, 2).state == Transition::Blocked);
     CHECK(previewWholeFile(file, 2, SourceSide::Stage2).state == Transition::Blocked);
     CHECK(applyChoice(file, choice, true) == Transition::Blocked);
     const auto pending = file.pendingAlignment();

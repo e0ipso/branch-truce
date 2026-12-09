@@ -207,8 +207,7 @@ void expectMenusInside(Scene &scene)
 {
     const std::pair<const char *, std::vector<const char *>> menus[] = {
         {"navigateMenu", {"previousDifference", "nextDifference", "previousSavedOrReviewed", "nextSavedOrReviewed"}},
-        {"sourceChoicesMenu",
-         {"nonConflictingLeft", "nonConflictingRight", "nonConflictingBoth", "wholeFileLeft", "wholeFileRight"}},
+        {"sourceChoicesMenu", {"wholeFileLeft", "wholeFileRight"}},
     };
     for (const auto &[menu, entries] : menus) {
         scene.click(menu);

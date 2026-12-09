@@ -69,13 +69,14 @@ std::size_t sourceLines(const FileSnapshots &snapshots, std::string_view result)
     return lines;
 }
 
-// The anchors of every candidate choice and non-conflicting target, bound to
+// The anchors of every candidate choice and recorded change scope, bound to
 // the launch mapping. Sections Git merged keep their anchors, so recovery
-// records that flagged them as hand edited still restore. Empty deletions
-// have a section control and one decision, without pretending that deleting
-// several lines is a line pick.
+// records that flagged them as hand edited still restore; the recorded change
+// scopes are bound for that reason only. Empty deletions have a section
+// control and one decision, without pretending that deleting several lines is
+// a line pick.
 void bindTargets(CorrespondenceMap &mapping, const std::vector<ChoiceTarget> &choices,
-                 const std::vector<NonConflictingTarget> &nonConflicting)
+                 const std::vector<SourceAnchor> &recorded)
 {
     for (const auto &target : choices) {
         if (!mapping.bind(target.source)) throw std::invalid_argument("Invalid choice scope");
@@ -86,9 +87,8 @@ void bindTargets(CorrespondenceMap &mapping, const std::vector<ChoiceTarget> &ch
             if (!mapping.bind(source)) throw std::invalid_argument("Invalid deletion scope");
         }
     }
-    for (const auto &target : nonConflicting)
-        if (!mapping.bind(target.earlier) || !mapping.bind(target.source))
-            throw std::invalid_argument("Invalid non-conflicting scope");
+    for (const auto &scope : recorded)
+        if (!mapping.bind(scope)) throw std::invalid_argument("Invalid recorded change scope");
 }
 
 const ResultAnchor *targetOf(const EditingCommand &command, ByteRange range)
@@ -244,17 +244,13 @@ FileSession::Launch FileSession::launch(RevisionId revision, Draft initial, Supp
         try {
             auto bound = std::make_shared<CorrespondenceMap>(revision, snapshots_, initial.text, algorithm_);
             auto candidates = choiceTargets(*snapshots_, *algorithm_);
-            auto nonConflicting = branch_truce::nonConflictingTargets(*snapshots_, candidates, *algorithm_);
-            bindTargets(*bound, candidates, nonConflicting);
+            bindTargets(*bound, candidates, recordedChangeScopes(*snapshots_, *algorithm_));
             settleLaunchAnchors(*bound, initial.text, markerSize_);
             // Conflicts follow the launch blocks, so they are known before any
             // decision exists and never follow later result text.
             auto launched = launchScan(initial.text, markerSize_, *bound);
             auto split = launchConflicts(std::move(candidates), *snapshots_, *algorithm_, *bound, launched.markers);
             auto choices = std::make_shared<const ChoiceCatalogue>(std::move(split.conflicts));
-            // A change Git merged records no decision, whichever command applies it.
-            for (auto &target : nonConflicting)
-                std::erase_if(target.decisions, [&](const auto &id) { return split.merged.contains(id); });
             if (initializeChoices) {
                 MetadataBudget budget;
                 if (!validDecisions(initial.decisions, budget)) throw std::length_error("Decision metadata limit");
@@ -279,8 +275,6 @@ FileSession::Launch FileSession::launch(RevisionId revision, Draft initial, Supp
             scanned = std::move(launched.markers);
             result.choices = std::move(choices);
             result.mergedDecisions = std::make_shared<const DecisionIds>(std::move(split.merged));
-            result.nonConflictingTargets =
-                std::make_shared<const std::vector<NonConflictingTarget>>(std::move(nonConflicting));
             result.launchFrames = std::make_shared<const LaunchFrames>(std::move(launched.frames));
         } catch (const std::length_error &) {
             result.support = Support::OutsideApp;
@@ -312,7 +306,6 @@ void FileSession::open(Launch opened) noexcept
     loadFailure_ = opened.failure;
     choices_ = std::move(opened.choices);
     mergedDecisions_ = std::move(opened.mergedDecisions);
-    nonConflictingTargets_ = std::move(opened.nonConflictingTargets);
     launchFrames_ = std::move(opened.launchFrames);
     launchBlocks_ = std::move(opened.launchBlocks);
     publication_ = PublicationState(opened.history.launchId());

@@ -236,26 +236,6 @@ QString choice(const ChoicePreview &preview)
     }
 }
 
-QString batch(BatchNote note)
-{
-    switch (note) {
-    case BatchNote::Batch:
-        return QCoreApplication::translate(
-            "EngineText",
-            "Only the displayed non-conflicting changes in this file will be applied. Competing choices, "
-            "existing decisions, manual edits and uncertain passages are left alone.");
-    case BatchNote::StaleRevision:
-        return QCoreApplication::translate("EngineText", "The result changed. Preview the batch again.");
-    case BatchNote::FileNotEditable:
-        return QCoreApplication::translate("EngineText", "This file cannot apply non-conflicting changes.");
-    case BatchNote::NoEarlierVersion:
-        return QCoreApplication::translate(
-            "EngineText",
-            "The common earlier version is unavailable. Non-conflicting changes cannot be identified safely.");
-    }
-    return {};
-}
-
 QString wholeFile(WholeFileNote note)
 {
     switch (note) {

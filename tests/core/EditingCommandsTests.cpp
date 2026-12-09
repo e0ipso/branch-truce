@@ -182,13 +182,6 @@ void staleAmbiguousAndCancelledCommandsLeaveTextAndDecisionsUntouched()
     CHECK(applyChoice(stale, preview, true) == Transition::StaleRevision);
     expectUnchanged(stale, afterEdit);
 
-    auto missingEarlier = test_support::choiceFile();
-    const auto blocked = observe(missingEarlier);
-    const auto unavailable = previewNonConflicting(missingEarlier, blocked.id);
-    CHECK(unavailable.state == Transition::Blocked);
-    CHECK(applyNonConflicting(missingEarlier, unavailable, true) == Transition::Blocked);
-    expectUnchanged(missingEarlier, blocked);
-
     const std::string prefix = "manual prefix\n";
     auto combination = test_support::combinationFile(ChoiceScope::Line);
     CHECK(combination.editResult(1, {{0, 0}, prefix}) == Transition::Applied);
@@ -204,14 +197,6 @@ void staleAmbiguousAndCancelledCommandsLeaveTextAndDecisionsUntouched()
     altered.replacement += "undisplayed\n";
     CHECK(applyChoice(combination, altered, true) == Transition::PreviewChanged);
     expectUnchanged(combination, combinedBefore);
-
-    auto batch = test_support::batchFile();
-    CHECK(batch.editResult(1, {{0, 0}, prefix}) == Transition::Applied);
-    const auto batchPreview = previewNonConflicting(batch, batch.current().id, NonConflictingScope::Both);
-    const auto batchBefore = observe(batch);
-    CHECK(batchPreview.state == Transition::ConfirmationRequired && batchPreview.changes.size() == 2);
-    CHECK(applyNonConflicting(batch, batchPreview) == Transition::ConfirmationRequired);
-    expectUnchanged(batch, batchBefore);
 
     auto whole = test_support::choiceFile();
     CHECK(whole.editResult(1, {{0, 0}, prefix}) == Transition::Applied);

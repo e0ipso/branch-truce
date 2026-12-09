@@ -88,35 +88,6 @@ struct ChoicePreview {
                                           ChoiceAction action);
 Transition applyChoice(FileSession &file, const ChoicePreview &preview, bool confirmReplacement = false);
 
-enum class NonConflictingScope { Left, Right, Both };
-
-// What a non-conflicting batch preview offers, or why it offers nothing.
-enum class BatchNote { Batch, StaleRevision, FileNotEditable, NoEarlierVersion };
-
-struct NonConflictingChange {
-    std::vector<SourceAnchor> sources;
-    ByteRange result;
-    std::string before;
-    std::string replacement;
-    bool operator==(const NonConflictingChange &) const = default;
-};
-
-struct NonConflictingPreview {
-    Transition state = Transition::Blocked;
-    RevisionId revision = 0;
-    NonConflictingScope scope = NonConflictingScope::Both;
-    std::string path;
-    BatchNote note = BatchNote::FileNotEditable;
-    std::size_t skipped = 0;
-    std::vector<NonConflictingChange> changes;
-    ApplyToken apply;
-    bool operator==(const NonConflictingPreview &) const = default;
-};
-
-[[nodiscard]] NonConflictingPreview previewNonConflicting(const FileSession &file, RevisionId expected,
-                                                          NonConflictingScope scope = NonConflictingScope::Both);
-Transition applyNonConflicting(FileSession &file, const NonConflictingPreview &preview, bool confirm = false);
-
 // What a whole-file preview replaces, or why it cannot.
 enum class WholeFileNote { Replace, StaleRevision, NoCapturedSource, InvalidSide, SourceUnavailable };
 

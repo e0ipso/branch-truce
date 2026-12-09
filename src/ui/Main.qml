@@ -59,12 +59,6 @@ Kirigami.ApplicationWindow {
         const accepted = window.choices.previewChoice(selectedFile.fileId, selectedFile.currentRevision, target, action);
         window.previewRequested = accepted && window.choices.previewPending;
     }
-    function chooseNonConflicting(scope: int): void {
-        window.choices.cancel();
-        window.previewRequested = true;
-        const accepted = window.choices.previewNonConflicting(selectedFile.fileId, selectedFile.currentRevision, scope);
-        window.previewRequested = accepted && window.choices.previewPending;
-    }
     function chooseWholeFile(side: int): void {
         window.choices.cancel();
         window.previewRequested = true;
@@ -96,8 +90,6 @@ Kirigami.ApplicationWindow {
                     window.editRequested = preview.edit ? preview.editAt : -1;
                     window.choices.applyChoice(false);
                 }
-            } else if (scope === ChoicePreviewFlow.Scope.NonConflicting) {
-                nonConflictingDialog.open();
             } else {
                 wholeFileDialog.open();
             }
@@ -201,12 +193,6 @@ Kirigami.ApplicationWindow {
     }
     WholeFileDialog {
         id: wholeFileDialog
-        choices: window.choices
-        feedback: window.feedback
-        composing: comparison.inputMethodComposing
-    }
-    NonConflictingDialog {
-        id: nonConflictingDialog
         choices: window.choices
         feedback: window.feedback
         composing: comparison.inputMethodComposing
@@ -552,7 +538,6 @@ Kirigami.ApplicationWindow {
                             selectedFile: window.selectedFile
                             composing: comparison.inputMethodComposing
                             onSearchRequested: comparison.openSearch()
-                            onNonConflictingChosen: scope => window.chooseNonConflicting(scope)
                             onWholeFileChosen: side => window.chooseWholeFile(side)
                             onDiscardToStagedChosen: discardStagedDialog.ask(window.selectedFile.fileId,
                                 window.selectedFile.currentRevision)

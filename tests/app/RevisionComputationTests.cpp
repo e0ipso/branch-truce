@@ -81,7 +81,7 @@ FileSession provisional(const std::shared_ptr<Alignment> &algorithm)
 namespace {
 void addPreviewWorkerCases(test_support::Suite &suite)
 {
-    for (const int scope : {0, 1, 2})
+    for (const int scope : {0, 1})
         suite.run("preview work yields before publishing scope " + std::to_string(scope), [=] {
             QTemporaryDir dir;
             auto gate = std::make_shared<Gate>();
@@ -99,10 +99,8 @@ void addPreviewWorkerCases(test_support::Suite &suite)
                                     .source.contributionId;
             CHECK(scope == 0 ? choices->previewChoice(QString("choices"), QString::number(1),
                                                       QString::fromStdString(target), ChoicePreviewFlow::Action::Accept)
-                      : scope == 1 ? choices->previewNonConflicting(QString("choices"), QString::number(1),
-                                                                    ChoicePreviewFlow::NonConflicting::BothChanges)
-                                   : choices->previewWholeFile(QString("choices"), QString::number(1),
-                                                               ChoicePreviewFlow::Side::RightSide));
+                             : choices->previewWholeFile(QString("choices"), QString::number(1),
+                                                         ChoicePreviewFlow::Side::RightSide));
             progress(*gate);
             CHECK(choices->previewPending() && !choices->previewReady() && ready.empty());
             CHECK(choices->choicePreview().isEmpty() && choices->wholeFilePreview().isEmpty());

@@ -29,7 +29,6 @@ qt_add_qml_module(branch_truce_ui STATIC
         HandoffDialog.qml
         HandoffRow.qml
         WholeFileDialog.qml
-        NonConflictingDialog.qml
         ReplacementDialog.qml
         FileList.qml
         FileRow.qml

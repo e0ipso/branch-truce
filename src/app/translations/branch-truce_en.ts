@@ -85,20 +85,6 @@
 <context>
     <name>branch_truce::ChoicePreviewFlow</name>
     <message numerus="yes">
-        <source>%n eligible change(s)</source>
-        <translation>
-            <numerusform>%n eligible change</numerusform>
-            <numerusform>%n eligible changes</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
-        <source>%n other non-conflicting change(s) skipped</source>
-        <translation>
-            <numerusform>%n other non-conflicting change skipped</numerusform>
-            <numerusform>%n other non-conflicting changes skipped</numerusform>
-        </translation>
-    </message>
-    <message numerus="yes">
         <source>%n earlier decision(s) without a source scope are retained.</source>
         <translation>
             <numerusform>%n earlier decision without a source scope is retained.</numerusform>

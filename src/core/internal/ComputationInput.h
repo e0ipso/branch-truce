@@ -29,7 +29,6 @@ struct ComputationInput {
     Revision revision;
     std::optional<FileSnapshots> snapshots;
     ChoiceCatalogue choices;
-    std::vector<NonConflictingTarget> targets;
     LaunchFrames frames;
     std::size_t markerSize;
     bool editable;
@@ -40,7 +39,6 @@ struct ComputationInput {
           revision(file.current()),
           snapshots(file.snapshots() ? std::optional{*file.snapshots()} : std::nullopt),
           choices(file.catalogue()),
-          targets(file.nonConflictingTargets()),
           frames(file.planner().frames()),
           markerSize(file.planner().markerSize()),
           editable(file.support() == Support::Supported && !file.pendingAlignment())

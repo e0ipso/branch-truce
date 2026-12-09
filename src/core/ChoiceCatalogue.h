@@ -21,14 +21,6 @@ struct ChoiceTarget {
     bool operator==(const ChoiceTarget &) const = default;
 };
 
-// A change one side made against the earlier version that no change of the
-// other side competes with.
-struct NonConflictingTarget {
-    SourceAnchor earlier;
-    SourceAnchor source;
-    std::vector<std::string> decisions;
-};
-
 // Stable, immutable source scopes. A section groups the differing passages
 // between the two captured sides; its line decisions are shared with line
 // picks. `compare` aligns the left side with the right side. These are the
@@ -43,11 +35,15 @@ choiceTargets(const FileSnapshots &snapshots, const CorrespondenceAlgorithm &com
                                                   const std::vector<ChoiceTarget> &targets,
                                                   const CorrespondenceAlgorithm &compare);
 
-// Only exact, non-competing changes relative to an available earlier capture.
-// Decision IDs belong to the existing scoped-choice vocabulary.
-[[nodiscard]] std::vector<NonConflictingTarget> nonConflictingTargets(const FileSnapshots &snapshots,
-                                                                      const std::vector<ChoiceTarget> &choices,
-                                                                      const CorrespondenceAlgorithm &compare);
+// The scopes of each exact change one side made against an available earlier
+// capture that no change of the other side competes with: the earlier range,
+// then the side's range. Nothing chooses or decides them. Kept only for
+// recovery: the removed non-conflicting batches applied these changes, and an
+// edit inside one flags its anchor as hand edited, so recovery records name
+// these anchor IDs. A launch binds them so that such records still restore.
+// `compare` aligns the earlier version with each side.
+[[nodiscard]] std::vector<SourceAnchor> recordedChangeScopes(const FileSnapshots &snapshots,
+                                                             const CorrespondenceAlgorithm &compare);
 
 // The targets of one file, indexed once so lookups by contribution or by
 // section do not scan the whole list.

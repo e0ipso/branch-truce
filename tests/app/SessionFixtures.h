@@ -201,10 +201,6 @@ inline std::string nameOf(ChoiceAction action)
     }
     return "unknown action";
 }
-inline std::string nameOf(NonConflictingScope scope)
-{
-    return scope == NonConflictingScope::Left ? "left" : scope == NonConflictingScope::Right ? "right" : "both sides";
-}
 inline std::string nameOf(SourceSide side)
 {
     return side == SourceSide::Stage2 ? "left" : side == SourceSide::Stage3 ? "right" : "earlier";

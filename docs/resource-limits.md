@@ -76,11 +76,8 @@ only when its old worker terminates. Current files form the coalesced queue and
 up to 128 observers receive explicit completion, stale-input or refusal results.
 An algorithm that blocks can occupy its finite slot and delay shutdown.
 
-Non-conflicting batch planning admits 8192 targets, 32 MiB of charged candidate
-storage and 4000000 units of identifier/text work. Accepted ranges, collisions and
-duplicate changes use indexes; admission failure returns `ResourceLimit` without
-partial edits. Ambiguous copied-marker analysis shares a 4000000 comparison budget.
-Exhaustion keeps unproved separator-like lines outstanding as markers.
+Ambiguous copied-marker analysis shares a 4000000 comparison budget. Exhaustion
+keeps unproved separator-like lines outstanding as markers.
 
 ## Typing and scrolling in highlighted panes
 

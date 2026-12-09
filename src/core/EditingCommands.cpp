@@ -22,13 +22,6 @@ ChoicePreview previewChoice(const FileSession &file, RevisionId expected, const 
     });
 }
 
-NonConflictingPreview previewNonConflicting(const FileSession &file, RevisionId expected, NonConflictingScope scope)
-{
-    return withinMemory([&]() -> NonConflictingPreview {
-        return detail::planNonConflicting(input(file), file.nonConflictingTargets(), expected, scope);
-    });
-}
-
 WholeFilePreview previewWholeFile(const FileSession &file, RevisionId expected, SourceSide side)
 {
     return withinMemory([&]() -> WholeFilePreview { return detail::planWholeFile(input(file), expected, side); });
@@ -55,13 +48,6 @@ Transition applyChoice(FileSession &file, const ChoicePreview &preview, bool con
     return applyPreview(file, preview, confirmReplacement, [&](const auto &input) {
         return detail::planChoice(input, file.planner(), file.markers(), preview.revision, preview.target,
                                   preview.action);
-    });
-}
-
-Transition applyNonConflicting(FileSession &file, const NonConflictingPreview &preview, bool confirm)
-{
-    return applyPreview(file, preview, confirm, [&](const auto &input) {
-        return detail::planNonConflicting(input, file.nonConflictingTargets(), preview.revision, preview.scope);
     });
 }
 

@@ -349,8 +349,7 @@ QJsonObject snapshot()
                                 "pendingInput", "recoveryState", "supportDetail"})
             state[key] = value(app->selectedFile->property(key));
         state["decorationPending"] = value(app->editor->property("decorationPending"));
-        for (const auto *key :
-             {"previewPending", "previewReady", "choicePreview", "nonConflictingPreview", "wholeFilePreview"})
+        for (const auto *key : {"previewPending", "previewReady", "choicePreview", "wholeFilePreview"})
             state[key] = value(app->previews->property(key));
         if (auto *comparison = app->selectedFile->property("comparison").value<QObject *>()) {
             for (const auto *key : {"passages", "markerBlocks"}) state[key] = value(comparison->property(key));
