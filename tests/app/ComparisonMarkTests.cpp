@@ -79,10 +79,11 @@ void addGutterMarkCases(Group &scenes)
             });
             CHECK(paintedGlyphs(fixture, pane, glyphs).unmarked == 0);
         };
-        // At launch every region is undecided; the right source's extra line is a gap in the result.
-        expect("stage2", {});
-        expect("result", {"changed", "removed"});
-        expect("stage3", {"changed", "added"});
+        // With no earlier version every section is a Git conflict, so at launch each undecided
+        // range takes the conflict kind in all panes; the right source's extra line is a gap in the result.
+        expect("stage2", {"conflict"});
+        expect("result", {"conflict", "removed"});
+        expect("stage3", {"conflict"});
         auto *slot = fixture.item("resultGutterMarkerSlot");
         int gapGlyphs = 0;
         for (auto *glyph : slot->childItems()) {
