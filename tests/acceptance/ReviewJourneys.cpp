@@ -750,6 +750,157 @@ void readingAidsKeepTheWork(Sandbox &sandbox)
     QGuiApplication::clipboard()->clear();
     checkOffline(scene);
 }
+
+// --- Result row actions resolve each Git conflict ------------------------------------------
+
+// Two Git conflicts, on line 2 and on line 8, far enough apart for Git to keep them separate, and a
+// line 12 only the right side changed, which Git merges without a conflict.
+constexpr char ledgerBase[] =
+    "top\nbase one\nkeep a\nkeep b\nkeep c\nkeep d\nkeep e\nbase two\nkeep f\nkeep g\nkeep h\nmerged base\nend\n";
+constexpr char ledgerLeft[] =
+    "top\nleft one\nkeep a\nkeep b\nkeep c\nkeep d\nkeep e\nleft two\nkeep f\nkeep g\nkeep h\nmerged base\nend\n";
+constexpr char ledgerRight[] =
+    "top\nright one\nkeep a\nkeep b\nkeep c\nkeep d\nkeep e\nright two\nkeep f\nkeep g\nkeep h\nmerged right\nend\n";
+constexpr char ledgerGap[] = "keep a\nkeep b\nkeep c\nkeep d\nkeep e\n";
+constexpr char ledgerTail[] = "keep f\nkeep g\nkeep h\nmerged right\nend\n";
+
+QByteArray ledgerResult(const QByteArray &first, const QByteArray &second)
+{
+    return "top\n" + first + ledgerGap + second + ledgerTail;
+}
+const QByteArray ledgerFirstConflict("<<<<<<< HEAD\nleft one\n=======\nright one\n>>>>>>> side\n");
+const QByteArray ledgerSecondConflict("<<<<<<< HEAD\nleft two\n=======\nright two\n>>>>>>> side\n");
+
+// The stepper, the file row's status and its summary give the same count as the file's progress.
+void expectConflictsLeft(Scene &scene, qulonglong count)
+{
+    CHECK(scene.progress().conflicts == count);
+    const auto row = rowText(scene, "ledger.txt");
+    expectContains(row, QStringLiteral("Conflicts left: %1.").arg(count), "file summary count");
+    if (count == 0) {
+        expectText(scene.text("undecidedCounter"), "No conflicts to step through", "stepper count");
+        expectContains(row, "Ready to mark resolved", "file status");
+        return;
+    }
+    const auto left = count == 1 ? QStringLiteral("1 conflict left") : QStringLiteral("%1 conflicts left").arg(count);
+    expectText(scene.text("undecidedCounter"), left, "stepper count");
+    expectContains(row, left, "file status");
+}
+
+// How many visible items under the window carry a name with this prefix.
+int visibleNamed(Scene &scene, const QString &prefix)
+{
+    int count = 0;
+    const std::function<void(QQuickItem *)> walk = [&](QQuickItem *item) {
+        if (!item || !item->isVisible()) return;
+        if (item->objectName().startsWith(prefix)) ++count;
+        for (auto *child : item->childItems()) walk(child);
+    };
+    walk(scene.window()->contentItem());
+    return count;
+}
+
+void resultActionsResolveEachGitConflict(Sandbox &sandbox)
+{
+    Repository repo(
+        {{"ledger.txt", QByteArray(ledgerBase), QByteArray(ledgerLeft), QByteArray(ledgerRight), std::nullopt}});
+    Scene scene(sandbox, repo);
+    auto &app = scene.app();
+    clickFile(scene, "ledger.txt");
+    const auto region = [&](const char *label) { return scene.regionFor(QString::fromUtf8(label)); };
+    const auto firstLeft = region("Left section, lines 2–2");
+    const auto firstRight = region("Right section, lines 2–2");
+    const auto secondLeft = region("Left section, lines 8–8");
+    const auto secondRight = region("Right section, lines 8–8");
+    const auto named = [](const char *prefix, const QString &id) { return (prefix + id).toUtf8(); };
+    const auto shown = [&] { return scene.text("resultText").toUtf8(); };
+
+    // Only Git's two conflicts take choices; the line Git merged has none and stays merged.
+    const auto launched = ledgerResult(ledgerFirstConflict, ledgerSecondConflict);
+    CHECK(shown() == launched);
+    for (const auto &each : scene.regions())
+        CHECK(each.section == firstLeft.section || each.section == secondLeft.section);
+    CHECK(visibleNamed(scene, "resultUseLeft-") == 2 && visibleNamed(scene, "resultEdit-") == 2);
+    CHECK(visibleNamed(scene, "resultResolved-") == 0);
+    expectConflictsLeft(scene, 2);
+
+    // Use left on the first conflict's Result row takes the left text and declines the right.
+    scene.click(named("resultUseLeft-", firstLeft.id).constData());
+    CHECK(test_support::commandResult(app, true));
+    CHECK(shown() == ledgerResult("left one\n", ledgerSecondConflict));
+    CHECK(region("Left section, lines 2–2").state == QStringLiteral("accepted"));
+    CHECK(region("Right section, lines 2–2").state == QStringLiteral("ignored"));
+    CHECK(region("Left section, lines 8–8").state == QStringLiteral("undecided"));
+    const auto band = named("resultResolvedLabel-", firstLeft.section);
+    expectText(scene.text(band.constData()), "Resolved: main", "first band");
+    expectConflictsLeft(scene, 1);
+    const auto usedLeft = work(scene, "ledger.txt");
+
+    // Change offers the actions again; Use right re-resolves the conflict in one undo step.
+    scene.click(named("resultChange-", firstLeft.section).constData());
+    scene.click(named("resultUseRight-", firstRight.id).constData());
+    CHECK(test_support::commandResult(app, true));
+    CHECK(shown() == ledgerResult("right one\n", ledgerSecondConflict));
+    CHECK(region("Left section, lines 2–2").state == QStringLiteral("ignored"));
+    CHECK(region("Right section, lines 2–2").state == QStringLiteral("accepted"));
+    expectText(scene.text(band.constData()), "Resolved: side", "changed band");
+    expectConflictsLeft(scene, 1);
+    scene.click("undoCommand");
+    CHECK(test_support::commandResult(app, true));
+    CHECK(work(scene, "ledger.txt") == usedLeft);
+    expectText(scene.text(band.constData()), "Resolved: main", "band after undo");
+
+    // The band's Undo reopens the conflict with its Result actions.
+    scene.click(named("resultUndo-", firstLeft.section).constData());
+    CHECK(test_support::commandResult(app, true));
+    CHECK(shown() == launched);
+    CHECK(region("Left section, lines 2–2").state == QStringLiteral("undecided"));
+    CHECK(visibleNamed(scene, "resultResolved-") == 0);
+    CHECK(scene.item(named("resultUseLeft-", firstLeft.id).constData())->isVisible());
+    expectConflictsLeft(scene, 2);
+
+    // Edit puts the cursor in the conflict and changes no text or decision.
+    scene.click(named("resultEdit-", secondLeft.id).constData());
+    CHECK(test_support::commandResult(app, true));
+    auto *editor = scene.item("resultText");
+    settleFor("cursor in the second conflict", [&] { return editor->hasActiveFocus(); });
+    const auto cursor = editor->property("cursorPosition").toInt();
+    const auto conflictStart = QString::fromUtf8("top\n" + ledgerFirstConflict + ledgerGap).size();
+    CHECK(cursor >= conflictStart && cursor <= conflictStart + QString::fromUtf8(ledgerSecondConflict).size());
+    CHECK(shown() == launched);
+    expectConflictsLeft(scene, 2);
+
+    // Both, right first, previews the order; applying it labels the band with that order.
+    scene.click(named("resultUseLeft-", firstLeft.id).constData());
+    CHECK(test_support::commandResult(app, true));
+    scene.click(named("resultBoth-", secondLeft.id).constData());
+    scene.click(named("resultBothRightFirst-", secondLeft.id).constData());
+    clickDialogButton(scene, "replacementDialog", "Apply choice");
+    CHECK(test_support::commandResult(app, true));
+    const auto resolved = ledgerResult("left one\n", "right two\nleft two\n");
+    CHECK(shown() == resolved);
+    CHECK(region("Left section, lines 8–8").state == QStringLiteral("accepted"));
+    CHECK(region("Right section, lines 8–8").state == QStringLiteral("accepted"));
+    expectText(scene.text(named("resultResolvedLabel-", secondRight.section).constData()), "Both: side, then main",
+               "ordered band");
+    expectConflictsLeft(scene, 0);
+
+    // With every conflict resolved, Mark resolved writes and stages the result without asking.
+    bool asked = false;
+    QObject watcher;
+    QObject::connect(app.commands(), &FileCommands::resolutionChanged, &watcher,
+                     [&] { asked = asked || app.commands()->resolutionConfirmation(); });
+    scene.click("markResolved");
+    waitFor(
+        "the resolution of ledger.txt", [&] { return scene.progress().resolved; },
+        [&] { return "message=" + app.feedback()->message().toStdString(); });
+    CHECK(!asked && !app.commands()->resolutionConfirmation());
+    CHECK(readFile(repo.path("ledger.txt")) == resolved);
+    CHECK(!repo.unmerged("ledger.txt"));
+    const auto staged = repo.git({"ls-files", "-s", "--", "ledger.txt"});
+    CHECK(staged.startsWith("100644 " + repo.git({"hash-object", "--", "ledger.txt"}).trimmed() + " 0\t"));
+    checkOffline(scene);
+}
 } // namespace
 
 void addReviewJourneys(JourneySuite &suite)
@@ -766,6 +917,9 @@ void addReviewJourneys(JourneySuite &suite)
         scopedChoicesShareOneHistory);
     add("PRD.md:41 PRD.md:49 typing in an accepted line marks its region manual until a choice replaces it",
         typingMarksTheRegionManual);
+    add("PRD.md:129 PRD.md:131 Result row actions resolve each Git conflict, the band offers Change and Undo, and "
+        "Mark resolved needs no confirmation",
+        resultActionsResolveEachGitConflict);
     add("PRD.md:135 PRD.md:153 Save keeps an app-only draft and Mark resolved without a prior Save confirms, writes "
         "and resolves",
         saveKeepsAnAppOnlyDraftAndMarkResolvedPublishes);
