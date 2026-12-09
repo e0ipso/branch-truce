@@ -343,15 +343,23 @@ void reselectingTheLaunchedPathOffersLeave(Sandbox &sandbox)
     Repository repo({chosenByHand("launched.txt"), chosenByHand("other.txt")});
     Scene scene(sandbox, repo);
     auto &app = scene.app();
+    // One waiting notice: the attach message about the selected path stays hidden beside it.
     const auto waitingShown = [&] {
         return scene.item("mergetoolHolding")->isVisible() && scene.item("leaveMergetool")->isVisible()
-            && !scene.item("mergetoolWait")->isVisible();
+            && !scene.item("mergetoolWait")->isVisible() && !scene.item("commandMessage")->isVisible();
     };
+    const QString attachText("Git is waiting on launched.txt. Mark resolved hands it back, or leave it unresolved.");
     clickFile(scene, "launched.txt");
     const auto launchBytes = readFile(repo.path("launched.txt"));
     auto parent = startMergetool(sandbox, repo, {"launched.txt"});
     waitForGitToLaunch(scene, "launched.txt");
     settleFor("waiting state on the selected launched path", waitingShown);
+    expectText(app.feedback()->message(), attachText, "attach message");
+    CHECK(app.feedback()->subjectFileId() == fileId("launched.txt"));
+    CHECK(scene.item("mergetoolHolding")->property("type").toInt() == 0); // Kirigami.MessageType.Information
+    const auto waitingTexts = shownTexts(scene);
+    if (waitingTexts.contains(attachText))
+        throw std::runtime_error("attach message shown beside the waiting notice: " + waitingTexts.toStdString());
 
     // Git is not waiting on the other file, so it has no Leave control.
     clickFile(scene, "other.txt");
@@ -375,6 +383,82 @@ void reselectingTheLaunchedPathOffersLeave(Sandbox &sandbox)
     CHECK(readFile(repo.path("launched.txt")) == launchBytes);
     CHECK(repo.unmerged("launched.txt") && repo.unmerged("other.txt"));
     settleFor("leave control gone after leaving", [&] { return !scene.item("leaveMergetool")->isVisible(); });
+    checkOffline(scene);
+}
+
+// With another file selected when Git attaches, the attach message is the one waiting notice: it
+// names the path Git waits on. Selecting that path shows the path's own notice in its place.
+void attachMessageNamesThePathFromAnotherFile(Sandbox &sandbox)
+{
+    Repository repo({chosenByHand("launched.txt"), chosenByHand("other.txt")});
+    Scene scene(sandbox, repo);
+    auto &app = scene.app();
+    clickFile(scene, "other.txt");
+    auto parent = startMergetool(sandbox, repo, {"launched.txt"});
+    waitForGitToLaunch(scene, "launched.txt");
+    waitFor(
+        "the named attach message on the other file", [&] { return scene.item("commandMessage")->isVisible(); },
+        mergetoolState(scene));
+    expectText(scene.text("commandMessage"),
+               QStringLiteral("Git is waiting on launched.txt. Mark resolved hands it back, or leave it unresolved."),
+               "named attach message");
+    CHECK(app.feedback()->subjectFileId() == fileId("launched.txt"));
+    CHECK(scene.item("commandMessage")->property("type").toInt() == 0); // Kirigami.MessageType.Information
+    CHECK(!scene.item("mergetoolHolding")->isVisible() && !scene.item("leaveMergetool")->isVisible());
+
+    clickFile(scene, "launched.txt");
+    settleFor("one waiting notice on the launched path", [&] {
+        return scene.item("mergetoolHolding")->isVisible() && scene.item("leaveMergetool")->isVisible()
+            && !scene.item("commandMessage")->isVisible();
+    });
+    if (shownTexts(scene).contains(QStringLiteral("Git is waiting on launched.txt.")))
+        throw std::runtime_error("attach message shown beside the waiting notice: " + shownTexts(scene).toStdString());
+
+    scene.click("leaveMergetool");
+    waitForGitToExit(scene, *parent);
+    CHECK(parent->exitStatus() == QProcess::NormalExit && parent->exitCode() != 0);
+    CHECK(repo.unmerged("launched.txt") && repo.unmerged("other.txt"));
+    checkOffline(scene);
+}
+
+// After Git stages a path resolved in the window, it launches the next one. The window follows Git
+// to that path and shows one waiting notice for it, with no message about staging.
+void markResolvedFollowsGitToTheNextPath(Sandbox &sandbox)
+{
+    Repository repo({chosenByHand("first.txt"), chosenByHand("second.txt")});
+    Scene scene(sandbox, repo);
+    auto &app = scene.app();
+    clickFile(scene, "first.txt");
+    auto parent = startMergetool(sandbox, repo, {"first.txt", "second.txt"});
+    waitForGitToLaunch(scene, "first.txt");
+    settleFor("waiting notice on the first path", [&] { return scene.item("mergetoolHolding")->isVisible(); });
+
+    markResolvedByMouse(scene);
+    waitForGitToLaunch(scene, "second.txt");
+    CHECK(!repo.unmerged("first.txt") && repo.unmerged("second.txt"));
+    waitFor(
+        "the selection to follow Git to second.txt", [&] { return app.selection()->fileId() == fileId("second.txt"); },
+        mergetoolState(scene));
+    settleFor("one waiting notice on the next path", [&] {
+        return scene.text("selectedPath") == QStringLiteral("second.txt") && scene.item("mergetoolHolding")->isVisible()
+            && scene.item("leaveMergetool")->isVisible() && !scene.item("mergetoolWait")->isVisible()
+            && !scene.item("commandMessage")->isVisible();
+    });
+    CHECK(scene.item("mergetoolHolding")->property("type").toInt() == 0); // Kirigami.MessageType.Information
+    const auto nextTexts = shownTexts(scene);
+    if (nextTexts.contains(QStringLiteral("Git will stage this path"))
+        || nextTexts.contains(QStringLiteral("Parent staging is not assigned"))
+        || nextTexts.contains(QStringLiteral("Git is waiting on second.txt.")))
+        throw std::runtime_error("stale or repeated mergetool message: " + nextTexts.toStdString());
+    expectContains(rowText(scene, "first.txt"), "Resolved", "staged file status");
+
+    markResolvedByMouse(scene);
+    waitForGitToExit(scene, *parent);
+    CHECK(parent->exitStatus() == QProcess::NormalExit && parent->exitCode() == 0);
+    CHECK(!repo.unmerged("first.txt") && !repo.unmerged("second.txt"));
+    waitFor("the staged second resolution", [&] { return app.files()->resolvedFiles() == 2; }, mergetoolState(scene));
+    if (shownTexts(scene).contains(QStringLiteral("Git will stage this path")))
+        throw std::runtime_error("staging message after Git staged the path: " + shownTexts(scene).toStdString());
     checkOffline(scene);
 }
 // Git launched a file over the line limit that the user has not loaded. The window holds the file
@@ -731,6 +815,12 @@ void addHandoffJourneys(JourneySuite &suite)
         resolvedHandoffDropsTheWaitingText);
     add("clicking the launched path again after Git attached shows the waiting state and Leave unresolved",
         reselectingTheLaunchedPathOffersLeave);
+    add("with another file selected, the git mergetool attach message names the launched path, and selecting that "
+        "path leaves one waiting notice",
+        attachMessageNamesThePathFromAnotherFile);
+    add("Mark resolved in a multi-path git mergetool run selects the path Git launches next and shows one waiting "
+        "notice",
+        markResolvedFollowsGitToTheNextPath);
     add("a large file Git launched before it was loaded offers Leave unresolved, which releases Git",
         heldBackLargeFileOffersLeave);
     add("PRD.md:155 interrupting git mergetool keeps a saved draft from Git and the next window restores it",

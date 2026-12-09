@@ -255,16 +255,12 @@ void markDiff3(const ParentRepository &repo, const LargeConflict &large)
     CHECK(markers.contains("\n<<<<<<< ") && markers.contains("\n||||||| ") && markers.contains("\n>>>>>>> "));
 }
 
-// Git waits on the large path, but the window holds the file back, so the waiter stays unassigned
-// until the user loads it. Then it takes the right side, marks it resolved and Git stages it.
-void resolveLargeFile(Application &controller, const ParentRepository &repo, ParentProcess &parent,
-                      const LargeConflict &large)
+// Git waits on the large path, but the window holds the file back, so the waiter stays unassigned.
+// The user loads it, takes the right side and marks it resolved, and Git stages it.
+void loadAndResolveLargeFile(Application &controller, const ParentRepository &repo, ParentProcess &parent,
+                             const LargeConflict &large)
 {
     const auto &path = large.path;
-    pump([&] { return controller.mergetoolSession()->hasWaiter(path); },
-         QStringLiteral("no waiter | ") + controller.feedback()->message());
-    CHECK(controller.feedback()->message()
-          == QStringLiteral("Git is waiting on large.txt. Load the large file to resolve it, or leave it unresolved."));
     CHECK(opened(controller, path).support() == Support::LargeFile);
     CHECK(controller.mergetool()->parentSessionActive() && controller.mergetoolSession()->blocks(path));
     CHECK(!controller.mergetoolSession()->waitingOn(path) && controller.mergetoolSession()->waitingPath().isEmpty());
@@ -286,6 +282,17 @@ void resolveLargeFile(Application &controller, const ParentRepository &repo, Par
     CHECK(readFile(repo.path(QString::fromLatin1(path))) == large.theirs);
     CHECK(repo.stagedObject("notes.txt") == repo.notesObject);
     CHECK(!controller.mergetoolSession()->hasWaiter(path));
+}
+
+// Git launches the large path first. Its attach message names the path and says to load it.
+void resolveLargeFile(Application &controller, const ParentRepository &repo, ParentProcess &parent,
+                      const LargeConflict &large)
+{
+    pump([&] { return controller.mergetoolSession()->hasWaiter(large.path); },
+         QStringLiteral("no waiter | ") + controller.feedback()->message());
+    CHECK(controller.feedback()->message()
+          == QStringLiteral("Git is waiting on large.txt. Load the large file to resolve it, or leave it unresolved."));
+    loadAndResolveLargeFile(controller, repo, parent, large);
 }
 
 }
@@ -875,6 +882,11 @@ int main(int argc, char **argv)
                 + " | waiting=" + QString::fromLatin1(controller.mergetoolSession()->waitingPath()));
         const auto object = repo.objectOf(expected);
         CHECK(repo.stagedObject("alpha.txt") == object);
+        // alpha.txt was still selected, so the window follows Git to beta.txt, and no command
+        // message describes the staging.
+        CHECK(controller.selection()->fileId() == beta);
+        CHECK(!controller.feedback()->message().contains(QStringLiteral("Git will stage this path")));
+        CHECK(!controller.feedback()->message().contains(QStringLiteral("Parent staging is not assigned")));
         // beta.txt has no offer, and with nothing in flight nothing can release or acknowledge it.
         waitIdle(controller, QStringLiteral("after the alpha.txt acknowledgment"));
         CHECK(parentBlocked(*parent, controller, "beta.txt") && !opened(controller, "beta.txt").facts().resolved);
@@ -892,6 +904,122 @@ int main(int argc, char **argv)
         pump([&] { return opened(controller, "beta.txt").facts().resolved; }, controller.feedback()->message());
         CHECK(repo.stagedObject("beta.txt") == object && repo.stagedObject("alpha.txt") == object);
         CHECK(repo.stagedObject("notes.txt") == repo.notesObject);
+    });
+
+    suite.run("a file the user selects after Mark resolved stays selected when Git launches the next path", [] {
+        ParentRepository repo(launcherBinary,
+                              {conflict("alpha.txt", "alpha launch\n"), conflict("beta.txt", "beta launch\n"),
+                               conflict("other.txt", "other launch\n")});
+        ScopedEnvironment environment(repo.environment);
+        Application controller{test_support::windowConfig()};
+        openController(controller, repo);
+        auto parent = startParent(repo, ParentRepository::GatedTool, {"alpha.txt", "beta.txt"});
+        waitForWaiter(controller, "alpha.txt");
+        editDraft(controller, "alpha.txt", QStringLiteral("alpha result\n"));
+        CHECK(controller.commands()->markResolved(select(controller, "alpha.txt"), revisionOf(controller, "alpha.txt"),
+                                                  true));
+        pump([&] { return repo.exits() == "alpha.txt 0\n"; }, controller.feedback()->message());
+        // The gate holds Git before it stages alpha.txt, and the user picks another file meanwhile.
+        const auto other = select(controller, "other.txt");
+        repo.release();
+        pump(
+            [&] {
+                return opened(controller, "alpha.txt").facts().resolved
+                    && controller.mergetoolSession()->waitingPath() == "beta.txt";
+            },
+            controller.feedback()->message()
+                + " | waiting=" + QString::fromLatin1(controller.mergetoolSession()->waitingPath()));
+        CHECK(controller.selection()->fileId() == other);
+        CHECK(!controller.feedback()->message().contains(QStringLiteral("Git will stage this path")));
+        editDraft(controller, "beta.txt", QStringLiteral("beta result\n"));
+        CHECK(controller.commands()->markResolved(select(controller, "beta.txt"), revisionOf(controller, "beta.txt"),
+                                                  true));
+        pump([&] { return repo.exits() == "alpha.txt 0\nbeta.txt 0\n"; }, controller.feedback()->message());
+        repo.release();
+        waitParent(*parent, 0, controller.feedback()->message());
+        pump([&] { return opened(controller, "beta.txt").facts().resolved; }, controller.feedback()->message());
+        CHECK(repo.unmerged("other.txt"));
+    });
+
+    // Git launches the next path while the window still checks whether Git staged the previous
+    // one, so the launched path waits without the parent staging until that check ends.
+    suite.run("a path Git launched before the previous hand-back is confirmed refuses Mark resolved as launched", [] {
+        ParentRepository repo(launcherBinary,
+                              {conflict("alpha.txt", "alpha launch\n"), conflict("beta.txt", "beta launch\n")});
+        ScopedEnvironment environment(repo.environment);
+        // Open until close, so everything before the hand-back runs Git through it unchanged.
+        GitGate gate("alpha.txt");
+        Application controller{test_support::windowConfig(gate.executable())};
+        // Runs before the controller goes, so its tasks never wait on a held call.
+        const auto releaseGate = qScopeGuard([&gate] {
+            gate.open();
+            gate.releaseAll();
+        });
+        openController(controller, repo);
+        auto parent = startParent(repo, ParentRepository::GatedTool, {"alpha.txt", "beta.txt"});
+        waitForWaiter(controller, "alpha.txt");
+        editDraft(controller, "alpha.txt", QStringLiteral("alpha result\n"));
+        CHECK(controller.commands()->markResolved(select(controller, "alpha.txt"), revisionOf(controller, "alpha.txt"),
+                                                  true));
+        pump([&] { return repo.exits() == "alpha.txt 0\n"; }, controller.feedback()->message());
+        // From here every index check of alpha.txt waits at the gate, so the offer stays held. Git is
+        // released only once a check is held: the window runs one check at a time, so none that
+        // passed the gate earlier can see Git's staging.
+        gate.close(QStringLiteral("ls-files"));
+        pump([&] { return !gate.held().isEmpty(); }, QStringLiteral("no acknowledgment check reached the gate"));
+        repo.release();
+        pump([&] { return controller.mergetoolSession()->hasWaiter("beta.txt"); },
+             controller.feedback()->message() + QStringLiteral(" | Git did not launch beta.txt"));
+        for (const auto &call : gate.held()) CHECK(gate.arguments(call).contains("ls-files --stage -z -- alpha.txt"));
+        CHECK(controller.mergetoolSession()->waitingPath().isEmpty());
+        CHECK(controller.selection()->fileId() == QString::fromLatin1(QByteArray("alpha.txt").toHex()));
+        const auto beta = select(controller, "beta.txt");
+        CHECK(controller.mergetool()->waitingUnassigned() && !controller.mergetool()->waiting());
+        CHECK(!controller.commands()->markResolved(beta, revisionOf(controller, "beta.txt"), true));
+        CHECK(controller.feedback()->message()
+              == QStringLiteral(
+                  "Git launched this path. Try again once Git has staged the earlier path. It is not resolved."));
+        CHECK(parentBlocked(*parent, controller, "beta.txt"));
+
+        gate.open();
+        gate.releaseAll();
+        pump([&] { return controller.mergetoolSession()->waitingPath() == "beta.txt"; },
+             controller.feedback()->message() + QStringLiteral(" | beta.txt not assigned after the check"));
+        CHECK(opened(controller, "alpha.txt").facts().resolved && !repo.unmerged("alpha.txt"));
+        CHECK(controller.selection()->fileId() == beta);
+        editDraft(controller, "beta.txt", QStringLiteral("beta result\n"));
+        CHECK(controller.commands()->markResolved(beta, revisionOf(controller, "beta.txt"), true));
+        pump([&] { return repo.exits() == "alpha.txt 0\nbeta.txt 0\n"; }, controller.feedback()->message());
+        repo.release();
+        waitParent(*parent, 0, controller.feedback()->message());
+        pump([&] { return opened(controller, "beta.txt").facts().resolved; }, controller.feedback()->message());
+    });
+
+    // A large file Git launches next cannot take the parent staging until the user loads it, but it
+    // is still the path Git waits on, so the window selects it.
+    suite.run("Mark resolved selects a large next path that is not loaded, and its load hands it to Git", [] {
+        const LargeConflict large;
+        ParentRepository repo(launcherBinary, {conflict("alpha.txt", "alpha launch\n"), large.conflict()});
+        markDiff3(repo, large);
+        ScopedEnvironment environment(repo.environment);
+        Application controller{test_support::windowConfig()};
+        openController(controller, repo);
+        auto parent = startParent(repo, ParentRepository::Tool, {"alpha.txt", "large.txt"});
+        waitForWaiter(controller, "alpha.txt");
+        editDraft(controller, "alpha.txt", QStringLiteral("alpha result\n"));
+        CHECK(controller.commands()->markResolved(select(controller, "alpha.txt"), revisionOf(controller, "alpha.txt"),
+                                                  true));
+        const auto largeId = QString::fromLatin1(large.path.toHex());
+        pump(
+            [&] {
+                return controller.mergetoolSession()->hasWaiter(large.path)
+                    && controller.selection()->fileId() == largeId;
+            },
+            controller.feedback()->message() + QStringLiteral(" | selected=") + controller.selection()->fileId());
+        CHECK(opened(controller, "alpha.txt").facts().resolved && !repo.unmerged("alpha.txt"));
+        CHECK(opened(controller, large.path).support() == Support::LargeFile);
+        CHECK(controller.mergetoolSession()->waitingPath().isEmpty());
+        loadAndResolveLargeFile(controller, repo, *parent, large);
     });
 
     suite.run("an external monitor configured during the wait keeps the parent blocked instead of releasing it", [] {
