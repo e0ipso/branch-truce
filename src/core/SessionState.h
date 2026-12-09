@@ -109,10 +109,14 @@ public:
     // source content, not a marker.
     [[nodiscard]] const MarkerScan &markers() const noexcept { return *current().markers; }
     // The result ranges of the unresolved Git conflicts, in byte order. Each
-    // recognized block or orphan marker is one. Outside the blocks of the
-    // current result, so is each conflict with an undecided decision, at its
-    // sections' mapped result text: the sections one launch block held, whose
-    // markers were edited away, or a section of a result without markers.
+    // recognized block is one. Outside the blocks of the current result, a
+    // launch block whose markers were edited away, fully or in part, is one
+    // while orphan marker lines or undecided decisions of it remain, at those
+    // lines and its undecided sections' mapped result text. An orphan line
+    // belongs to the launch block whose sections' mapped text holds it or
+    // touches it, directly or through other orphan lines in marker order.
+    // Each other orphan line is one, and so is each section with an undecided
+    // decision outside every launch block, as in a result without markers.
     [[nodiscard]] std::vector<ByteRange> conflictRegions() const;
     // The unresolved Git conflicts of the current result, from one scan, so
     // that the count and the conflict stepper's stops cannot drift apart.

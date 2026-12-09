@@ -180,6 +180,43 @@ std::optional<std::size_t> capturedMarkerSize(const FileSnapshots *snapshots)
     return attribute == attributes.end() ? std::optional{kDefaultConflictMarkerSize}
                                          : conflictMarkerSize(attribute->second);
 }
+
+// The launch block each orphan marker line came from, if any. `extents` holds
+// the mapped result text of each launch block's sections. A block owns the
+// orphan lines inside that text, and the ones that touch its edges directly or
+// through other orphan lines in Git's marker order, so the begin and separator
+// lines left by a deleted end marker stay with their block.
+std::vector<std::optional<std::size_t>> orphanBlocks(const std::vector<MarkerLine> &orphans,
+                                                     const std::map<std::size_t, ByteRange> &extents)
+{
+    std::vector<std::optional<std::size_t>> owners(orphans.size());
+    for (const auto &[block, extent] : extents) {
+        for (std::size_t i = 0; i < orphans.size(); ++i)
+            if (!owners[i] && orphans[i].bytes.begin >= extent.begin && orphans[i].bytes.end <= extent.end)
+                owners[i] = block;
+        auto edge = extent.begin;
+        std::optional<MarkerKind> after;
+        for (auto i = orphans.size(); i-- > 0;) {
+            const auto &orphan = orphans[i];
+            if (orphan.bytes.end > edge) continue;
+            if (orphan.bytes.end < edge || owners[i] || (after && orphan.kind >= *after)) break;
+            owners[i] = block;
+            edge = orphan.bytes.begin;
+            after = orphan.kind;
+        }
+        edge = extent.end;
+        std::optional<MarkerKind> before;
+        for (std::size_t i = 0; i < orphans.size(); ++i) {
+            const auto &orphan = orphans[i];
+            if (orphan.bytes.begin < edge) continue;
+            if (orphan.bytes.begin > edge || owners[i] || (before && orphan.kind <= *before)) break;
+            owners[i] = block;
+            edge = orphan.bytes.end;
+            before = orphan.kind;
+        }
+    }
+    return owners;
+}
 }
 
 FileSession::FileSession(std::string id, std::string path, Draft initial, FileLaunch options)
@@ -376,53 +413,81 @@ FileSession::Conflicts FileSession::conflicts() const
     const auto &scan = markers();
     auto &regions = result.regions;
     for (const auto &block : scan.blocks) regions.push_back({block.begin.bytes.begin, block.end.bytes.end});
-    for (const auto &orphan : scan.orphans) regions.push_back(orphan.bytes);
     DecisionIds open;
     for (const auto &[id, decision] : current().draft.decisions)
         if (decision.value == DecisionValue::Undecided && !mergedDecisions_->contains(id)) open.insert(id);
+    // A block in the current result holding a section is already one conflict.
+    std::set<std::string, std::less<>> held;
+    if (!scan.blocks.empty() && (!open.empty() || !scan.orphans.empty()))
+        for (const auto &section : markerSections()) held.insert(section.sections.begin(), section.sections.end());
+    const auto *mapping = correspondence();
+    const auto mapped = [&](const ChoiceTarget &target) -> std::optional<ByteRange> {
+        const auto *anchor = mapping ? mapping->anchor(target.source.contributionId) : nullptr;
+        if (!anchor || anchor->state != AnchorState::Mapped || !anchor->result) return std::nullopt;
+        return *anchor->result;
+    };
+    const auto hull = [](ByteRange range, ByteRange more) {
+        return ByteRange{std::min(range.begin, more.begin), std::max(range.end, more.end)};
+    };
+    const auto widen = [&](std::optional<ByteRange> &range, ByteRange more) {
+        range = range ? hull(*range, more) : more;
+    };
+    // One conflict per launch block that no block in the current result holds,
+    // or per section outside every launch block: the result text of its orphan
+    // marker lines and undecided sections, or else its first undecided scope.
+    struct Place {
+        std::optional<ByteRange> range;
+        const SourceAnchor *scope = nullptr;
+    };
+    std::map<std::pair<std::optional<std::size_t>, std::string>, Place> places;
+    if (!scan.orphans.empty()) {
+        // Where the sections of each launch block without a current block are.
+        std::map<std::size_t, ByteRange> extents;
+        for (const auto &target : choices()) {
+            const auto block = launchBlocks_->find(target.section);
+            if (block == launchBlocks_->end() || held.contains(target.section)) continue;
+            const auto range = mapped(target);
+            if (!range) continue;
+            if (const auto [extent, added] = extents.try_emplace(block->second, *range); !added)
+                extent->second = hull(extent->second, *range);
+        }
+        // An orphan line with no launch block is a conflict of its own.
+        const auto owners = orphanBlocks(scan.orphans, extents);
+        for (std::size_t i = 0; i < owners.size(); ++i) {
+            if (owners[i])
+                widen(places[{owners[i], std::string{}}].range, scan.orphans[i].bytes);
+            else
+                regions.push_back(scan.orphans[i].bytes);
+        }
+    }
     if (!open.empty()) {
-        // A block in the current result holding a section is already one conflict.
-        std::set<std::string, std::less<>> held;
-        if (!scan.blocks.empty())
-            for (const auto &section : markerSections()) held.insert(section.sections.begin(), section.sections.end());
-        const auto *mapping = correspondence();
-        // One conflict per launch block, or per section that no launch block
-        // held: its mapped result text, or else its first undecided scope.
-        struct Place {
-            std::optional<ByteRange> range;
-            const SourceAnchor *scope = nullptr;
-        };
-        std::map<std::pair<std::optional<std::size_t>, std::string>, Place> sections;
         for (const auto &target : choices()) {
             const bool undecided = std::any_of(target.decisions.begin(), target.decisions.end(),
                                                [&](const auto &id) { return open.contains(id); });
             if (!undecided || held.contains(target.section)) continue;
             const auto block = launchBlocks_->find(target.section);
             auto &place =
-                sections[block == launchBlocks_->end() ? std::pair{std::optional<std::size_t>{}, target.section}
-                                                       : std::pair{std::optional{block->second}, std::string{}}];
+                places[block == launchBlocks_->end() ? std::pair{std::optional<std::size_t>{}, target.section}
+                                                     : std::pair{std::optional{block->second}, std::string{}}];
             // The catalogue lists a section's scope before its lines.
             if (!place.scope) place.scope = &target.source;
-            const auto *anchor = mapping ? mapping->anchor(target.source.contributionId) : nullptr;
-            if (!anchor || anchor->state != AnchorState::Mapped || !anchor->result) continue;
-            const auto mapped = *anchor->result;
-            auto &range = place.range;
-            range = range ? ByteRange{std::min(range->begin, mapped.begin), std::max(range->end, mapped.end)} : mapped;
+            if (const auto range = mapped(target)) widen(place.range, *range);
         }
-        for (const auto &place : sections | std::views::values) {
-            if (place.range)
-                regions.push_back(*place.range);
-            else
-                result.unmapped.push_back(*place.scope);
-        }
-        std::sort(result.unmapped.begin(), result.unmapped.end(), [](const auto &left, const auto &right) {
-            return std::tie(left.range.begin, left.range.end, left.contributionId)
-                < std::tie(right.range.begin, right.range.end, right.contributionId);
-        });
         for (const auto &target : choices())
             for (const auto &id : target.decisions) open.erase(id);
         result.stray = open.size();
     }
+    // Orphan lines always give a place a range, so a place without one has an undecided scope.
+    for (const auto &place : places | std::views::values) {
+        if (place.range)
+            regions.push_back(*place.range);
+        else
+            result.unmapped.push_back(*place.scope);
+    }
+    std::sort(result.unmapped.begin(), result.unmapped.end(), [](const auto &left, const auto &right) {
+        return std::tie(left.range.begin, left.range.end, left.contributionId)
+            < std::tie(right.range.begin, right.range.end, right.contributionId);
+    });
     std::sort(regions.begin(), regions.end(), [](const auto &left, const auto &right) {
         return left.begin != right.begin ? left.begin < right.begin : left.end < right.end;
     });
