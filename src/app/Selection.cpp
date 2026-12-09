@@ -22,6 +22,8 @@ bool Selection::select(const QString &fileId)
     return true;
 }
 
+bool Selection::follow(const QString &from, const QString &to) { return fileId_ == from && select(to); }
+
 void Selection::filesChanged()
 {
     if (files_.store().file(id())) return;

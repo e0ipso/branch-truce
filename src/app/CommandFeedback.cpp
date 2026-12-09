@@ -10,9 +10,12 @@ CommandFeedback::CommandFeedback(const SessionStore &store, const Selection &sel
     connect(&selection_, &Selection::changed, this, &CommandFeedback::changed);
 }
 
-void CommandFeedback::show(const QString &message)
+void CommandFeedback::show(const QString &message) { showAbout(message, {}); }
+
+void CommandFeedback::showAbout(const QString &message, const QString &fileId)
 {
     message_ = message;
+    subject_ = fileId;
     markers_.reset();
     Q_EMIT changed();
 }
@@ -41,6 +44,7 @@ void CommandFeedback::showMarkers(const QString &message, const std::string &fil
                                   std::size_t count, std::size_t line)
 {
     message_ = message;
+    subject_.clear();
     markers_ = Markers{fileId, revision, count, line};
     Q_EMIT changed();
 }

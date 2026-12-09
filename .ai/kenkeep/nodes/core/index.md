@@ -54,5 +54,5 @@ _None._
 - Open [**Keep session captures immutable across revisions**](practice-keep-session-captures-immutable-across-revisions.md) — Retain source bytes, conversion policy, provenance and the launch result separately from editable revision history.
 - Open [**Repository discovery and verified source identities**](../git/map-repository-discovery-and-verified-source-identities.md) — Verify merge/rebase source identities and keep renamed text conflicts supported while isolating path provenance failures.
 ### #undo
-- Open [**Make conflict choices explicit and reversible**](../product/practice-make-conflict-choices-explicit-and-reversible.md) — Keep accept, ignore, combine, and broader choices distinct, inspectable, and reversible with their decision states.
+- Open [**Make conflict choices explicit and reversible**](../product/practice-make-conflict-choices-explicit-and-reversible.md) — Keep conflict actions, line choices and whole-file replacement distinct, inspectable and reversible.
 - Open [**Conflict marker sections**](map-conflict-marker-sections.md) — Marker sections tie intact Git conflict frames to choices and clean up fully decided blocks in the same undo entry.

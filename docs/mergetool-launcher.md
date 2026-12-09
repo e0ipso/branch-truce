@@ -61,9 +61,10 @@ path can wait, but it is not assigned until the previous path's offer has been
 acknowledged.
 
 The window holds back a file of more than 4000 lines until the user loads it.
-An attach for such a file is accepted as an unassigned waiter, and the window
-shows "Git is waiting on <path>. Load the large file to resolve it, or leave it
-unresolved." After the user loads the large file, the session assigns the
+An attach for such a file is accepted as an unassigned waiter. While another
+file is selected, the window shows "Git is waiting on <path>. Load the large
+file to resolve it, or leave it unresolved."; the large file itself shows only
+its own waiting notice. After the user loads the large file, the session assigns the
 waiter. If the load leaves the file unsupported, the waiter stays unassigned.
 While the waiter is unassigned, Mark resolved stays blocked for the path, and
 the file's notice offers Leave unresolved, which releases only that launcher.

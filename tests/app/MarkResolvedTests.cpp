@@ -1300,14 +1300,6 @@ int main(int argc, char **argv)
                                                          ChoicePreviewFlow::Action::Accept));
              },
              stale, QStringLiteral("This file cannot be edited in Branch Truce.")},
-            {"previewNonConflicting",
-             [&](const QString &id, const QString &revision) {
-                 return test_support::previewResult(controller,
-                                                    controller.choices()->previewNonConflicting(
-                                                        id, revision, ChoicePreviewFlow::NonConflicting::BothChanges));
-             },
-             QStringLiteral("The result changed. Preview the batch again."),
-             QStringLiteral("This file cannot apply non-conflicting changes.")},
             {"previewWholeFile",
              [&](const QString &id, const QString &revision) {
                  return test_support::previewResult(
@@ -1353,7 +1345,6 @@ int main(int argc, char **argv)
                 throw std::runtime_error(std::string(command.name)
                                          + " showed: " + controller.feedback()->message().toStdString());
             CHECK(controller.choices()->choicePreview().isEmpty()
-                  && controller.choices()->nonConflictingPreview().isEmpty()
                   && controller.choices()->wholeFilePreview().isEmpty());
             CHECK(!controller.commands()->resolutionBusy() && !controller.commands()->resolutionConfirmation());
             CHECK(openedFile(controller, path).current().id == draft.id
@@ -1405,8 +1396,6 @@ int main(int argc, char **argv)
         notifies(controller.feedback(), "markerBlocker", feedback);
         notifies(controller.choices(), "choicePreview",
                  QMetaMethod::fromSignal(&ChoicePreviewFlow::choicePreviewChanged));
-        notifies(controller.choices(), "nonConflictingPreview",
-                 QMetaMethod::fromSignal(&ChoicePreviewFlow::nonConflictingPreviewChanged));
         notifies(controller.choices(), "wholeFilePreview",
                  QMetaMethod::fromSignal(&ChoicePreviewFlow::wholeFilePreviewChanged));
         const auto resolution = QMetaMethod::fromSignal(&FileCommands::resolutionChanged);
@@ -1431,7 +1420,6 @@ int main(int argc, char **argv)
         };
         count("message", controller.feedback(), &CommandFeedback::changed);
         count("commandPreview", controller.choices(), &ChoicePreviewFlow::choicePreviewChanged);
-        count("nonConflictingPreview", controller.choices(), &ChoicePreviewFlow::nonConflictingPreviewChanged);
         count("wholeFilePreview", controller.choices(), &ChoicePreviewFlow::wholeFilePreviewChanged);
         count("resolution", controller.commands(), &FileCommands::resolutionChanged);
         count("mergetool", controller.mergetool(), &MergetoolStatus::changed);

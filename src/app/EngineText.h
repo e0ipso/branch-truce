@@ -22,7 +22,6 @@ namespace branch_truce::engine_text {
 // conversion-policy failure never counts.
 [[nodiscard]] bool binaryExcluded(const FileSession &file);
 [[nodiscard]] QString choice(const ChoicePreview &preview);
-[[nodiscard]] QString batch(BatchNote note);
 [[nodiscard]] QString wholeFile(WholeFileNote note);
 
 }

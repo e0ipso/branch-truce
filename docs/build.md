@@ -309,15 +309,16 @@ path per scheme. The PNGs go to `PREVIEW_OUTPUT`, or to a new
 `/tmp/bt-preview-shots.*` directory that you remove when done. The script
 writes nothing to the checkout or `$HOME` and stops only the app it started.
 
-Captures repeat from run to run. The fixture always lives in
-`/tmp/bt-preview-fixture`, so the window heading shows the same path, and its
-commits carry fixed dates, so the footer shows the same commit ids. Two runs on
-one build, size and scheme give byte-identical decoded pixels, and a before and
-after comparison needs no masking. The script creates that directory
-exclusively with mode 700 and deletes it on exit. A second run that starts
-while one is active stops with an error that names the directory, so run the
-script under `flock` when several sessions share a host. A run killed with
-SIGKILL leaves the directory behind; remove it.
+Captures repeat from run to run. Each run builds the fixture, its home and its
+logs in a new `/tmp/bt-fixture.*` directory and deletes it on exit. The window
+heading shows only the repository name, not that path, and the fixture's
+commits carry fixed dates, so the footer shows the same commit ids. Two runs
+on one build at `PREVIEW_SIZE=1280x800` with `PREVIEW_FILE=tracked.txt` gave
+byte-identical decoded pixels in both schemes, so a before and after
+comparison needs no masking. Concurrent runs do not share a fixture, but they
+share the sway session, so run the script under `flock` when several sessions
+share a host. A run killed with SIGKILL leaves its `/tmp/bt-fixture.*`
+directory behind; remove it.
 
 Without `PREVIEW_FILE` the app selects its first file, `image.bin`, so the
 captures show the outside-app notice instead of the comparison. `PREVIEW_FILE`
@@ -344,6 +345,29 @@ keeps its size. The PNG names end in the size, such as
 `branch-truce-BreezeLight-1280x800.png`.
 Agents sharing the headless session run the script under
 `flock /tmp/branch-truce-preview.lock`, so two runs never add outputs at once.
+
+`PREVIEW_MERGETOOL=1` captures Git's waiting notice and checks its colour:
+
+```sh
+PREVIEW_MERGETOOL=1 PREVIEW_SIZE=1280x800 tools/preview-app.sh
+PREVIEW_ACCENT=227,0,22 PREVIEW_MERGETOOL=1 PREVIEW_SIZE=1280x800 tools/preview-app.sh  # must fail
+```
+
+The script then runs `git mergetool --no-prompt --tool=truce -- FILE` in the
+fixture, with `FILE` from `PREVIEW_FILE` (default `tracked.txt`) and the
+`truce` tool in the fixture's private Git configuration. The launcher Git runs
+starts the window, which the script finds by its arguments. After the journal
+it waits for the launcher's intake in the private runtime directory, then
+captures. The PNG names carry `-mergetool`. Kirigami paints an Information
+notice with a 1 px border in the colour set's `ForegroundActive` and a fill of
+20 % of that colour over `BackgroundNormal`. The script computes both from the
+stock `/usr/share/color-schemes` file for the Window and View sets and counts
+the framed bands of that fill in a PPM copy of the capture. It fails unless
+there is exactly one. `PREVIEW_ACCENT=R,G,B` writes that `ForegroundActive`
+into the app's private `kdeglobals`, as a user's accent colour does, while the
+expected colours stay stock, so a red accent fails the check. Stopping the
+window makes the launcher return a failure, and Git restores the file. Pass
+`PREVIEW_SIZE` so the capture has scale 1.
 
 `tools/lib/fixture.sh` builds the fixture. The installed-artifact validator,
 the package checkers and the install-prefix check use the same functions for

@@ -140,8 +140,6 @@ public:
     QFuture<Transition> awaitAlignment(const std::string &id, RevisionId revision);
     QFuture<Transition> applyChoice(const std::string &id, const ChoicePreview &preview,
                                     bool confirmReplacement = false);
-    QFuture<Transition> applyNonConflicting(const std::string &id, const NonConflictingPreview &preview,
-                                            bool confirm = false);
     QFuture<Transition> applyWholeFile(const std::string &id, const WholeFilePreview &preview, bool confirm = false);
     QFuture<Transition> undo(const std::string &id, RevisionId expected);
     QFuture<Transition> redo(const std::string &id, RevisionId expected);

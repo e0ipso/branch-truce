@@ -3,7 +3,6 @@
 #include "TextBlocks.h"
 #include "app/ComparisonPresentation.h"
 #include <QObject>
-#include <QSet>
 #include <QVariant>
 #include <QtQmlIntegration/qqmlintegration.h>
 
@@ -34,8 +33,6 @@ public:
     static int rank(const QString &kind);
     static QVariantList decoratedPassages(const QVariantList &passages);
     static QList<ComparisonContribution> stylingRegions(const QList<ComparisonContribution> &contributions);
-    static QSet<int> conflictingLines(const QVariantList &passages);
-    static bool conflictingRegion(const ComparisonContribution &region, const QSet<int> &lines);
     Q_INVOKABLE QVariantMap marks(const QString &pane, const QVariantList &passages,
                                   const QList<ComparisonContribution> &contributions, const QVariantList &edited,
                                   const QVariantList &blocks, const QVariantList &orphans) const;

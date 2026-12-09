@@ -52,29 +52,52 @@ int main(int argc, char **argv)
         ineligible[0] = block;
         CHECK(marks.folds(ineligible, false).value("hidden").toList().isEmpty());
     });
-    suite.run("an undecided nonconflicting contribution retains its passage kind", [] {
+    suite.run("only Git's conflicts take the conflict role; merged ranges keep their kind and decided ones theirs", [] {
         branch_truce::PaneMarks marks;
-        const QVariantList passages{QVariantMap{{"side", "stage2"},
-                                                {"kind", "changed"},
-                                                {"resultLineBegin", 2},
-                                                {"resultLineEnd", 3},
-                                                {"sourceLineBegin", 2},
-                                                {"sourceLineEnd", 3}}};
-        const auto contributions = [] {
+        const auto passage = [](const char *side, const char *kind, int first, int end) {
+            return QVariantMap{{"side", side},
+                               {"kind", kind},
+                               {"resultLineBegin", first},
+                               {"resultLineEnd", end},
+                               {"sourceLineBegin", first},
+                               {"sourceLineEnd", end}};
+        };
+        // Git merged the changes on lines 1 and 9, so they have no contribution.
+        // Lines 3, 5 and 7 are three conflicts: open, resolved with the left
+        // side and resolved with the right side.
+        const QVariantList passages{passage("stage2", "changed", 1, 2), passage("stage3", "added", 9, 10),
+                                    passage("stage2", "changed", 3, 4), passage("stage3", "changed", 3, 4),
+                                    passage("stage2", "changed", 5, 6), passage("stage3", "changed", 7, 8)};
+        const auto contribution = [](const char *side, const char *state, int line) {
             branch_truce::ComparisonContribution c;
-            c.side = "stage2";
-            c.state = "undecided";
+            c.side = side;
+            c.state = state;
             c.mapped = true;
-            c.sourceLineBegin = 2;
-            c.sourceLineEnd = 3;
-            c.resultLineBegin = 2;
-            c.resultLineEnd = 3;
-            return QList<branch_truce::ComparisonContribution>{c};
-        }();
-        for (const auto &pane : {QStringLiteral("stage2"), QStringLiteral("result")})
-            CHECK(marks.marks(pane, passages, contributions, {}, {}, {}).value("lines").toMap().value("2").toString()
-                  == "changed");
-        CHECK(contributions.first().state == "undecided");
+            c.sourceLineBegin = c.resultLineBegin = line;
+            c.sourceLineEnd = c.resultLineEnd = line + 1;
+            return c;
+        };
+        const QList<branch_truce::ComparisonContribution> contributions{
+            contribution("stage2", "undecided", 3), contribution("stage3", "undecided", 3),
+            contribution("stage2", "accepted", 5),  contribution("stage3", "ignored", 5),
+            contribution("stage3", "accepted", 7),  contribution("stage2", "ignored", 7)};
+        const auto lines = [&](const QString &pane) {
+            return marks.marks(pane, passages, contributions, {}, {}, {}).value("lines").toMap();
+        };
+        const auto result = lines("result");
+        CHECK(result.value("1").toString() == "changed" && result.value("9").toString() == "added");
+        CHECK(result.value("3").toString() == "conflict");
+        CHECK(result.value("5").toString() == "accepted" && result.value("7").toString() == "accepted");
+        const auto left = lines("stage2");
+        CHECK(left.value("1").toString() == "changed" && left.value("3").toString() == "conflict");
+        CHECK(left.value("5").toString() == "accepted" && left.value("7").toString() == "ignored");
+        const auto right = lines("stage3");
+        CHECK(right.value("9").toString() == "added" && right.value("3").toString() == "conflict");
+        CHECK(right.value("5").toString() == "ignored" && right.value("7").toString() == "accepted");
+        // No pane gives the conflict role to any line but the open conflict's.
+        for (const auto &pane : {result, left, right})
+            for (auto it = pane.cbegin(); it != pane.cend(); ++it)
+                CHECK(it.value().toString() != "conflict" || it.key() == "3");
     });
     return suite.report();
 }

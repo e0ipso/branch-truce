@@ -23,6 +23,8 @@ Kirigami.ApplicationWindow {
     // Hiding the file list keeps the selected file, the editor location and the unsaved result.
     property bool fileListVisible: true
     property bool previewRequested: false
+    // Where an applied Edit puts the result cursor, as a UTF-16 offset, or -1.
+    property int editRequested: -1
     readonly property bool supportedSelection: selectedFile.supported
     readonly property bool binarySelection: selectedFile.binaryExcluded
     readonly property string selectedAddCommand: OutsideAppText.gitAddCommand(selectedFile.pathBytes)
@@ -49,16 +51,12 @@ Kirigami.ApplicationWindow {
         return fill(qsTr("%1 Then run this command from the repository root:\n%2\n\nIt stays in this list and remains outstanding until Git reports it resolved."),
             [guidance, selectedAddCommand]);
     }
+    // Every conflict action and line choice previews here and applies through the same flow.
     function choose(target: string, action: int): void {
         window.choices.cancel();
+        window.editRequested = -1;
         window.previewRequested = true;
         const accepted = window.choices.previewChoice(selectedFile.fileId, selectedFile.currentRevision, target, action);
-        window.previewRequested = accepted && window.choices.previewPending;
-    }
-    function chooseNonConflicting(scope: int): void {
-        window.choices.cancel();
-        window.previewRequested = true;
-        const accepted = window.choices.previewNonConflicting(selectedFile.fileId, selectedFile.currentRevision, scope);
         window.previewRequested = accepted && window.choices.previewPending;
     }
     function chooseWholeFile(side: int): void {
@@ -73,17 +71,25 @@ Kirigami.ApplicationWindow {
             if (!window.choices.previewPending)
                 window.previewRequested = false;
         }
+        // Edit changes no text; once applied, its cursor goes into the conflict.
+        function onApplyFinished(scope: int, request: string, succeeded: bool): void {
+            const position = window.editRequested;
+            window.editRequested = -1;
+            if (scope === ChoicePreviewFlow.Scope.Choice && succeeded && position >= 0)
+                comparison.editConflictAt(position);
+        }
         function onReady(scope: int): void {
             if (!window.previewRequested || !window.choices.previewReady)
                 return;
             window.previewRequested = false;
             if (scope === ChoicePreviewFlow.Scope.Choice) {
-                if (window.choices.choicePreview.confirmationRequired)
+                const preview = window.choices.choicePreview;
+                if (preview.confirmationRequired) {
                     replacementDialog.open();
-                else
+                } else {
+                    window.editRequested = preview.edit ? preview.editAt : -1;
                     window.choices.applyChoice(false);
-            } else if (scope === ChoicePreviewFlow.Scope.NonConflicting) {
-                nonConflictingDialog.open();
+                }
             } else {
                 wholeFileDialog.open();
             }
@@ -187,12 +193,6 @@ Kirigami.ApplicationWindow {
     }
     WholeFileDialog {
         id: wholeFileDialog
-        choices: window.choices
-        feedback: window.feedback
-        composing: comparison.inputMethodComposing
-    }
-    NonConflictingDialog {
-        id: nonConflictingDialog
         choices: window.choices
         feedback: window.feedback
         composing: comparison.inputMethodComposing
@@ -538,7 +538,6 @@ Kirigami.ApplicationWindow {
                             selectedFile: window.selectedFile
                             composing: comparison.inputMethodComposing
                             onSearchRequested: comparison.openSearch()
-                            onNonConflictingChosen: scope => window.chooseNonConflicting(scope)
                             onWholeFileChosen: side => window.chooseWholeFile(side)
                             onDiscardToStagedChosen: discardStagedDialog.ask(window.selectedFile.fileId,
                                 window.selectedFile.currentRevision)
@@ -602,7 +601,6 @@ Kirigami.ApplicationWindow {
                             showChoices: fileToolBar.showSourceChoices
                             onMarkersRevealed: fileToolBar.showMarkers = true
                             onChoiceChosen: (target, action) => window.choose(target, action)
-                            onWholeFileChosen: side => window.chooseWholeFile(side)
                         }
                     }
                 }

@@ -35,6 +35,7 @@ void addEditingCases(Groups groups);
 void addTextCases(Groups groups);
 void addMarkCases(Groups groups);
 void addFoldingCases(Groups groups);
+void addResolvedCases(Groups groups);
 void addNavigationCases(Groups groups);
 void addSessionCases(Groups groups);
 void addBoundaryCases(Groups groups);

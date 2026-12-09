@@ -378,11 +378,11 @@ void multiEditAndMarkerCleanupCommandsAlignOnlyTheirFinalText()
 void aFailedOpeningLeavesNothingHalfBuilt()
 {
     // Calls 1 to 3 align the sources, 4 builds the choices and 5 fails while
-    // finding the non-conflicting changes.
+    // comparing the earlier version with a side for the recorded change scopes.
     auto file = diff3Session(std::make_shared<CountingAlgorithm>(5));
     CHECK(file.support() == Support::Unreadable && !file.correspondence());
     CHECK(file.loadFailure() == LoadFailure{LoadFailureReason::OutOfMemory});
-    CHECK(file.choices().empty() && file.nonConflictingTargets().empty());
+    CHECK(file.choices().empty());
     CHECK(file.current().draft.decisions.empty() && file.markerSections().empty());
     CHECK(file.snapshots() && file.current().draft.text == file.snapshots()->launchResult.text.utf8);
     CHECK(file.editResult(1, {{0, 0}, "x"}) == Transition::Blocked);
@@ -1181,7 +1181,6 @@ void previewsRefuseProvisionalPassagesUntilAlignmentIsInstalled()
     const auto &target = test_support::choiceTarget(file, SourceSide::Stage2, ChoiceScope::Section);
     const auto choice = previewChoice(file, 2, target.source.contributionId, ChoiceAction::Accept);
     CHECK(choice.state == Transition::Blocked);
-    CHECK(previewNonConflicting(file, 2).state == Transition::Blocked);
     CHECK(previewWholeFile(file, 2, SourceSide::Stage2).state == Transition::Blocked);
     CHECK(applyChoice(file, choice, true) == Transition::Blocked);
     const auto pending = file.pendingAlignment();
@@ -1272,7 +1271,7 @@ void aLargeFileWithOneConflictingLineLoadsItsChoices()
 // has on line 12,001, which Git already merged into the result. Ours differs
 // from theirs and from the result at both places, so the shared lines leave
 // almost the whole file between the changes. The changed lines are few, so
-// loading it still offers the conflict's choices.
+// loading it still offers the conflict's choices, and only those.
 void aLargeFileWithScatteredChangesLoadsItsChoices()
 {
     const auto package = [](std::size_t line, const std::string &version) {
@@ -1306,23 +1305,16 @@ void aLargeFileWithScatteredChangesLoadsItsChoices()
     CHECK(file.support() == Support::LargeFile);
     CHECK(file.loadLargeFile() == Transition::Applied);
     CHECK(file.support() == Support::Supported && !file.loadFailure());
-    // A section and a line pick on each side for the content-hash line, and
-    // the same for line 12,001, where ours and theirs differ too.
-    CHECK(file.choices().size() == 8);
-    std::size_t conflict = 0;
+    // A section and a line pick on each side for the content-hash line. Ours
+    // and theirs differ at line 12,001 too, but Git merged it, so it has none.
+    CHECK(file.choices().size() == 4);
     for (const auto &target : file.choices()) {
         const bool stage2 = target.source.side == SourceSide::Stage2;
         const auto &side = stage2 ? ours : theirs;
-        const auto text = side.substr(target.source.range.begin, target.source.range.end - target.source.range.begin);
-        if (target.source.range.begin == head.size()) {
-            CHECK(text == hash(stage2 ? "ours" : "theirs"));
-            ++conflict;
-        } else {
-            CHECK(target.source.range.begin == side.size() - tail.size() - kept.size());
-            CHECK(text == (stage2 ? kept : changed));
-        }
+        CHECK(target.source.range.begin == head.size());
+        CHECK(side.substr(target.source.range.begin, target.source.range.end - target.source.range.begin)
+              == hash(stage2 ? "ours" : "theirs"));
     }
-    CHECK(conflict == 4);
 }
 
 void textOutsideTheEnvelopeIsUnreadable()
@@ -1363,6 +1355,109 @@ void editsStayInsideTheEnvelope()
     CHECK(narrow.current().draft.text == atLine);
     CHECK(narrow.beginMarkResolved(1) == Transition::Applied);
 }
+
+// The text of the source range a choice scope names.
+std::string scopeText(const FileSession &file, const ChoiceTarget &target)
+{
+    const auto *sources = file.snapshots();
+    CHECK(sources != nullptr);
+    const auto &side = engaged(target.source.side == SourceSide::Stage2 ? sources->stage2 : sources->stage3);
+    const std::string &text = side.worktree.utf8;
+    return text.substr(target.source.range.begin, target.source.range.end - target.source.range.begin);
+}
+
+// Every choice scope and launch decision belongs to the conflict on the line
+// after the header. The change only one side made, which Git merged, has no
+// choice target, decision or count.
+void expectOnlyTheFirstLineConflicts(const FileSession &file)
+{
+    CHECK(!file.choices().empty());
+    std::set<std::string> decisions;
+    for (const auto &target : file.choices()) {
+        const auto text = scopeText(file, target);
+        CHECK(text == (target.source.side == SourceSide::Stage2 ? "left first\n" : "right first\n"));
+        decisions.insert(target.decisions.begin(), target.decisions.end());
+    }
+    std::set<std::string> recorded;
+    for (const auto &[id, decision] : file.current().draft.decisions) {
+        CHECK(decision.value == DecisionValue::Undecided);
+        recorded.insert(id);
+    }
+    CHECK(recorded == decisions);
+    CHECK(file.conflictCount() == 1 && file.facts().undecided == decisions.size());
+}
+
+// Both sides change the first line, so Git leaves it in conflict. Only the
+// right side changes the later line, so Git merges it.
+const std::string kMergeLeft = "header\nleft first\nbridge\nsame later\ntail\n";
+const std::string kMergeRight = "header\nright first\nbridge\nright later\ntail\n";
+const std::string kMergeEarlier = "header\nbase first\nbridge\nsame later\ntail\n";
+
+void onlyTheSectionsGitLeftInConflictAreChoices()
+{
+    const auto merged = test_support::gitDiff3(kMergeLeft, kMergeEarlier, kMergeRight);
+    CHECK(merged.find("<<<<<<< ") != std::string::npos
+          && merged.find("bridge\nright later\ntail\n") != std::string::npos);
+    // The launch block decides, with or without the earlier version captured.
+    for (const bool captured : {true, false})
+        expectOnlyTheFirstLineConflicts(
+            test_support::diff3File(kMergeLeft, kMergeRight, kMergeEarlier, merged, captured));
+}
+
+// Without markers in the launch result, a section is Git's merge when one
+// side still equals the earlier version, and a conflict when both differ.
+void aMarkerlessResultFallsBackToTheEarlierVersion()
+{
+    const std::string result = "header\nleft first\nbridge\nright later\ntail\n";
+    auto file = test_support::diff3File(kMergeLeft, kMergeRight, kMergeEarlier, result);
+    CHECK(file.markers().count() == 0);
+    expectOnlyTheFirstLineConflicts(file);
+    CHECK(choose(file, SourceSide::Stage3, ChoiceAction::ResolveUsingSide) == Transition::Applied);
+    CHECK(file.current().draft.text == kMergeRight);
+    CHECK(file.conflictCount() == 0 && file.facts().undecided == 0 && file.facts().settled);
+}
+
+// Without an earlier version (add/add) no side can equal it, so every
+// section is a conflict.
+void withoutAnEarlierVersionEverySectionConflicts()
+{
+    const std::string result = "header\nleft first\nbridge\nright later\ntail\n";
+    const auto file = test_support::diff3File(kMergeLeft, kMergeRight, kMergeEarlier, result, false);
+    std::set<std::string> texts;
+    for (const auto &target : file.choices()) texts.insert(scopeText(file, target));
+    CHECK(texts == std::set<std::string>{"left first\n", "right first\n", "same later\n", "right later\n"});
+    CHECK(file.conflictCount() == 2);
+}
+
+// A recovery record saved when every section was a choice keeps decisions for
+// the sections Git merged. Replay restores them all, and only the conflict's
+// undecided decisions count.
+void aDraftRecordedBeforeConflictOnlyChoicesRestoresItsDecisions()
+{
+    const std::string result = "header\nleft first\nbridge\nright later\ntail\n";
+    // The same sides without the earlier version give every section a decision,
+    // as every session recorded before choices were limited to conflicts.
+    const auto older = test_support::diff3File(kMergeLeft, kMergeRight, kMergeEarlier, result, false);
+    auto file = test_support::diff3File(kMergeLeft, kMergeRight, kMergeEarlier, result);
+    auto recorded = older.current().draft;
+    for (const auto &[id, decision] : file.current().draft.decisions) CHECK(recorded.decisions.contains(id));
+    CHECK(recorded.decisions.size() > file.current().draft.decisions.size());
+    // The record accepted the right side of the line Git merged.
+    for (const auto &target : older.choices())
+        if (target.source.side == SourceSide::Stage3 && scopeText(older, target) == "right later\n")
+            for (const auto &id : target.decisions) recorded.decisions[id] = Decision{DecisionValue::Accepted, {}};
+    CHECK(test_support::replay(file, recorded) == Transition::Applied);
+    CHECK(file.current().draft == recorded);
+    CHECK(file.conflictCount() == 1 && file.conflicts().stray == 0);
+    CHECK(choose(file, SourceSide::Stage2, ChoiceAction::ResolveUsingSide) == Transition::Applied);
+    CHECK(file.conflictCount() == 0 && file.facts().undecided == 0);
+    // Resolving the conflict leaves the decisions recorded for the merged line as they were.
+    for (const auto &[id, decision] : recorded.decisions)
+        if (std::none_of(file.choices().begin(), file.choices().end(), [&](const auto &target) {
+                return std::find(target.decisions.begin(), target.decisions.end(), id) != target.decisions.end();
+            }))
+            CHECK(file.current().draft.decisions.at(id) == decision);
+}
 }
 
 int main()
@@ -1373,6 +1468,11 @@ int main()
     suite.run("a large file with one conflicting line loads its choices",
               aLargeFileWithOneConflictingLineLoadsItsChoices);
     suite.run("a large file with scattered changes loads its choices", aLargeFileWithScatteredChangesLoadsItsChoices);
+    suite.run("only the sections Git left in conflict are choices", onlyTheSectionsGitLeftInConflictAreChoices);
+    suite.run("a markerless result falls back to the earlier version", aMarkerlessResultFallsBackToTheEarlierVersion);
+    suite.run("without an earlier version every section conflicts", withoutAnEarlierVersionEverySectionConflicts);
+    suite.run("a draft recorded before conflict-only choices restores its decisions",
+              aDraftRecordedBeforeConflictOnlyChoicesRestoresItsDecisions);
     suite.run("discarding after loading a large file restores its launch text",
               discardAfterLoadingALargeFileRestoresItsLaunchText);
     suite.run("whole drafts and edits keep UTF-8 text with LF line endings", wholeDraftsKeepTheTextInvariant);

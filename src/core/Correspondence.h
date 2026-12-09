@@ -146,8 +146,11 @@ public:
     // hold none of it. Each ambiguous anchor of `side` is mapped where every
     // optimal alignment of its source with the result without them agrees, if
     // its range lies inside one stretch of kept text. An empty range at the
-    // edge of dropped text stays ambiguous.
-    void settle(SourceSide side, const std::vector<ByteRange> &dropped);
+    // edge of dropped text stays ambiguous. With `exact`, a mapped anchor
+    // whose result text differs from its source also moves where the kept
+    // text holds its source unchanged: dropping a line ending Git added can
+    // leave the side's text exactly as captured.
+    void settle(SourceSide side, const std::vector<ByteRange> &dropped, bool exact = false);
     [[nodiscard]] CorrespondenceMap atRevision(RevisionId revision) const;
     // Consumes an unpublished candidate; copy an immutable map explicitly.
     // The map after `edit`. Its anchors, hand edits and text follow the edit

@@ -48,9 +48,10 @@ QString utf8(const QByteArray &bytes);
 
 // --- acting --------------------------------------------------------------------------------
 
-// Hover and click one scoped source overlay. kind is the part of the control's objectName before
-// the choice ID: Accept, Ignore, Resolve, PreviewLeftFirst or PreviewRightFirst. menuKey opens the
-// source line's context menu with that key instead of the mouse.
+// Click one entry of a source range's context menu. kind is the part of the entry's objectName
+// before the region's ID: Accept or Ignore for a line, UseLeft or UseRight for the section of that
+// side, and BothLeftFirst, BothRightFirst or Edit for a section. menuKey opens the source line's
+// context menu with that key instead of the mouse.
 void clickChoice(Scene &scene, const QString &label, const char *kind, int menuKey = 0);
 // A dialog button by objectName, or a standard button such as OK, Cancel or Apply by its
 // accessible name, once the dialog is open.

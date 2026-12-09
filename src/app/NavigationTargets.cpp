@@ -61,11 +61,16 @@ std::vector<ScopeTarget> differenceTargets(const FileSession &file)
     return targets;
 }
 
-std::vector<ScopeTarget> conflictTargets(const FileSession &file)
+std::vector<ScopeTarget> conflictTargets(const FileSession &file, std::size_t *stray)
 {
+    const auto conflicts = file.conflicts();
+    if (stray) *stray = conflicts.stray;
     std::vector<ScopeTarget> targets;
-    for (const auto &region : file.conflictRegions())
+    targets.reserve(conflicts.regions.size() + conflicts.unmapped.size());
+    for (const auto &region : conflicts.regions)
         targets.push_back({region.begin, region.end, true, {}, SourceSide::Stage2});
+    for (const auto &scope : conflicts.unmapped)
+        targets.push_back({scope.range.begin, scope.range.end, false, scope.contributionId, scope.side});
     return targets;
 }
 

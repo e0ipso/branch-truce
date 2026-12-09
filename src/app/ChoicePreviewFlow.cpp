@@ -28,16 +28,7 @@ std::optional<ChoiceAction> choiceAction(ChoicePreviewFlow::Action action)
     case ChoicePreviewFlow::Action::ResolveUsingSide: return ChoiceAction::ResolveUsingSide;
     case ChoicePreviewFlow::Action::CombineLeftFirst: return ChoiceAction::CombineLeftFirst;
     case ChoicePreviewFlow::Action::CombineRightFirst: return ChoiceAction::CombineRightFirst;
-    }
-    return std::nullopt;
-}
-
-std::optional<NonConflictingScope> nonConflictingScope(ChoicePreviewFlow::NonConflicting scope)
-{
-    switch (scope) {
-    case ChoicePreviewFlow::NonConflicting::LeftChanges: return NonConflictingScope::Left;
-    case ChoicePreviewFlow::NonConflicting::RightChanges: return NonConflictingScope::Right;
-    case ChoicePreviewFlow::NonConflicting::BothChanges: return NonConflictingScope::Both;
+    case ChoicePreviewFlow::Action::Edit: return ChoiceAction::Edit;
     }
     return std::nullopt;
 }
@@ -51,7 +42,7 @@ std::optional<SourceSide> wholeFileSide(ChoicePreviewFlow::Side side)
     return std::nullopt;
 }
 
-using PendingPreview = std::variant<std::monostate, ChoicePreview, NonConflictingPreview, WholeFilePreview>;
+using PendingPreview = std::variant<std::monostate, ChoicePreview, WholeFilePreview>;
 
 Transition previewState(const PendingPreview &pending)
 {
@@ -72,11 +63,6 @@ QString previewMessage(const PendingPreview &pending)
             using T = std::decay_t<decltype(preview)>;
             if constexpr (std::is_same_v<T, ChoicePreview>)
                 return engine_text::choice(preview);
-            else if constexpr (std::is_same_v<T, NonConflictingPreview>)
-                return (preview.state == Transition::NoChange
-                            ? ChoicePreviewFlow::tr("No eligible non-conflicting changes. ")
-                            : QString{})
-                    + engine_text::batch(preview.note);
             else if constexpr (std::is_same_v<T, WholeFilePreview>)
                 return engine_text::wholeFile(preview.note);
             else
@@ -122,7 +108,6 @@ ChoicePreviewFlow::ChoicePreviewFlow(SessionStore &store, const SessionModel &fi
     connect(this, &ChoicePreviewFlow::changed, this, [this](Scope scope) {
         switch (scope) {
         case Scope::Choice: Q_EMIT choicePreviewChanged(); break;
-        case Scope::NonConflicting: Q_EMIT nonConflictingPreviewChanged(); break;
         case Scope::WholeFile: Q_EMIT wholeFilePreviewChanged(); break;
         }
     });
@@ -142,7 +127,6 @@ ChoicePreviewFlow::ChoicePreviewFlow(SessionStore &store, const SessionModel &fi
 std::optional<ChoicePreviewFlow::Scope> ChoicePreviewFlow::pendingScope() const
 {
     if (std::holds_alternative<ChoicePreview>(pending_)) return Scope::Choice;
-    if (std::holds_alternative<NonConflictingPreview>(pending_)) return Scope::NonConflicting;
     if (std::holds_alternative<WholeFilePreview>(pending_)) return Scope::WholeFile;
     return std::nullopt;
 }
@@ -160,8 +144,7 @@ bool ChoicePreviewFlow::preview(Scope scope, const QString &fileId, const QStrin
     const auto &[file, expected] = std::get<CommandTarget>(checked);
     if (file->current().id != expected) {
         if (scope == Scope::Choice) return feedback_.report(Transition::StaleRevision);
-        feedback_.show(scope == Scope::NonConflicting ? engine_text::batch(BatchNote::StaleRevision)
-                                                      : engine_text::wholeFile(WholeFileNote::StaleRevision));
+        feedback_.show(engine_text::wholeFile(WholeFileNote::StaleRevision));
         return false;
     }
     fileId_ = fileId;
@@ -195,10 +178,8 @@ bool ChoicePreviewFlow::prepare(Scope scope, const QString &fileId, RevisionId e
     if (!file || file->current().id != expected || selection_.fileId() != fileId || editor_.composing())
         return refuse(Transition::StaleRevision);
     const auto action = std::get_if<Action>(&option);
-    const auto kind = std::get_if<NonConflicting>(&option);
     const auto side = std::get_if<Side>(&option);
     if ((scope == Scope::Choice && (!action || !choiceAction(*action)))
-        || (scope == Scope::NonConflicting && (!kind || !nonConflictingScope(*kind)))
         || (scope == Scope::WholeFile && (!side || !wholeFileSide(*side))))
         return refuse(Transition::InvalidAnchor);
     mapping_ = file->correspondence();
@@ -217,9 +198,6 @@ bool ChoicePreviewFlow::prepare(Scope scope, const QString &fileId, RevisionId e
                 case Scope::Choice:
                     return detail::planChoice(input.planning(), input.planner(), *input.revision.markers, expected,
                                               target, *choiceAction(std::get<Action>(option)));
-                case Scope::NonConflicting:
-                    return detail::planNonConflicting(input.planning(), input.targets, expected,
-                                                      *nonConflictingScope(std::get<NonConflicting>(option)));
                 case Scope::WholeFile:
                     return detail::planWholeFile(input.planning(), expected, *wholeFileSide(std::get<Side>(option)));
                 }
@@ -281,28 +259,33 @@ bool ChoicePreviewFlow::apply(Scope scope, bool confirm)
     if (editor_.composing()) return feedback_.report(Transition::Blocked);
     const auto pending = pending_;
     const auto id = fileId_.toStdString();
+    // Edit changes nothing, so its NoChange outcome is its success, not news.
+    bool editing = false;
     QFuture<Transition> result;
-    if (const auto *choice = std::get_if<ChoicePreview>(&pending))
+    if (const auto *choice = std::get_if<ChoicePreview>(&pending)) {
+        editing = choice->action == ChoiceAction::Edit;
         result = store_.applyChoice(id, *choice, confirm);
-    else if (const auto *changes = std::get_if<NonConflictingPreview>(&pending))
-        result = store_.applyNonConflicting(id, *changes, confirm);
-    else if (const auto *whole = std::get_if<WholeFilePreview>(&pending))
+    } else if (const auto *whole = std::get_if<WholeFilePreview>(&pending)) {
         result = store_.applyWholeFile(id, *whole, confirm);
+    }
     if (!result.isValid()) return feedback_.report(Transition::Blocked);
     const auto request = request_;
-    const auto settled = [this, scope, request](Transition outcome) {
+    const auto settled = [this, scope, request, editing](Transition outcome) {
         const bool succeeded = outcome == Transition::Applied || outcome == Transition::NoChange;
         if (request != request_) {
             Q_EMIT applyFinished(scope, QString::number(request), succeeded);
             return succeeded;
         }
-        if (outcome == Transition::Applied || outcome == Transition::NoChange) {
+        if (succeeded) {
             pending_ = std::monostate{};
             fileId_.clear();
             Q_EMIT changed(scope);
             Q_EMIT previewPendingChanged();
         }
-        feedback_.report(outcome);
+        if (editing && outcome == Transition::NoChange)
+            feedback_.show({});
+        else
+            feedback_.report(outcome);
         Q_EMIT applyFinished(scope, QString::number(request), succeeded);
         return succeeded;
     };
@@ -335,10 +318,6 @@ QVariantMap ChoicePreviewFlow::view(Scope scope) const
     case Scope::Choice:
         if (const auto *preview = std::get_if<ChoicePreview>(&pending_)) return choiceView(*preview, *file);
         break;
-    case Scope::NonConflicting:
-        if (const auto *preview = std::get_if<NonConflictingPreview>(&pending_))
-            return nonConflictingView(*preview, *file);
-        break;
     case Scope::WholeFile:
         if (const auto *preview = std::get_if<WholeFilePreview>(&pending_)) return wholeFileView(*preview, *file);
         break;
@@ -351,7 +330,7 @@ QString ChoicePreviewFlow::sideLabel(SourceSide side) { return side == SourceSid
 QString ChoicePreviewFlow::rangeLabel(const QString &label, const TextPositions &lines, ByteRange range)
 {
     return range.begin == range.end
-        ? tr("%1, empty scope at line %2").arg(label).arg(lines.line(range.begin))
+        ? tr("%1, empty scope at line %2").arg(label).arg(lines.boundaryLine(range.begin))
         : tr("%1, lines %2–%3").arg(label).arg(lines.line(range.begin)).arg(lines.line(range.end - 1));
 }
 
@@ -365,53 +344,20 @@ QVariantMap ChoicePreviewFlow::choiceView(const ChoicePreview &preview, const Fi
             rangeLabel(sideLabel(scope.side), sources.lines(scope.side), scope.range),
             sourceIdentity(utf8(captured.label), captured.commitId ? utf8(*captured.commitId) : QString{})));
     }
-    return {{QStringLiteral("before"), utf8(preview.before)},
-            {QStringLiteral("replacement"), utf8(preview.replacement)},
-            {QStringLiteral("detail"), engine_text::choice(preview)},
-            {QStringLiteral("orderedCombination"), !preview.sourceOrder.empty()},
-            {QStringLiteral("order"),
-             preview.action == ChoiceAction::CombineLeftFirst ? tr("Left then Right") : tr("Right then Left")},
-            {QStringLiteral("sourceScopes"), scopes.join(QLatin1Char('\n'))},
-            {QStringLiteral("replacesManual"), preview.replacesManual},
-            {QStringLiteral("confirmationRequired"), preview.state == Transition::ConfirmationRequired}};
-}
-
-QVariantMap ChoicePreviewFlow::nonConflictingView(const NonConflictingPreview &preview, const FileSession &file) const
-{
-    Sources sources(*file.snapshots());
-    QVariantList changes;
-    for (const auto &change : preview.changes) {
-        QStringList scopes;
-        for (const auto &source : change.sources) {
-            const auto side = sideLabel(source.side);
-            const auto &lines = sources.lines(source.side);
-            const auto &captured = sources.at(source.side);
-            const auto label =
-                sourceIdentity(utf8(captured.label), captured.commitId ? utf8(*captured.commitId) : QString{});
-            scopes.push_back(
-                source.range.begin == source.range.end
-                    ? tr("%1 deletion at line %2 · %3").arg(side).arg(lines.line(source.range.begin)).arg(label)
-                    : tr("%1 lines %2–%3 · %4")
-                          .arg(side)
-                          .arg(lines.line(source.range.begin))
-                          .arg(lines.line(source.range.end - 1))
-                          .arg(label));
-        }
-        changes.push_back(QVariantMap{{QStringLiteral("scope"), scopes.join(QLatin1Char('\n'))},
-                                      {QStringLiteral("before"), utf8(change.before)},
-                                      {QStringLiteral("replacement"), utf8(change.replacement)}});
-    }
-    return {{QStringLiteral("path"), files_.displayPath(fileId_.toStdString())},
-            {QStringLiteral("scope"),
-             preview.scope == NonConflictingScope::Left        ? tr("Left")
-                 : preview.scope == NonConflictingScope::Right ? tr("Right")
-                                                               : tr("Left and Right")},
-            {QStringLiteral("detail"), engine_text::batch(preview.note)},
-            {QStringLiteral("changes"), changes},
-            {QStringLiteral("summary"),
-             tr("%1 · %2").arg(
-                 tr("%n eligible change(s)", nullptr, static_cast<int>(preview.changes.size())),
-                 tr("%n other non-conflicting change(s) skipped", nullptr, static_cast<int>(preview.skipped)))}};
+    return {
+        {QStringLiteral("before"), utf8(preview.before)},
+        {QStringLiteral("replacement"), utf8(preview.replacement)},
+        {QStringLiteral("detail"), engine_text::choice(preview)},
+        {QStringLiteral("orderedCombination"), !preview.sourceOrder.empty()},
+        {QStringLiteral("order"),
+         preview.action == ChoiceAction::CombineLeftFirst ? tr("Left then Right") : tr("Right then Left")},
+        {QStringLiteral("sourceScopes"), scopes.join(QLatin1Char('\n'))},
+        {QStringLiteral("replacesManual"), preview.replacesManual},
+        {QStringLiteral("confirmationRequired"), preview.state == Transition::ConfirmationRequired},
+        // Where Edit puts the cursor: the UTF-16 offset of its range in the result.
+        {QStringLiteral("edit"), preview.action == ChoiceAction::Edit},
+        {QStringLiteral("editAt"),
+         preview.affectedRange ? TextPositions(file.current().draft.text).utf16(preview.affectedRange->begin) : -1}};
 }
 
 QVariantMap ChoicePreviewFlow::wholeFileView(const WholeFilePreview &preview, const FileSession &file) const

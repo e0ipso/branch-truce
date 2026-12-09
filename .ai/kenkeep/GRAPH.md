@@ -1,6 +1,6 @@
 ---
 schema_version: 3
-nodes_hash: 'sha256:800fc663f919b5cca6c1fdf2d94a19f07825edab5559463da5e8b6fa2dc6e90f'
+nodes_hash: 'sha256:8e659924669d7feb200a60b2ddad8d9bea43cdb9cdff1a48bec48b64a1fc9ad2'
 node_count: 50
 ---
 # kenkeep Graph
@@ -57,7 +57,7 @@ Total nodes: 50
 - **path:** architecture/desktop-baseline/map-desktop-platform-and-implementation-stack.md
 - **tags:** architecture, desktop, platform, cpp
 - **relates_to:** practice-design-desktop-apps-around-screens-and-components, map-branch-truce-first-release-scope, practice-treat-mergetool-file-state-as-live-evidence, map-mergetool-session-socket-and-real-git-parent, map-per-base-debian-artifacts-and-container-inspection, practice-compile-qml-to-bytecode-to-avoid-private-qt-abi-pins
-- **derived_from:** TECH_SPEC.md, src/ui/ComparisonView.qml, src/ui/Main.qml, src/app/Application.cpp, docs/editor-integration.md, docs/build.md, tests/fixtures/performance/evidence.md, src/core/ResourceLimits.h, docs/resource-limits.md, docs/mergetool-launcher.md, tests/app/ComparisonViewTests.cpp, tools/verify-install-prefix.sh
+- **derived_from:** TECH_SPEC.md, src/ui/ComparisonView.qml, src/ui/Main.qml, src/app/Application.cpp, docs/editor-integration.md, docs/build.md, tests/fixtures/performance/evidence.md, src/core/ResourceLimits.h, docs/resource-limits.md, docs/mergetool-launcher.md, tests/app/ComparisonViewTests.cpp, tools/verify-install-prefix.sh, packaging/macos/make-dmg.sh
 
 ## map-developer-debian-artifact-builds-and-inspection
 

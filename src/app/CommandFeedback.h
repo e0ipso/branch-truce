@@ -20,11 +20,18 @@ class CommandFeedback : public QObject {
     QML_UNCREATABLE("Owned by the application")
     Q_PROPERTY(QString message READ message NOTIFY changed)
     Q_PROPERTY(QVariantMap markerBlocker READ markerBlocker NOTIFY changed)
+    Q_PROPERTY(QString subjectFileId READ subjectFileId NOTIFY changed)
 public:
     CommandFeedback(const SessionStore &store, const Selection &selection, QObject *parent = nullptr);
     [[nodiscard]] QString message() const { return message_; }
     // Shows message and drops any marker blocker.
     void show(const QString &message);
+    // Shows message about the state of fileId, which a notice of that file can
+    // also state; the window then shows only one of them. An empty fileId
+    // makes it an ordinary message.
+    void showAbout(const QString &message, const QString &fileId);
+    // The file the message is about, or empty when it is about no file.
+    [[nodiscard]] QString subjectFileId() const { return subject_; }
     // Shows the sentence for a command's outcome, or clears the message when it
     // applied. True when the command applied or changed nothing.
     bool report(Transition result);
@@ -51,6 +58,7 @@ private:
     const SessionStore &store_;
     const Selection &selection_;
     QString message_;
+    QString subject_;
     std::optional<Markers> markers_;
 };
 }

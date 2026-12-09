@@ -10,6 +10,8 @@
 #include "ComparisonTextProbes.h"
 #include "fixtures/AppSession.h"
 #include "fixtures/Await.h"
+#include <algorithm>
+#include <tuple>
 
 using test_support::commandResult;
 
@@ -30,6 +32,16 @@ QMap<int, QRectF> visibleMarks(QQuickItem *layer, QQuickItem *viewport)
         marks.insert(line, bounds);
     }
     return marks;
+}
+
+// Whether root or a visible item under it is one of a conflict's Result actions.
+bool showsResultActions(QQuickItem *root)
+{
+    if (!root || !root->isVisible()) return false;
+    for (const auto *prefix : {"resultUseLeft-", "resultUseRight-", "resultBoth-", "resultEdit-"})
+        if (root->objectName().startsWith(QLatin1String(prefix))) return true;
+    const auto children = root->childItems();
+    return std::any_of(children.begin(), children.end(), showsResultActions);
 }
 
 QMap<int, QRectF> conflictEdges(Fixture &fixture, const std::string &pane)
@@ -128,10 +140,11 @@ void addCurrentConflictCases(Group &scenes)
             settleFor("the pointer highlight clears", [&] { return !decorate("stage2", 2); });
             const auto id = test_support::choiceTarget(fixture.file(), SourceSide::Stage3, ChoiceScope::Section)
                                 .source.contributionId;
-            auto *choice = fixture.item(("choiceAccept-" + id).c_str());
-            choice->forceActiveFocus(Qt::TabFocusReason);
-            settleFor("choice focus highlights the first conflict's right passage",
-                      [&] { return choice->hasActiveFocus() && decorate("stage3", 2) && decorate("result", 6); });
+            // A focused Result action highlights its conflict through the conflict's left scope.
+            auto *action = fixture.item(("resultUseRight-" + id).c_str());
+            action->forceActiveFocus(Qt::TabFocusReason);
+            settleFor("Result action focus highlights the first conflict's left passage",
+                      [&] { return action->hasActiveFocus() && decorate("stage2", 2) && decorate("result", 3); });
             expectConflict("with focus on the other conflict", numbers(10, 15), 5, 5);
             CHECK_EQ(result->property("cursorPosition").toInt(), cursor);
             checkUnchanged(fixture, *controller.selectedFile(), before);
@@ -291,17 +304,26 @@ void addFoldRenderingCases(Group &scenes)
                     .toString();
             if (described != "Lines 2 to 11 are folded. Show conflict markers shows them.")
                 throw std::runtime_error("first row described as " + described.toStdString());
-            // Each row offers Take both for its section, beside the label.
+            // Each row offers its conflict's Result actions, beside the label.
             for (const std::size_t at : {std::size_t{0}, std::size_t{1}}) {
-                const auto &target =
-                    test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Section, at);
-                const auto name = "resultTakeBoth-" + target.source.contributionId;
-                auto *takeBoth = fixture.item(name.c_str());
-                CHECK(takeBoth->isVisible() && takeBoth->isEnabled()
-                      && takeBoth->property("text").toString() == "Take both");
-                CHECK(qmlValue(takeBoth, QStringLiteral("icon.name")).toString() == "merge");
-                CHECK(!takeBoth->property("flat").toBool());
-                CHECK(takeBoth->activeFocusOnTab());
+                const auto left =
+                    test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Section, at)
+                        .source.contributionId;
+                const auto right =
+                    test_support::choiceTarget(fixture.file(), SourceSide::Stage3, ChoiceScope::Section, at)
+                        .source.contributionId;
+                const std::tuple<std::string, const char *, const char *> actions[] = {
+                    {"resultUseLeft-" + left, "Use left", "arrow-right"},
+                    {"resultUseRight-" + right, "Use right", "arrow-left"},
+                    {"resultBoth-" + left, "Both", "merge"},
+                    {"resultEdit-" + left, "Edit", "document-edit"}};
+                for (const auto &[name, text, icon] : actions) {
+                    auto *action = fixture.item(name.c_str());
+                    CHECK(action->isVisible() && action->isEnabled() && action->property("text").toString() == text);
+                    CHECK(qmlValue(action, QStringLiteral("icon.name")).toString() == icon);
+                    CHECK(!action->property("flat").toBool());
+                    CHECK(action->activeFocusOnTab());
+                }
             }
             // Every band to the result meets a block, so each side has one conflict band per
             // block, from its lines to the whole block, which ends on the block's row.
@@ -334,8 +356,7 @@ void addFoldRenderingCases(Group &scenes)
         settle([&] { return foldedLines(fixture) == numbers(3, 15); });
         CHECK(foldParts(fixture.item("resultFoldedRows")).keys() == QList<int>({2}));
         CHECK(fixture.item("resultConflictRow-2")->property("text").toString() == "Unresolved conflict");
-        for (auto *item : fixture.item("resultFoldedRows")->findChildren<QQuickItem *>())
-            CHECK(!item->objectName().startsWith("resultTakeBoth-") || !item->isVisible());
+        CHECK(!showsResultActions(fixture.item("resultConflictActions")));
         const auto original = captureWork(fixture, *controller.selectedFile());
         const auto &target = test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Section);
         CHECK(!test_support::previewResult(
@@ -665,20 +686,19 @@ void addFoldDecisionCases(Group &scenes)
 
 void addFoldNavigationCases(Group &scenes)
 {
-    scenes.run("Take both on a folded row previews either order, and the result gutter has none", [] {
+    scenes.run("Both on a folded row previews either order, and the result gutter has no Result actions", [] {
         Application controller(test_support::windowConfig());
         Fixture fixture(controller, test_support::markedFile());
         settlePanes(fixture);
         expectLook(fixture, "at launch", markedFolded());
-        // The row carries Take both, so the result gutter's decision column offers none.
-        for (auto *child : fixture.item("resultGutter")->findChildren<QObject *>())
-            CHECK(!child->objectName().startsWith(QStringLiteral("resultTakeBoth")));
+        // The row carries the conflict's Result actions, so the result gutter's decision column offers none.
+        CHECK(!showsResultActions(fixture.item("resultGutter")));
         const auto before = captureWork(fixture, *controller.selectedFile());
         const auto &target = test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Section);
         const auto id = target.source.contributionId;
-        const auto button = "resultTakeBoth-" + id;
+        const auto button = "resultBoth-" + id;
         for (const bool leftFirst : {true, false}) {
-            const auto entry = std::string(leftFirst ? "resultTakeBothLeftFirst-" : "resultTakeBothRightFirst-") + id;
+            const auto entry = std::string(leftFirst ? "resultBothLeftFirst-" : "resultBothRightFirst-") + id;
             // Closing the preview can move this row while its modal overlay fades out.
             test_support::waitForLayout(fixture.window, QString::fromStdString(button), 60);
             clickMenuEntry(fixture, button.c_str(), entry.c_str());
@@ -696,28 +716,43 @@ void addFoldNavigationCases(Group &scenes)
             settle([&] { return !dialog->property("visible").toBool(); });
             checkUnchanged(fixture, *controller.selectedFile(), before);
         }
-        // Hiding the source choices hides Take both too; the row stays.
+        // Hiding the source choices hides the Result actions too; the row stays.
         click(fixture, "showSourceChoices");
         settle(
             [&] { return !test_support::visualItem(fixture.window->contentItem(), QString::fromStdString(button)); });
         expectLook(fixture, "with the choices hidden", markedFolded());
         checkUnchanged(fixture, *controller.selectedFile(), before);
     });
-    scenes.run("markerless drafts retain decisions without conflict navigation", [] {
+    scenes.run("a markerless draft counts its one conflict alike in the stepper and the file status", [] {
         const std::string result = "same\nAAA\nmid\nBBB\n";
         Application controller(test_support::windowConfig());
-        Fixture fixture(controller, test_support::choiceFile("same\nleftA\nmid\nleftB\n", result, result));
-        CHECK(fixture.file().facts().undecided == 4);
-        const auto noConflicts = [&] {
+        // Both sides changed the second line. Only the right side changed the
+        // last one, so Git merged it and it has no decisions.
+        Fixture fixture(
+            controller,
+            test_support::diff3File("same\nleftA\nmid\nleftB\n", result, "same\nbaseA\nmid\nleftB\n", result));
+        CHECK(fixture.file().choices().size() == 4);
+        CHECK(fixture.file().facts().undecided == 2);
+        const auto rowLine = [&] {
+            const auto row = controller.files()->rowOf("choices");
+            return controller.files()->data(controller.files()->index(row), SessionModel::StatusLineRole).toString();
+        };
+        // The stepper and the file row show the same count of conflicts, and
+        // the stepper stops on the conflict, never on the line Git merged.
+        const auto oneConflict = [&] {
             settle([&] {
                 return fixture.item("undecidedCounter")->property("text").toString()
-                    == QStringLiteral("No conflicts to step through");
+                    == QStringLiteral("1 conflict left");
             });
             for (const auto *name : {"previousUndecided", "undecidedCounter", "nextUndecided"})
-                CHECK(!fixture.item(name)->isEnabled());
-            CHECK(controller.selectedFile()->progress().value("conflicts").toInt() == 0);
+                CHECK(fixture.item(name)->isEnabled());
+            CHECK(fixture.file().conflictCount() == 1 && fixture.file().conflictRegions().size() == 1);
+            CHECK(controller.selectedFile()->progress().value("conflicts").toInt() == 1);
+            CHECK(rowLine() == QStringLiteral("1 conflict left"));
+            CHECK(!controller.selectedFile()->progress().value("settled").toBool());
         };
-        noConflicts();
+        oneConflict();
+        // Ignoring one side leaves the conflict partly decided, so it still counts once.
         const auto &target = test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Section);
         CHECK(test_support::previewResult(
             controller,
@@ -725,14 +760,14 @@ void addFoldNavigationCases(Group &scenes)
                                                 QString::fromStdString(target.source.contributionId),
                                                 ChoicePreviewFlow::Action::Ignore)));
         CHECK(commandResult(controller, controller.choices()->applyChoice(true)));
-        CHECK(fixture.file().facts().undecided == 3);
+        CHECK(fixture.file().facts().undecided == 1);
         CHECK(fixture.text().toStdString() == result);
-        noConflicts();
+        oneConflict();
         CHECK(commandResult(controller,
                             controller.commands()->undo("choices", QString::number(fixture.file().current().id))));
-        CHECK(fixture.file().facts().undecided == 4);
+        CHECK(fixture.file().facts().undecided == 2);
         CHECK(fixture.text().toStdString() == result);
-        noConflicts();
+        oneConflict();
     });
     scenes.run("conflict controls navigate whole marker regions independently of decisions", [] {
         Application controller(test_support::windowConfig());

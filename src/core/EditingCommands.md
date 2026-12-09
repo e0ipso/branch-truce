@@ -1,24 +1,55 @@
 # Scoped choices and application history
 
-`choiceTargets` (ChoiceCatalogue.h) groups differing passages between the two immutable captured
-sides into sections. Each nonempty source line has a stable byte-range decision
-ID. Section controls share those IDs with their line controls. An empty source
-scope represents a deletion and has a section control, without a misleading
-individual-line control. Equal source passages have no choice controls.
-The catalogue stores a linear number of targets and decision references.
+`choiceTargets` (ChoiceCatalogue.h) groups differing passages between the two
+immutable captured sides into sections and creates choice targets only for Git
+conflicts. A section belongs to a conflict when it lies inside a conflict-marker
+block of the file Git launched. When that file has no markers, a section is a
+conflict when both sides differ from the common earlier version; without one
+(add/add), every section is a conflict. Every other differing passage is Git's:
+it has no target, decision, navigation stop or count. Readiness, the Mark
+resolved confirmation, file status and the conflict stepper count unresolved
+conflicts only. Each nonempty source line of a conflict has a stable byte-range
+decision ID. Section controls share those IDs with their line controls. An empty
+source scope represents a deletion and has a section control, without a
+misleading individual-line control. It anchors at its line boundary, including
+the boundary after the last line at end of file, and the app places its controls
+on that boundary rule rather than on a neighbouring line. Equal source passages
+have no choice controls. The catalogue stores a linear number of targets and
+decision references.
 
-New repository loads initialize these decisions before the first recovery
-record. Earlier recovery records retain their existing decisions and status;
-scopes absent from those records are unavailable rather than silently adding
-new judgments. Direct editing remains available for supported results.
+New repository loads scan the launch conflict markers, then initialize decisions
+for conflicts only, before the first recovery record. Conflict identity follows
+the launch blocks, not the current result text. Earlier recovery records retain
+their existing decisions and status; scopes absent from those records are
+unavailable rather than silently adding new judgments. Direct editing remains
+available for supported results.
 
-`previewChoice` binds Accept, Ignore or ResolveUsingSide to the current revision
-and registered source anchor. Accept changes only its mapped range and leaves
-the competing decision undecided. Ignore changes only undecided decisions and
-preserves every result byte, unless it completes a marker section as described
-below. ResolveUsingSide accepts the selected source and ignores competitors in
-that section. A line resolution requires exact matching competing line ranges.
-Ambiguous or invalidated mappings require direct editing.
+Every conflict action reaches the engine through one path: the QML
+`window.choose` request, `ChoicePreviewFlow::previewChoice` and `applyChoice`,
+then `planChoice` (ScopedChoicePlanner.cpp). The Result pane's Use left and Use
+right are ResolveUsingSide for that side: it accepts the selected source and
+ignores its competitor in that conflict in one history entry. On a resolved
+conflict, one with no undecided contribution on either side, the band's
+Change offers them again, and a section's ResolveUsingSide replaces the
+conflict's current result with the chosen side's text. Inside an intact
+marker block the chosen side's region is replaced and the marker cleanup drops
+the other region. Otherwise the two section anchors must share one range or
+meet, and that text is replaced. Where they meet, the chosen side's anchor
+takes the text and the other side's anchor is left empty beside it, also when
+the chosen anchor was empty at the start of the other text. A range they share
+stays shared, as after a first choice. Text that holds manual work needs
+confirmation. Accept, Ignore and line scopes still refuse decided
+contributions, and so does a section whose competitor is still open. Both is
+CombineLeftFirst or CombineRightFirst. When the first side's text ends without
+a line ending, the combination adds one before the second side's text, so no
+two lines join. Edit takes the same path, places the
+cursor in the conflict's result range for manual editing and changes no text.
+Line-level Accept and Ignore come only from the source context menus and use the
+same path. `previewChoice` binds the action to the current revision and
+registered source anchor. Accept changes only its mapped range. Ignore changes
+only undecided decisions and preserves every result byte, unless it completes a
+marker section as described below. A line resolution requires exact matching
+competing line ranges. Ambiguous or invalidated mappings require direct editing.
 
 A marker section is a complete conflict-marker block whose marker lines and
 base text match a block in the launch result, together with the choice
@@ -33,8 +64,9 @@ decides the last open contribution of a marker section and each of its
 sections has an accepted contribution, the same history entry deletes the
 block's marker lines, its base text and the text of its ignored contributions.
 Of the shared lines Git copied into both sides, one copy goes. One undo brings
-back the markers, text and decisions together. Accept alone keeps the markers,
-and so does ignoring both sides of any section. Deleting text cannot reorder
+back the markers, text and decisions together. The markers stay while any
+contribution of the block is undecided, and when both sides of any section are
+ignored. Deleting text cannot reorder
 it, so it works only while the left text kept comes before the right text
 kept. When an earlier section keeps right text and a later section keeps left
 text, or a combination put a section's right text first, the same history
@@ -45,6 +77,12 @@ combination order says otherwise, between single copies of the shared lines.
 leaves each ignored one empty beside its section's text, so undo, redo and
 recovery replay restore the same text and decisions. A hand edit to a marker line or to the base text orphans
 the block.
+Git ends a side's last line before it writes the next marker line. In a block
+at the end of the result, the line ending after a side whose source has no
+final newline is not that side's text, so the side's region holds its scopes
+without it. The cleanup keeps that line ending only between the left text and
+kept right text after it, so the chosen text keeps its side's final newline
+state.
 Ignored text that holds a hand edit or pre-launch work keeps the whole block.
 In all these cases the markers stay for direct editing and keep blocking Mark
 resolved. A deletion side fills only an empty region. A preview's `MarkerEffect` says when a choice removes the
@@ -59,7 +97,8 @@ scope of that region when Git wrote the section between shared lines. Accept nev
 A section choice unmaps the line anchors inside it, so an accepted line of
 another section is located by its side's section anchor instead. The accept
 is refused when neither anchor is mapped or the located range overlaps.
-Undo the intervening actions before changing an earlier accepted decision.
+Undo the intervening actions, or resolve the conflict again with Use left,
+Use right or Both, to change an earlier accepted decision.
 
 Overlapping manual work requires an exact before/replacement preview and
 confirmation. `applyChoice` regenerates and compares that preview at its issued
@@ -69,7 +108,9 @@ changes neither text nor decisions.
 `EditingCommand` is the shared value interface for mapped edits and explicit
 decision updates. `FileSession::applyCommand` validates all current registered
 targets, UTF-8 boundaries and nonoverlapping edits before publishing one history
-entry. It supports planners that need several ranges or ordered decisions.
+entry. Two edits can start at one offset only when one inserts text there and
+the other replaces a nonempty range; the inserted text comes first. It
+supports planners that need several ranges or ordered decisions.
 Its explicit `WholeFile` scope requires one full-result edit and confirmation,
 so whole-file choices do not depend on an uncertain passage mapping.
 
@@ -82,7 +123,7 @@ ignored. Previous combination orders are cleared. Earlier recovered drafts keep
 their exact decision vocabulary, and decisions without a source scope remain
 unchanged. The preview's note tells the app to explain the text and contributions given up.
 
-Previews carry no sentences. A `ChoiceNote`, `BatchNote` or `WholeFileNote` says
+Previews carry no sentences. A `ChoiceNote` or `WholeFileNote` says
 what an applicable preview does or why one was refused, and the app turns it
 into translated text (src/app/EngineText.cpp).
 
@@ -96,30 +137,8 @@ the same boundary, including after journal replay. A failed commit retains the
 complete pending candidate for retry. Replacement leaves Save, review and Git
 resolution as separate actions.
 
-`previewNonConflicting` offers Left, Right and Both batches for the selected
-file. It compares each captured side against the available common earlier
-version. Changed ranges that overlap the other side's changes or ambiguous
-alignment stay outstanding. Insertions touching another changed range also
-stay outstanding, since their order can matter. Identical changes are eligible
-from either side and appear once in a combined batch. Without an earlier
-snapshot, the batch is unavailable.
-
-Each eligible contribution has registered source and earlier-version anchors
-that follow edits and history. A batch replaces only mapped, unchanged earlier
-text, or accepts an exactly mapped contribution already present in the result.
-Existing decisions, overlapping manual edits, unsafe mappings and overlapping
-accepted contributions are skipped. A combined batch also rejects independent
-changes whose result ranges collide. Edits outside or between its ranges remain
-intact. Only selected source decisions become accepted; competing decisions keep
-their exact state. Older drafts keep their existing decision vocabulary.
-
-The batch preview names the file, side scope, eligible and skipped counts, source
-line ranges, and exact current/proposed text for each change. Applying requires
-explicit confirmation and regenerates the entire preview at its issued revision.
-Cancellation, stale previews and altered previews leave text and decisions alone.
-The complete batch is one `EditingCommand` and one recovery transaction, so undo
-and redo restore its text and decisions in the shared action order. Failed
-recovery retains the whole batch candidate for retry before acknowledgment.
+There are no batch commands. Ranges Git merged cleanly are not choices, so Git's
+merge result stays as it is unless the user edits it or replaces the whole file.
 
 `CombineLeftFirst` and `CombineRightFirst` preview both immutable source scopes
 in their stated order. A line pairs with exactly one mapped competing line in
@@ -151,7 +170,10 @@ Manual edits use exact UTF-8 byte ranges. The Qt adapter converts scalar-safe
 UTF-16 document changes to those ranges and disables the document's native undo
 stack. Toolbar and standard keyboard undo/redo use the same FileSession history
 as choices. Text, decisions and correspondence restore together with fresh
-revision identities; Save retains that history.
+revision identities; Save retains that history. A resolved conflict's Undo is
+this history's undo, offered only while that conflict's last decision is the
+newest entry. Its Change issues a new previewed choice and never rewrites
+history.
 
 SessionModel executes each operation on a private candidate. Manual edits,
 choices and generic mapped commands persist complete `replace-draft` recovery

@@ -22,6 +22,8 @@ namespace branch_truce {
 
 struct MetadataBudget;
 
+using DecisionIds = std::set<std::string, std::less<>>;
+
 // A revision a recovery journal recorded: its id, the id of the revision whose
 // result text it repeats, its draft and its hand-edited anchors and ranges.
 struct RecordedRevision {
@@ -40,8 +42,9 @@ struct FileLaunch {
     std::string supportDetail = {};
     // The immutable captures of the sources and the launch result, if any.
     std::optional<FileSnapshots> snapshots = std::nullopt;
-    // Adds an undecided decision for every choice scope to the launch draft,
-    // as a new load does; recovery replays the decisions it recorded instead.
+    // Adds an undecided decision for every choice scope of Git's conflicts to
+    // the launch draft, as a new load does; recovery replays the decisions it
+    // recorded instead.
     bool initializeChoices = false;
     // Aligns the captured sources with the result and the two sides with each
     // other; without one, ExactLineCorrespondence does. This is the engine's
@@ -105,14 +108,40 @@ public:
     // captured side, or in the earlier version inside a diff3 base region, is
     // source content, not a marker.
     [[nodiscard]] const MarkerScan &markers() const noexcept { return *current().markers; }
-    // Actual unresolved result regions, independent of source decisions. Each
-    // recognized block or orphan marker is one stop, in result byte order.
-    // Markerless drafts retain their decisions without inventing conflicts.
+    // The result ranges of the unresolved Git conflicts, in byte order. Each
+    // recognized block that holds a section is one. The marker lines of a
+    // block that holds none, such as one joined from the markers of two
+    // launch blocks, count as orphan lines. Outside the section-holding blocks
+    // of the current result, a launch block whose markers were edited away,
+    // fully or in part, is one while orphan marker lines or undecided
+    // decisions of it remain, at those lines and its undecided sections'
+    // mapped result text. An orphan line belongs to the launch block whose
+    // sections' mapped text holds it or touches it, directly or through other
+    // orphan lines in marker order. Each other orphan line is one, except that
+    // the unowned lines of one block are one together, at the whole block when
+    // it has no owned line. So is each section with an undecided decision
+    // outside every launch block, as in a result without markers.
     [[nodiscard]] std::vector<ByteRange> conflictRegions() const;
-    [[nodiscard]] std::size_t conflictCount() const noexcept
-    {
-        return support_ == Support::Supported ? current().draft.unresolvedMarkers : 0;
-    }
+    // The unresolved Git conflicts of the current result, from one scan, so
+    // that the count and the conflict stepper's stops cannot drift apart.
+    struct Conflicts {
+        // The conflictRegions().
+        std::vector<ByteRange> regions;
+        // One section scope of each open conflict whose result text cannot be
+        // mapped, in source byte order. The stepper stops at its source text.
+        std::vector<SourceAnchor> unmapped;
+        // The undecided decisions a recovery record kept for no section. Mark
+        // resolved still asks about them, so they count, but no conflict holds
+        // them and they have no place to step to.
+        std::size_t stray = 0;
+        [[nodiscard]] std::size_t count() const noexcept { return regions.size() + unmapped.size() + stray; }
+    };
+    [[nodiscard]] Conflicts conflicts() const;
+    // The number of unresolved Git conflicts: conflicts().count(). The file
+    // row, its status and the conflict stepper show this one count. It is zero
+    // exactly when no marker remains and no decision of Git's conflicts is
+    // undecided, so readiness agrees with it.
+    [[nodiscard]] std::size_t conflictCount() const;
     // Blocks in the current result tied to the choice sections they enclose,
     // in text order. A block whose marker lines or base text no launch block
     // has is orphaned.
@@ -120,18 +149,17 @@ public:
     // Ties the blocks of this session's results to its choice sections. It
     // refers to the session, so it is valid only while the session is unchanged.
     [[nodiscard]] MarkerPlanner planner() const noexcept { return {*choices_, *launchFrames_, markerSize_}; }
+    // The choice scopes of the sections Git left in conflict in the launch
+    // result. A range Git merged has none, and no decision or count.
     [[nodiscard]] const std::vector<ChoiceTarget> &choices() const noexcept { return catalogue().targets(); }
     [[nodiscard]] const ChoiceCatalogue &catalogue() const noexcept { return *choices_; }
-    [[nodiscard]] const std::vector<NonConflictingTarget> &nonConflictingTargets() const noexcept
-    {
-        return *nonConflictingTargets_;
-    }
     // The Save, review, write and stage outcomes adapters reported, naming
     // revisions by id. Every revision it names stays stored.
     [[nodiscard]] const PublicationState &publication() const noexcept { return publication_; }
     // A stored revision: the current one, an undo history entry, the launch
     // revision or one the publication state names. Null once it is dropped.
     [[nodiscard]] const Revision *revision(RevisionId id) const noexcept { return history_.find(id); }
+    [[nodiscard]] const Revision *undoRevision() const noexcept { return canUndo() ? &history_.previous() : nullptr; }
     [[nodiscard]] bool canUndo() const noexcept { return history_.canUndo(); }
     [[nodiscard]] bool canRedo() const noexcept { return history_.canRedo(); }
     [[nodiscard]] FileFacts facts() const;
@@ -204,15 +232,17 @@ private:
     // the session can open it that way. Only a file the app edits has its
     // captures and line count checked.
     [[nodiscard]] std::optional<Hold> holdFor(std::string_view text, Support support) const;
+    // The launch block, by its index, that holds each choice section.
+    using SectionBlocks = std::map<std::string, std::size_t, std::less<>>;
     // Everything opening a launch text derives, built before any member
     // changes so a failure leaves the session as it was.
     struct Launch {
         Support support = Support::Supported;
         std::optional<LoadFailure> failure;
         std::shared_ptr<const ChoiceCatalogue> choices = std::make_shared<const ChoiceCatalogue>();
-        std::shared_ptr<const std::vector<NonConflictingTarget>> nonConflictingTargets =
-            std::make_shared<const std::vector<NonConflictingTarget>>();
+        std::shared_ptr<const DecisionIds> mergedDecisions = std::make_shared<const DecisionIds>();
         std::shared_ptr<const LaunchFrames> launchFrames = std::make_shared<const LaunchFrames>();
+        std::shared_ptr<const SectionBlocks> launchBlocks = std::make_shared<const SectionBlocks>();
         RevisionHistory history = {};
     };
     // A Supported launch of a captured file is aligned; any other is not.
@@ -257,9 +287,12 @@ private:
     // The conflict-marker-size Git used for this file.
     std::size_t markerSize_ = kDefaultConflictMarkerSize;
     std::shared_ptr<const ChoiceCatalogue> choices_;
-    std::shared_ptr<const std::vector<NonConflictingTarget>> nonConflictingTargets_;
+    // Decision IDs of the candidate sections Git merged, which never count.
+    std::shared_ptr<const DecisionIds> mergedDecisions_;
     // Marker lines and base text of each complete block in the launch result.
     std::shared_ptr<const LaunchFrames> launchFrames_;
+    // The sections each launch block holds, which stay one conflict without it.
+    std::shared_ptr<const SectionBlocks> launchBlocks_;
     RevisionHistory history_;
     PublicationState publication_;
 };

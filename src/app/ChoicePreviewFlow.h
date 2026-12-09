@@ -18,9 +18,8 @@ class SessionStore;
 class TextPositions;
 
 // Previews a replacement of the selected file's result and applies exactly
-// that preview: one choice scope, the non-conflicting changes, or the whole
-// file from one side. One preview is pending at a time; its outcome is shown
-// as the command message.
+// that preview: one choice scope or the whole file from one side. One preview
+// is pending at a time; its outcome is shown as the command message.
 class ChoicePreviewFlow : public QObject {
     Q_OBJECT
     QML_ELEMENT
@@ -30,19 +29,19 @@ class ChoicePreviewFlow : public QObject {
     Q_PROPERTY(bool previewPending READ previewPending NOTIFY previewPendingChanged)
     Q_PROPERTY(QString previewRequest READ previewRequest NOTIFY previewPendingChanged)
     Q_PROPERTY(QVariantMap choicePreview READ choicePreview NOTIFY choicePreviewChanged)
-    Q_PROPERTY(QVariantMap nonConflictingPreview READ nonConflictingPreview NOTIFY nonConflictingPreviewChanged)
     Q_PROPERTY(QVariantMap wholeFilePreview READ wholeFilePreview NOTIFY wholeFilePreviewChanged)
 public:
     [[nodiscard]] QString previewRequest() const { return QString::number(request_); }
-    enum class Scope { Choice, NonConflicting, WholeFile };
+    enum class Scope { Choice, WholeFile };
     Q_ENUM(Scope)
-    enum class Action { Accept, Ignore, ResolveUsingSide, CombineLeftFirst, CombineRightFirst };
+    // A conflict's Result actions: Use left or Use right (ResolveUsingSide on
+    // that side's scope), Both (a combination order) and Edit. Accept and
+    // Ignore are the line choices of the source context menus.
+    enum class Action { Accept, Ignore, ResolveUsingSide, CombineLeftFirst, CombineRightFirst, Edit };
     Q_ENUM(Action)
-    enum class NonConflicting { LeftChanges, RightChanges, BothChanges };
-    Q_ENUM(NonConflicting)
     enum class Side { LeftSide, RightSide };
     Q_ENUM(Side)
-    using Option = std::variant<Action, NonConflicting, Side>;
+    using Option = std::variant<Action, Side>;
     ChoicePreviewFlow(SessionStore &store, const SessionModel &files, const ResultEditorAdapter &editor,
                       const Selection &selection, CommandFeedback &feedback, RevisionWorkers &workers,
                       QObject *parent = nullptr);
@@ -51,11 +50,6 @@ public:
                                    branch_truce::ChoicePreviewFlow::Action action)
     {
         return preview(Scope::Choice, fileId, revision, action, target);
-    }
-    Q_INVOKABLE bool previewNonConflicting(const QString &fileId, const QString &revision,
-                                           branch_truce::ChoicePreviewFlow::NonConflicting scope)
-    {
-        return preview(Scope::NonConflicting, fileId, revision, scope);
     }
     Q_INVOKABLE bool previewWholeFile(const QString &fileId, const QString &revision,
                                       branch_truce::ChoicePreviewFlow::Side side)
@@ -66,10 +60,8 @@ public:
     [[nodiscard]] bool previewPending() const { return waiting_; }
     // confirmReplacement allows a replacement of manual work the preview asked to confirm.
     Q_INVOKABLE bool applyChoice(bool confirmReplacement = false) { return apply(Scope::Choice, confirmReplacement); }
-    Q_INVOKABLE bool applyNonConflicting() { return apply(Scope::NonConflicting, true); }
     Q_INVOKABLE bool applyWholeFile() { return apply(Scope::WholeFile, true); }
     [[nodiscard]] QVariantMap choicePreview() const { return view(Scope::Choice); }
-    [[nodiscard]] QVariantMap nonConflictingPreview() const { return view(Scope::NonConflicting); }
     [[nodiscard]] QVariantMap wholeFilePreview() const { return view(Scope::WholeFile); }
 
     // Replaces any pending preview. The option must match the scope, with target
@@ -92,14 +84,12 @@ Q_SIGNALS:
     void applyFinished(branch_truce::ChoicePreviewFlow::Scope scope, const QString &request, bool succeeded);
     void previewPendingChanged();
     void choicePreviewChanged();
-    void nonConflictingPreviewChanged();
     void wholeFilePreviewChanged();
 
 private:
     bool prepare(Scope scope, const QString &fileId, RevisionId expected, Option option, const QString &target);
     [[nodiscard]] std::optional<Scope> pendingScope() const;
     [[nodiscard]] QVariantMap choiceView(const ChoicePreview &preview, const FileSession &file) const;
-    [[nodiscard]] QVariantMap nonConflictingView(const NonConflictingPreview &preview, const FileSession &file) const;
     [[nodiscard]] QVariantMap wholeFileView(const WholeFilePreview &preview, const FileSession &file) const;
     [[nodiscard]] static QString sideLabel(SourceSide side);
     // "Left, lines 2–3", or "Left, empty scope at line 2" for an empty range.
@@ -114,7 +104,7 @@ private:
     RevisionId expected_ = 0;
     const CorrespondenceMap *mapping_ = nullptr;
     const FileSnapshots *captures_ = nullptr;
-    std::variant<std::monostate, ChoicePreview, NonConflictingPreview, WholeFilePreview> pending_;
+    std::variant<std::monostate, ChoicePreview, WholeFilePreview> pending_;
     QString fileId_;
     quint64 request_ = 0;
     bool waiting_ = false;

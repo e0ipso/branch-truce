@@ -138,14 +138,12 @@ bool ResolutionPublisher::assignParentStaging(const QByteArray &path)
     if (attempt_) return false;
     if (path.isEmpty()) {
         parent_.clear();
-        Q_EMIT changed(tr("Parent staging is not assigned."));
         return true;
     }
     for (const auto &file : files_.files()) {
         const auto *session = &file;
         if (session->support() != Support::Supported || QByteArray::fromStdString(session->path()) != path) continue;
         parent_.assign(path);
-        Q_EMIT changed(tr("Git will stage this path. Branch Truce will not stage it."));
         return true;
     }
     return false;

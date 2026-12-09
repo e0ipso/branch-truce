@@ -45,8 +45,7 @@ void checkLiteralRepositoryText()
     CHECK(renderedPath == shown);
     auto *choicesButton = test_support::fileToolbarControl(fixture.window, "sourceChoicesMenu");
     auto *choicesTip = choicesButton->findChild<QObject *>(QStringLiteral("sourceChoicesMenuLiteralToolTip"));
-    const auto guidance =
-        QStringLiteral("Preview non-conflicting changes or a whole side of %1 before applying").arg(shown);
+    const auto guidance = QStringLiteral("Preview a whole side of %1 before applying").arg(shown);
     CHECK(choicesTip && choicesTip->property("literalText").toString() == guidance);
     CHECK(QMetaObject::invokeMethod(choicesTip, "open"));
     settleFor("the source-choice tooltip opened", [&] { return choicesTip->property("opened").toBool(); });

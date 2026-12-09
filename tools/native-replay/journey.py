@@ -10,27 +10,25 @@ SHOT_PATHS = {'text': 'src/net/retry.cpp', 'binary': 'assets/logo.png'}
 
 def run_journey(client, out):
     """Resolve the text and release-note conflicts and exercise undo and range menus."""
-    client.command(path='src/net/retry.cpp', target='choiceAccept-section/1/392/446')
-    client.command('click', target='choiceAccept-section/1/392/446')
-    client.command('click', target='choiceIgnore-section/2/392/450')
+    client.command(path='src/net/retry.cpp', target='resultUseLeft-section/1/392/446')
+    client.command('click', target='resultUseLeft-section/1/392/446')
     client.command('click-path', target='docs/release-notes.md')
-    client.command(path='docs/release-notes.md', target='choiceAccept-section/1/17/37')
-    client.command('click', target='choiceAccept-section/1/17/37')
-    client.command('click', target='choiceIgnore-section/2/17/46')
+    client.command(path='docs/release-notes.md', target='resultUseLeft-section/1/17/37')
+    client.command('click', target='resultUseLeft-section/1/17/37')
     client.command('toolbar-click', target='markResolved')
     client.command(target='workflowStatus', text='1 of 3 files resolved')
     client.command('click-path', target='src/net/retry.cpp')
     client.command(path='src/net/retry.cpp')
     client.command('toolbar-click', target='undoCommand')
-    undone = client.command(target='choiceIgnore-section/2/392/450')
+    undone = client.command(target='resultUseLeft-section/1/392/446')
     write_json(out / 'undo-state.json', undone)
-    require(any(row['name'] == 'choiceIgnore-section/2/392/450' and row.get('onScreen', True)
-                for row in undone['items']), 'Undo must restore undecided controls')
+    require(any(row['name'] == 'resultUseLeft-section/1/392/446' and row.get('onScreen', True)
+                for row in undone['items']), 'Undo must restore the conflict actions')
     client.command('toolbar-click', target='redoCommand')
     for side, line, gesture in [('stage2', 19, 'Menu'), ('stage3', 20, 'Shift+F10'),
                                  ('stage2', 10, 'right-click')]:
         menu = client.command('source-menu', target=side + 'Text', line=line, gesture=gesture)
-        require(any(row['name'].startswith('choiceResolve-') for row in menu['items']),
+        require(any(row['name'].startswith('choiceUseLeft-') for row in menu['items']),
                 f'{gesture} did not open a real range menu at {side}:{line}')
         write_json(out / f'{side}-{line}-menu-state.json', menu)
         client.command('escape')

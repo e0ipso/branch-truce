@@ -233,45 +233,6 @@ void addNativeEditingCases(Group &scenes)
 
 void addChoicePreviewCases(Group &scenes)
 {
-    for (const auto &[scopeName, scope] :
-         {std::pair{QStringLiteral("left"), ChoicePreviewFlow::NonConflicting::LeftChanges},
-          std::pair{QStringLiteral("right"), ChoicePreviewFlow::NonConflicting::RightChanges},
-          std::pair{QStringLiteral("both"), ChoicePreviewFlow::NonConflicting::BothChanges}}) {
-        scenes.run("batch preview identifies its file and source scope without changing another file "
-                       + scopeName.toStdString(),
-                   [=] {
-                       Application controller(test_support::windowConfig());
-                       Fixture fixture(controller);
-                       auto captured = *test_support::batchFile().snapshots();
-                       captured.path = "other.txt";
-                       CHECK(controller.store()->appendFile(
-                           FileSession("other", captured.path, {captured.launchResult.text.utf8, {}, 0},
-                                       {.snapshots = captured, .initializeChoices = true})));
-                       const auto other = controller.store()->file("other")->current();
-                       CHECK(test_support::previewResult(
-                           controller, controller.choices()->previewNonConflicting("choices", "1", scope)));
-                       const auto preview = controller.choices()->nonConflictingPreview();
-                       CHECK(preview.value("path").toString() == "choices.txt");
-                       CHECK(preview.value("scope").toString()
-                             == (scopeName == "left"        ? "Left"
-                                     : scopeName == "right" ? "Right"
-                                                            : "Left and Right"));
-                       CHECK(preview.value("changes").toList().size() == (scopeName == "both" ? 2 : 1));
-                       for (const auto &change : preview.value("changes").toList()) {
-                           const auto label = change.toMap().value("scope").toString();
-                           CHECK(label.startsWith(scopeName == "right" ? "Right" : "Left")
-                                 || (scopeName == "both" && label.startsWith("Right")));
-                       }
-                       CHECK(commandResult(controller, controller.choices()->applyNonConflicting()));
-                       CHECK(controller.store()->file("other")->current().id == other.id);
-                       CHECK(controller.store()->file("other")->current().draft == other.draft);
-                       const auto replay =
-                           replayRecovery(storage::RecoveryStore(controller.store()->recoveryDirectory()));
-                       CHECK(replay.succeeded && replay.files.size() == 2);
-                       for (const auto &file : replay.files)
-                           CHECK(file.current().draft == controller.store()->file(file.id())->current().draft);
-                   });
-    }
     scenes.run("a replacement after a canceled preview respects worker admission and opens on retry", [] {
         Application controller(test_support::windowConfig());
         Fixture fixture(controller);
@@ -322,65 +283,56 @@ void addChoicePreviewCases(Group &scenes)
 
 void addDraftPersistenceCases(Group &scenes)
 {
-    for (const int operation : {0, 1, 2}) {
-        scenes.run(
-            std::string("confirmation, cancellation and a stale application preserve the draft: ")
-                + (operation == 0       ? "combination"
-                       : operation == 1 ? "file batch"
-                                        : "whole file"),
-            [=] {
-                Application controller(test_support::windowConfig());
-                Fixture fixture(controller, operation == 1 ? test_support::batchFile() : test_support::choiceFile());
-                const auto before = fixture.file().current();
-                const auto target =
-                    test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Section);
-                const auto open = [&] {
-                    if (operation == 0)
-                        CHECK(QMetaObject::invokeMethod(
-                            fixture.window, "choose",
-                            Q_ARG(QString, QString::fromStdString(target.source.contributionId)),
-                            Q_ARG(int, static_cast<int>(ChoicePreviewFlow::Action::CombineRightFirst))));
-                    else
-                        CHECK(QMetaObject::invokeMethod(
-                            fixture.window, operation == 1 ? "chooseNonConflicting" : "chooseWholeFile",
-                            Q_ARG(int,
-                                  operation == 1 ? static_cast<int>(ChoicePreviewFlow::NonConflicting::BothChanges)
-                                                 : static_cast<int>(ChoicePreviewFlow::Side::RightSide))));
-                    settle([&] { return !controller.choices()->previewPending(); });
-                };
-                const auto apply = [&] {
-                    return operation == 0 ? commandResult(controller, controller.choices()->applyChoice(true))
-                        : operation == 1  ? commandResult(controller, controller.choices()->applyNonConflicting())
-                                          : commandResult(controller, controller.choices()->applyWholeFile());
-                };
-                const auto *dialogName = operation == 0 ? "replacementDialog"
-                    : operation == 1                    ? "nonConflictingDialog"
-                                                        : "wholeFileDialog";
-                open();
-                auto *dialog = fixture.object(dialogName);
-                CHECK(dialog->property("visible").toBool());
-                CHECK(QMetaObject::invokeMethod(dialog, "reject"));
-                CHECK(controller.choices()->choicePreview().isEmpty()
-                      && controller.choices()->nonConflictingPreview().isEmpty()
-                      && controller.choices()->wholeFilePreview().isEmpty());
-                CHECK(!apply() && fixture.file().current().id == before.id
-                      && fixture.file().current().draft == before.draft);
-                checkRecovered(*controller.store(), *controller.files(), before.draft);
-                open();
-                CHECK(commandResult(controller,
-                                    controller.commands()->editResult("choices", QString::number(before.id), 0, 0,
-                                                                      "newer manual edit\n")));
-                const auto newer = fixture.file().current();
-                // A refused confirmation keeps the dialog open and says why.
-                CHECK(QMetaObject::invokeMethod(dialog, "confirm"));
-                CHECK(dialog->property("visible").toBool() && dialog->property("refused").toBool());
-                CHECK(dialog->property("refusalMessage").toString() == controller.feedback()->message()
-                      && !controller.feedback()->message().isEmpty());
-                CHECK(!apply() && fixture.file().current().id == newer.id
-                      && fixture.file().current().draft == newer.draft);
-                checkRecovered(*controller.store(), *controller.files(), newer.draft);
-                CHECK(QMetaObject::invokeMethod(dialog, "reject"));
-            });
+    for (const bool whole : {false, true}) {
+        scenes.run(std::string("confirmation, cancellation and a stale application preserve the draft: ")
+                       + (whole ? "whole file" : "combination"),
+                   [=] {
+                       Application controller(test_support::windowConfig());
+                       Fixture fixture(controller, test_support::choiceFile());
+                       const auto before = fixture.file().current();
+                       const auto target =
+                           test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Section);
+                       const auto open = [&] {
+                           if (!whole)
+                               CHECK(QMetaObject::invokeMethod(
+                                   fixture.window, "choose",
+                                   Q_ARG(QString, QString::fromStdString(target.source.contributionId)),
+                                   Q_ARG(int, static_cast<int>(ChoicePreviewFlow::Action::CombineRightFirst))));
+                           else
+                               CHECK(QMetaObject::invokeMethod(
+                                   fixture.window, "chooseWholeFile",
+                                   Q_ARG(int, static_cast<int>(ChoicePreviewFlow::Side::RightSide))));
+                           settle([&] { return !controller.choices()->previewPending(); });
+                       };
+                       const auto apply = [&] {
+                           return whole ? commandResult(controller, controller.choices()->applyWholeFile())
+                                        : commandResult(controller, controller.choices()->applyChoice(true));
+                       };
+                       const auto *dialogName = whole ? "wholeFileDialog" : "replacementDialog";
+                       open();
+                       auto *dialog = fixture.object(dialogName);
+                       CHECK(dialog->property("visible").toBool());
+                       CHECK(QMetaObject::invokeMethod(dialog, "reject"));
+                       CHECK(controller.choices()->choicePreview().isEmpty()
+                             && controller.choices()->wholeFilePreview().isEmpty());
+                       CHECK(!apply() && fixture.file().current().id == before.id
+                             && fixture.file().current().draft == before.draft);
+                       checkRecovered(*controller.store(), *controller.files(), before.draft);
+                       open();
+                       CHECK(commandResult(controller,
+                                           controller.commands()->editResult("choices", QString::number(before.id), 0,
+                                                                             0, "newer manual edit\n")));
+                       const auto newer = fixture.file().current();
+                       // A refused confirmation keeps the dialog open and says why.
+                       CHECK(QMetaObject::invokeMethod(dialog, "confirm"));
+                       CHECK(dialog->property("visible").toBool() && dialog->property("refused").toBool());
+                       CHECK(dialog->property("refusalMessage").toString() == controller.feedback()->message()
+                             && !controller.feedback()->message().isEmpty());
+                       CHECK(!apply() && fixture.file().current().id == newer.id
+                             && fixture.file().current().draft == newer.draft);
+                       checkRecovered(*controller.store(), *controller.files(), newer.draft);
+                       CHECK(QMetaObject::invokeMethod(dialog, "reject"));
+                   });
     }
     scenes.run("Save and discard controls keep the app baseline and retry a failed Save", [] {
         const auto faults = std::make_shared<test_support::SyncFaults>();

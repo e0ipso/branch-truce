@@ -349,8 +349,7 @@ QJsonObject snapshot()
                                 "pendingInput", "recoveryState", "supportDetail"})
             state[key] = value(app->selectedFile->property(key));
         state["decorationPending"] = value(app->editor->property("decorationPending"));
-        for (const auto *key :
-             {"previewPending", "previewReady", "choicePreview", "nonConflictingPreview", "wholeFilePreview"})
+        for (const auto *key : {"previewPending", "previewReady", "choicePreview", "wholeFilePreview"})
             state[key] = value(app->previews->property(key));
         if (auto *comparison = app->selectedFile->property("comparison").value<QObject *>()) {
             for (const auto *key : {"passages", "markerBlocks"}) state[key] = value(comparison->property(key));
@@ -577,17 +576,6 @@ QQuickItem *resolve(const Request &request, Lookup lookup, Progress &progress)
     if (!item || !item->isEnabled()) {
         progress.stable.restart();
         return nullptr;
-    }
-    if (request.target.startsWith("choiceAccept-") || request.target.startsWith("choiceIgnore-")
-        || request.target.startsWith("choiceMenu-")) {
-        bool painted = true;
-        for (auto *ancestor = item; ancestor; ancestor = ancestor->parentItem())
-            painted = painted && ancestor->isVisible() && ancestor->opacity() > 0;
-        if (!painted) {
-            QTest::mouseMove(window, centre(item));
-            progress.unsettle();
-            return nullptr;
-        }
     }
     if (request.text && item->property("text").toString() != *request.text) {
         progress.stable.restart();

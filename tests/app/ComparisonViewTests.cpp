@@ -21,6 +21,7 @@ int run(SceneSet selection)
     addTextCases(groups);
     addMarkCases(groups);
     addFoldingCases(groups);
+    addResolvedCases(groups);
     addNavigationCases(groups);
     addSessionCases(groups);
     addBoundaryCases(groups);

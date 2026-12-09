@@ -22,7 +22,6 @@ RowLayout {
     property alias showEarlier: earlierAction.checked
     signal searchRequested()
     required property EditActions edits
-    signal nonConflictingChosen(scope: int)
     signal wholeFileChosen(side: int)
     signal discardToStagedChosen()
     Layout.fillWidth: true
@@ -71,43 +70,22 @@ RowLayout {
         controlName: "sourceChoicesMenu"
         displayHint: Kirigami.DisplayHint.AlwaysHide
         text: qsTr("Source choices")
-        literalToolTip: qsTr("Preview non-conflicting changes or a whole side of %1 before applying")
+        literalToolTip: qsTr("Preview a whole side of %1 before applying")
             .arg(fileToolBar.selectedFile.path || "")
         icon.name: "document-import"
         enabled: !!fileToolBar.selectedFile.canEdit && !fileToolBar.composing
         MenuEntry {
-            controlName: "nonConflictingLeft"
-            text: qsTr("Preview non-conflicting Left")
-            icon.name: "arrow-left"
-            enabled: fileChoices.enabled
-            onTriggered: fileToolBar.nonConflictingChosen(ChoicePreviewFlow.LeftChanges)
-        }
-        MenuEntry {
-            controlName: "nonConflictingRight"
-            text: qsTr("Preview non-conflicting Right")
-            icon.name: "arrow-right"
-            enabled: fileChoices.enabled
-            onTriggered: fileToolBar.nonConflictingChosen(ChoicePreviewFlow.RightChanges)
-        }
-        MenuEntry {
-            controlName: "nonConflictingBoth"
-            text: qsTr("Preview non-conflicting Both")
-            icon.name: "merge"
-            enabled: fileChoices.enabled
-            onTriggered: fileToolBar.nonConflictingChosen(ChoicePreviewFlow.BothChanges)
-        }
-        MenuEntry {
             controlName: "wholeFileLeft"
             text: qsTr("Preview whole file from Left")
             icon.name: "arrow-left-double"
-            enabled: fileChoices.enabled
+            enabled: fileChoices.enabled && !!fileToolBar.selectedFile.stage2.available
             onTriggered: fileToolBar.wholeFileChosen(ChoicePreviewFlow.LeftSide)
         }
         MenuEntry {
             controlName: "wholeFileRight"
             text: qsTr("Preview whole file from Right")
             icon.name: "arrow-right-double"
-            enabled: fileChoices.enabled
+            enabled: fileChoices.enabled && !!fileToolBar.selectedFile.stage3.available
             onTriggered: fileToolBar.wholeFileChosen(ChoicePreviewFlow.RightSide)
         }
     }

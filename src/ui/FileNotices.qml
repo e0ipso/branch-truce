@@ -20,6 +20,9 @@ ObjectModel {
     required property bool supportedSelection
     // True while an input method composes text that the result has not acknowledged.
     required property bool composing
+    // Git waits on the selected path, and mergetoolHolding says so.
+    readonly property bool mergetoolHoldingShown: fileNotices.mergetool.waiting
+        || (fileNotices.mergetool.waitingUnassigned && !fileNotices.supportedSelection)
     // Asks the owner to set plain text on a message and each label inside it, once they exist.
     signal plainTextRequested(item: Item)
     // Emitted once the result's cursor is on the first conflict marker, so the view can show it.
@@ -42,7 +45,9 @@ ObjectModel {
         type: Kirigami.MessageType.Information
         icon.name: "dialog-information"
         Layout.fillWidth: true
+        // A message about the selected file's wait would repeat mergetoolHolding.
         visible: fileNotices.feedback.message.length > 0 && !fileNotices.commands.resolutionConfirmation
+            && !(fileNotices.mergetoolHoldingShown && fileNotices.feedback.subjectFileId === fileNotices.selectedFile.fileId)
         text: fileNotices.feedback.message
         actions: [
             Kirigami.Action {
@@ -96,7 +101,7 @@ ObjectModel {
         type: Kirigami.MessageType.Information
         icon.name: "vcs-conflicting"
         Layout.fillWidth: true
-        visible: fileNotices.mergetool.waiting || (fileNotices.mergetool.waitingUnassigned && !fileNotices.supportedSelection)
+        visible: fileNotices.mergetoolHoldingShown
         text: fileNotices.mergetool.waiting
             ? qsTr("Git is waiting on this path. Mark resolved hands it back. Leave keeps the draft and returns the original file.")
             : fileNotices.selectedFile.support === FileStates.SupportKind.LargeFile
@@ -104,7 +109,8 @@ ObjectModel {
             : qsTr("Git is waiting on this path, but Branch Truce cannot resolve it. Leave returns the original file to Git unresolved.")
         actions: [NamedAction { controlName: "leaveMergetool"; text: qsTr("Leave unresolved"); enabled: !fileNotices.commands.resolutionBusy; onTriggered: fileNotices.mergetool.leave() }]
     }
-    // A path whose result Git already staged is not waiting for a launch.
+    // A path whose result Git already staged is not waiting for a launch, and neither is a path
+    // Git launched that waits for an earlier hand-back.
     PlainInlineMessage {
         objectName: "mergetoolWait"
         onPlainTextRequested: item => fileNotices.plainTextRequested(item)
@@ -112,6 +118,7 @@ ObjectModel {
         icon.name: "chronometer"
         Layout.fillWidth: true
         visible: fileNotices.mergetool.parentSessionActive && !fileNotices.mergetool.waiting
+                 && !fileNotices.mergetool.waitingUnassigned
                  && fileNotices.mergetool.parentStagingPath.length === 0 && fileNotices.supportedSelection
                  && !fileNotices.selectedFile.resolved
                  && !(fileNotices.selectedFile.progress && fileNotices.selectedFile.progress.earlierResolved)

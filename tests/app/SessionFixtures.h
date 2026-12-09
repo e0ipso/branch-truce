@@ -197,12 +197,9 @@ inline std::string nameOf(ChoiceAction action)
     case ChoiceAction::ResolveUsingSide: return "resolve using the side";
     case ChoiceAction::CombineLeftFirst: return "combine left first";
     case ChoiceAction::CombineRightFirst: return "combine right first";
+    case ChoiceAction::Edit: return "edit";
     }
     return "unknown action";
-}
-inline std::string nameOf(NonConflictingScope scope)
-{
-    return scope == NonConflictingScope::Left ? "left" : scope == NonConflictingScope::Right ? "right" : "both sides";
 }
 inline std::string nameOf(SourceSide side)
 {

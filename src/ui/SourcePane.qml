@@ -1,6 +1,6 @@
 // One captured source as a read-only pane: its identity header above the text, with line
-// numbers, diff colours and whitespace markers. ChoiceLane overlays the full-width text
-// viewport; source choices never reserve a separate column.
+// numbers, diff colours and whitespace markers. Its range choices are in its context menu
+// (ChoiceLane); source panes never reserve a column or show choice buttons.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -15,6 +15,8 @@ ColumnLayout {
     required property string paneRole
     required property var source
     property string versionName: ""
+    // The source's name in the pane header: its version name, its label or its role.
+    readonly property string title: versionName || source.label || paneRole
     // Line marks for the gutter and backgrounds, and the navigation target's line ranges.
     required property var marks
     required property var current
@@ -27,18 +29,12 @@ ColumnLayout {
     property alias editor: sourceText
     property alias viewport: sourceViewport
     property alias blocks: sourceBlocks
-    readonly property int hoveredLine: textHover.line
-    readonly property real verticalScrollBarWidth: sourceBar.visible ? sourceBar.width : 0
     property EditActions edits: null
-    // A comparison pane overrides this method to offer its source-range menu.
-    function openChoicesAt(line: int, x: real, y: real): bool {
+    // A comparison pane overrides this method to offer its source-range menu. request is
+    // {y}, a pointer's document y in the text, or {position}, the keyboard cursor's position.
+    function openChoicesAt(request: var, x: real, y: real): bool {
         return false
     }
-    // The edge that faces the result, "left" or "right", for hover overlays.
-    property string choiceEdge: ""
-    property string wholeFileActionName: ""
-    property bool wholeFileEnabled: false
-    signal wholeFileChosen()
     // Full identities remain available in the tooltips and accessibility descriptions.
     readonly property string commitId: sourcePane.source.commitId || ""
     readonly property string fullIdentity: qsTr("Verified commit: %1\nCaptured blob: %2")
@@ -50,14 +46,15 @@ ColumnLayout {
         : (sourcePane.source.label || qsTr("Source identity unavailable"))
     // byUser is set while the user scrolls the pane: dragging, flicking or the wheel, its
     // scroll bar, or keyboard focus in its text.
-    signal lineHovered(int line)
+    // The hovered line, or -1 when the pointer leaves, and the pointer's document y in the
+    // text, as in openChoicesAt's pointer request, so an empty range's rule can be reached.
+    signal lineHovered(int line, real y)
     signal scrolled(bool byUser)
     signal editorCompleted()
     PaneHeader {
-        id: paneHeader
         Layout.fillWidth: true
         titleName: sourcePane.paneName + "Label"
-        title: sourcePane.versionName || sourcePane.source.label || sourcePane.paneRole
+        title: sourcePane.title
         identityName: sourcePane.paneName + "Identity"
         identity: sourcePane.versionName.length > 0
             ? qsTr("%1 · %2").arg(sourcePane.source.label || sourcePane.paneRole)
@@ -67,42 +64,6 @@ ColumnLayout {
             ? sourcePane.source.label || sourcePane.paneRole : ""
         identityHash: sourcePane.source.shortCommitId || ""
         description: sourcePane.fullIdentity
-        showTrailing: sourcePane.wholeFileActionName.length > 0
-        trailing: ToolButton {
-            id: wholeFileButton
-            objectName: sourcePane.paneName + "UseWholeFile"
-            enabled: sourcePane.wholeFileEnabled
-            text: qsTr("Use whole file")
-            icon.name: sourcePane.choiceEdge === "right" ? "arrow-right" : "arrow-left"
-            icon.color: Kirigami.Theme.activeTextColor
-            // The label shows only beside a complete title and identity; otherwise the icon stands alone.
-            display: compact ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
-            readonly property bool compact: paneHeader.trailingRoom < labelled.implicitWidth
-            // The icon alone keeps only a small inset, so a narrow header loses little title.
-            implicitWidth: compact ? icon.width + 2 * Kirigami.Units.smallSpacing : labelled.implicitWidth
-            leftPadding: compact ? Kirigami.Units.smallSpacing : labelled.leftPadding
-            rightPadding: compact ? Kirigami.Units.smallSpacing : labelled.rightPadding
-            topPadding: 0
-            bottomPadding: 0
-            Layout.fillHeight: true
-            Layout.minimumWidth: implicitWidth
-            Accessible.name: sourcePane.wholeFileActionName
-            ToolTip.text: sourcePane.wholeFileActionName
-            ToolTip.visible: wholeFileHover.hovered
-            ToolTip.delay: Kirigami.Units.toolTipDelay
-            onClicked: sourcePane.wholeFileChosen()
-            HoverHandler { id: wholeFileHover }
-            // Measures the labelled form, which the button takes when it fits.
-            ToolButton {
-                id: labelled
-                visible: false
-                text: wholeFileButton.text
-                icon.name: wholeFileButton.icon.name
-                display: AbstractButton.TextBesideIcon
-                topPadding: 0
-                bottomPadding: 0
-            }
-        }
     }
     ContextMenuHost {
         id: sourceSurface
@@ -113,10 +74,10 @@ ColumnLayout {
         Kirigami.Theme.inherit: false
         editor: sourceText
         onPointerMenuRequested: position => sourceText.openContextMenu(
-            sourceBlocks.lineAt(sourceText.positionAt(position.x, position.y)), position.x, position.y)
+            {y: position.y - sourceText.topPadding}, position.x, position.y)
         onKeyboardMenuRequested: {
             const rect = sourceText.cursorRectangle
-            sourceText.openContextMenu(sourceBlocks.lineAt(sourceText.cursorPosition), rect.x, rect.y + rect.height)
+            sourceText.openContextMenu({position: sourceText.cursorPosition}, rect.x, rect.y + rect.height)
         }
         Rectangle {
             anchors.fill: parent
@@ -151,11 +112,10 @@ ColumnLayout {
             }
             HoverHandler {
                 id: textHover
-                property int line: -1
                 function updateLine(): void {
                     const y = point.position.y + sourceViewport.contentY - sourceText.y - sourceText.topPadding
-                    line = hovered ? Math.floor(sourceBlocks.lineAtY(y)) : -1
-                    sourcePane.lineHovered(line)
+                    const line = hovered ? Math.floor(sourceBlocks.lineAtY(y)) : -1
+                    sourcePane.lineHovered(line, y)
                 }
                 onHoveredChanged: updateLine()
                 onPointChanged: if (hovered) updateLine()
@@ -215,9 +175,9 @@ ColumnLayout {
                 // deferred formatter can move the source cursor's viewport.
                 onTextChanged: sourceBlocks.flushSpacing()
                 Accessible.name: qsTr("%1 · %2").arg(sourcePane.paneRole).arg(sourcePane.displayIdentity)
-                function openContextMenu(line: int, x: real, y: real): void {
+                function openContextMenu(request: var, x: real, y: real): void {
                     sourceText.forceActiveFocus(Qt.PopupFocusReason)
-                    if (sourcePane.openChoicesAt(line, x, y))
+                    if (sourcePane.openChoicesAt(request, x, y))
                         return
                     sourceMenu.popup(sourceText, x, y)
                 }
@@ -226,7 +186,7 @@ ColumnLayout {
                     acceptedButtons: Qt.LeftButton
                     acceptedDevices: PointerDevice.TouchScreen | PointerDevice.Stylus
                     onLongPressed: sourceText.openContextMenu(
-                        sourceBlocks.lineAt(sourceText.positionAt(touchContext.point.position.x, touchContext.point.position.y)),
+                        {y: touchContext.point.position.y - sourceText.topPadding},
                         touchContext.point.position.x, touchContext.point.position.y)
                 }
                 Menu {

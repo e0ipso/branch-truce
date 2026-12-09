@@ -110,6 +110,10 @@ window has this repository open, the launcher starts one, which opens on the
 path Git launched. If a window already has it open, for example one started
 with `branch-truce /path/to/repository`, the launcher attaches to that
 window. The window shows "Git is waiting on this path." on the waiting file.
+If another file is selected when Git attaches, the window names the path
+instead: "Git is waiting on <path>. Mark resolved hands it back, or leave it
+unresolved." The window hides that message while the waiting file shows its
+own waiting notice, so there is one waiting notice.
 
 A window the launcher starts writes nothing into the `git mergetool`
 terminal. The launcher waits 15 seconds for it to open; add
@@ -150,8 +154,16 @@ test. If Git stages different bytes, for example because something rewrote
 the file after the launcher exited, the file shows "Written, unresolved. The
 index does not contain the reviewed result." and stays outstanding.
 
+Once Git has staged the reviewed result and launches the next path, the
+window selects that path. A large file is selected too, before it is loaded,
+and its notice asks you to load it. If you selected another file after Mark
+resolved, that file stays selected.
+
 Mark resolved on a path Git has not launched yet waits for Git to reach it
-("Waiting for Git to launch this path. It is not resolved."). When no
+("Waiting for Git to launch this path. It is not resolved."). A path Git
+launched while the window still waits for Git to stage an earlier path shows
+no waiting text, and Mark resolved on it says "Git launched this path. Try
+again once Git has staged the earlier path. It is not resolved." When no
 launcher is waiting and the index holds every result handed to Git, Parent
 Git is finished hands the remaining files back to the app. From then on the
 app stages a file itself when you mark it resolved.

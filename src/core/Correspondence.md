@@ -46,7 +46,12 @@ text and other side region. A line that the other region or the base also
 holds then has one copy to match. An ambiguous anchor is mapped where every
 optimal alignment of that text agrees and its range lies inside one stretch of
 kept text. An empty anchor at the edge of removed text stays ambiguous, and so
-does everything when a marker line is left over. Settling happens once, before
+does everything when a marker line is left over. Git ends a side's last line
+before it writes the next marker line, so in a block at the end of the result,
+a side whose source has no final newline has a line ending in its region that
+its source lacks. `settle` removes that line ending too. A mapped anchor whose
+launch text differed from its source only by that line ending then moves to
+the side's unchanged text. Settling happens once, before
 the first revision, so undo, redo and recovery replay start from the same
 anchors.
 
@@ -138,8 +143,10 @@ Metadata has independent limits of 65536 entries and a conservative 16 MiB byte
 estimate. Choice construction preflights each differing passage's line picks
 and sections, reserving four entries per pick or section and 512 bytes plus
 capture identity lengths per entry for choices, indexes, decision identifiers
-and anchors. Non-conflicting targets preflight the same estimates against a
-separate budget before generating IDs. Anchor binding separately charges its actual identity lengths
+and anchors. It reserves every candidate section, including those Git merged:
+they keep their anchors but get no choice or decision. Recorded change scopes, which a
+launch binds only so that recovery records naming their anchors still restore, preflight
+two entries per change against a separate budget before generating IDs. Anchor binding separately charges its actual identity lengths
 before copying them. Initial and replacement decision maps are bounded by
 entry count and aggregate identifier bytes before copying; initialization
 reserves the generated IDs before copying the initial map. Line indexes and

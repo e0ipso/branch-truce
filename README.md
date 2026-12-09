@@ -34,7 +34,7 @@ A standalone text conflict resolver for Git on Linux and KDE, and on macOS with 
     <td><a href="docs/images/earlier-version.png"><img src="docs/images/earlier-version.png" alt="The common earlier version below the comparison panes, with selectable read-only text" width="580"></a></td>
   </tr>
   <tr>
-    <td>Accept, ignore or take both sides in either order. Preview broader changes before applying them, then edit the result yourself.</td>
+    <td>Resolve each conflict from the result: use the left side, the right side, both in either order, or edit it yourself. Preview broader changes before applying them.</td>
     <td>See what both branches started from. Syntax highlighting, word-level differences and connected passages help you follow the changes.</td>
   </tr>
 </table>
@@ -91,7 +91,7 @@ branch-truce /path/to/repository
 
 The sidebar lists each file with its status, including work that needs another tool. A resolved row uses a positive status icon and text only after the result is verified in Git. The session toolbar steps through remaining conflicts; its conflict count is separate from the undecided source-decision count in the file row's tooltip. Save, Mark resolved, editing and reading controls are in the file toolbar, with a menu for overflow actions.
 
-The left and right sources surround the editable result. Source headings distinguish their captured role from their commit identity, including during a rebase. Hover a source range to follow its connection to the result. Its compact controls put the Accept arrow toward the result and Ignore beside it. The range menu offers precise line choices, Resolve using this side and Take both in either order. Fully decided ranges keep their choices in the source text's context menu. The result gutter shows a line number and one state glyph; inspect the glyph for provenance and decisions.
+The left and right sources surround the editable result. Source headings distinguish their captured role from their commit identity, including during a rebase. Hover a source range to follow its connection to the result. Each conflict offers Use left, Use right, Both and Edit on its first Result row. A source range's context menu offers Accept and Ignore for each of its lines, then its conflict's actions. The result gutter shows a line number and one state glyph; inspect the glyph for provenance and decisions.
 
 1. Pick a file and compare the changes. Opening a session leaves your files and Git index untouched. Show the common earlier version when you need context.
 2. Compose your result with source choices or direct edits. **Save** keeps a draft inside Branch Truce. **Mark resolved** writes the reviewed result and verifies that path's staging in Git. With `git mergetool`, it hands the result back to the waiting Git process and waits for staging confirmation.

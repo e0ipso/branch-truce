@@ -1,4 +1,5 @@
 #include "core/EditingAssertions.h"
+#include <tuple>
 
 namespace {
 // Opens the one diff3 block Git wrote for these versions, checks that Git's
@@ -136,6 +137,94 @@ void gitsSeparatorLiesBetweenABaseEndingInASeparatorLineAndLeftText()
              ">>>>>>> theirs\ntail\n");
     resolvesDiff3Block(left, earlier, right, merged, 7);
 }
+
+// Versions whose conflict reaches the end of the file after the lines in
+// `common`, and the result Git writes for them.
+struct EndOfFileConflict {
+    const char *title;
+    std::string common;
+    std::string left;
+    std::string earlier;
+    std::string right;
+    std::string merged;
+    std::size_t separator;
+};
+
+// One side's conflicting text, then the other's, each line ending kept.
+std::string combined(const std::string &first, const std::string &second)
+{
+    const bool ended = first.empty() || second.empty() || first.back() == '\n';
+    return first + (ended ? "" : "\n") + second;
+}
+
+// Git ends a side's last line before it writes the next marker line, so a
+// block at the end of sides without a final newline holds line endings the
+// sides lack. The block is still one conflict, and each choice writes the
+// chosen text with the chosen side's final newline or without it.
+void aDiff3BlockAtTheEndOfAFileWithoutAFinalNewlineResolves(const EndOfFileConflict &conflict)
+{
+    const auto &[title, common, left, earlier, right, expected, separator] = conflict;
+    (void)title;
+    const auto merged = test_support::gitDiff3(left, earlier, right);
+    CHECK(merged == expected);
+    resolvesDiff3Block(left, earlier, right, merged, separator);
+    const auto ours = left.substr(common.size());
+    const auto theirs = right.substr(common.size());
+    const std::tuple<SourceSide, ChoiceAction, std::string> choices[] = {
+        {SourceSide::Stage2, ChoiceAction::ResolveUsingSide, left},
+        {SourceSide::Stage3, ChoiceAction::ResolveUsingSide, right},
+        {SourceSide::Stage2, ChoiceAction::CombineLeftFirst, common + combined(ours, theirs)},
+        {SourceSide::Stage2, ChoiceAction::CombineRightFirst, common + combined(theirs, ours)},
+    };
+    for (const auto &[side, action, chosen] : choices) {
+        auto file = test_support::diff3File(left, right, earlier, merged);
+        CHECK(file.conflictCount() == 1 && file.conflicts().regions.size() == 1);
+        CHECK(file.markers().orphans.empty() && file.markerSections().size() == 1);
+        CHECK(choose(file, side, action) == Transition::Applied);
+        CHECK(file.current().draft.text == chosen);
+        CHECK(file.current().draft.unresolvedMarkers == 0 && file.conflictCount() == 0);
+        CHECK(file.beginMarkResolved(file.current().id) == Transition::Applied);
+    }
+}
+
+// Git wrote two sections into one block around a line both sides share, at
+// the end of sides without a final newline. Whether the cleanup deletes text
+// or rebuilds the block in section order, no two kept lines join.
+void aSplitBlockAtTheEndOfAFileWithoutAFinalNewlineKeepsItsLines()
+{
+    const std::string left = "a\nX\nm\nY";
+    const std::string earlier = "a\nB\nC\nD";
+    const std::string right = "a\nP\nm\nQ";
+    const auto merged = test_support::gitDiff3(left, earlier, right);
+    CHECK(merged == "a\n<<<<<<< ours\nX\nm\nY\n||||||| base\nB\nC\nD\n=======\nP\nm\nQ\n>>>>>>> theirs\n");
+    const std::pair<ChoiceAction, std::string> lastSection[] = {
+        {ChoiceAction::ResolveUsingSide, "a\nP\nm\nY"},
+        {ChoiceAction::CombineRightFirst, "a\nP\nm\nQ\nY"},
+    };
+    for (const auto &[action, chosen] : lastSection) {
+        auto file = test_support::diff3File(left, right, earlier, merged);
+        const auto sections = file.markerSections();
+        CHECK(file.conflictCount() == 1 && sections.size() == 1 && sections.front().sections.size() == 2);
+        CHECK(choose(file, SourceSide::Stage3, ChoiceAction::ResolveUsingSide, ChoiceScope::Section, 0)
+              == Transition::Applied);
+        CHECK(choose(file, SourceSide::Stage2, action, ChoiceScope::Section, 1) == Transition::Applied);
+        CHECK(file.current().draft.text == chosen);
+        CHECK(file.current().draft.unresolvedMarkers == 0 && file.conflictCount() == 0);
+    }
+}
+
+const EndOfFileConflict kEndOfFileConflicts[] = {
+    {"neither side ends with a newline", "one\n", "one\ntwo", "one\ntwo\nthree", "one\ntwo\nTHREE",
+     "one\n<<<<<<< ours\ntwo\n||||||| base\ntwo\nthree\n=======\ntwo\nTHREE\n>>>>>>> theirs\n", 6},
+    {"one changed line on each side", "one\nkeep\n", "one\nkeep\nLEFT", "one\nkeep\nBASE", "one\nkeep\nRIGHT",
+     "one\nkeep\n<<<<<<< ours\nLEFT\n||||||| base\nBASE\n=======\nRIGHT\n>>>>>>> theirs\n", 6},
+    {"only the left side ends without a newline", "one\n", "one\ntwo", "one\ntwo\nthree\n", "one\ntwo\nTHREE\n",
+     "one\n<<<<<<< ours\ntwo\n||||||| base\ntwo\nthree\n=======\ntwo\nTHREE\n>>>>>>> theirs\n", 6},
+    {"only the right side ends without a newline", "one\nkeep\n", "one\nkeep\nLEFT\n", "one\nkeep\nBASE",
+     "one\nkeep\nRIGHT", "one\nkeep\n<<<<<<< ours\nLEFT\n||||||| base\nBASE\n=======\nRIGHT\n>>>>>>> theirs\n", 6},
+    {"the left side deletes the last line", "one\ntwo\n", "one\ntwo\n", "one\ntwo\nthree", "one\ntwo\nTHREE",
+     "one\ntwo\n<<<<<<< ours\n||||||| base\nthree\n=======\nTHREE\n>>>>>>> theirs\n", 5},
+};
 }
 
 int main()
@@ -153,5 +242,10 @@ int main()
               gitsSeparatorLiesBetweenABaseEndingAndARightSideStartingWithASeparatorLine);
     suite.run("Git's separator lies between a base ending in a separator line and left text",
               gitsSeparatorLiesBetweenABaseEndingInASeparatorLineAndLeftText);
+    for (const auto &conflict : kEndOfFileConflicts)
+        suite.run(titled("a diff3 block at the end of a file without a final newline resolves", {conflict.title}),
+                  [&] { aDiff3BlockAtTheEndOfAFileWithoutAFinalNewlineResolves(conflict); });
+    suite.run("a split diff3 block at the end of a file without a final newline keeps its lines",
+              aSplitBlockAtTheEndOfAFileWithoutAFinalNewlineKeepsItsLines);
     return suite.report();
 }

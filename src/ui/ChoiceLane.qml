@@ -1,5 +1,9 @@
-// Source choices overlay the full viewport without reserving text width. Each range's
-// controls sit on its first line at the edge facing the result and appear on hover or focus.
+// The range context menus of one source pane. Source panes carry no choice buttons: the
+// source text's context-menu gestures open the menu of the range under the request. An
+// empty range (a deletion) has no line of its own; its hit zone is the thin rule at its
+// line boundary, where LineBackgrounds and the connector bands draw it: between the lines
+// around the removed text, or after the last line at the end of the file. The next line
+// does not reach it.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -9,78 +13,71 @@ import org.kde.kirigami as Kirigami
 Item {
     id: lane
     required property SourcePane pane
+    required property ComparisonPresentation presentation
     // Joined section commands and their precise line scopes.
     required property list<comparisonRow> rows
     required property var rowModel
-    required property real rowHeight
     // Whether the file takes choices now: it can be edited and no input is composing.
     required property bool choosing
     signal chosen(target: string, action: int)
-    signal hovered(target: string)
     signal focused(target: string, active: bool)
+    // How far, in either direction, a pointer may be from a boundary rule and still reach it.
+    readonly property real ruleTolerance: Kirigami.Units.smallSpacing
+    // Whether a pointer at document y reaches the boundary rule at line.
+    function onRule(line: int, y: real): bool {
+        return Math.abs(y - pane.blocks.yAtLine(line)) <= ruleTolerance
+    }
+    // The index in rows of the empty range whose rule a pointer at document y reaches, or -1.
+    // Hover resolves through this too, so it reaches the range that the menu opens.
+    function ruleAt(y: real): int {
+        for (let i = 0; i < rows.length; ++i) {
+            if (rows[i].line === rows[i].end && onRule(rows[i].line, y))
+                return i
+        }
+        return -1
+    }
+    // The index in rows of the range a menu request reaches, or -1. A pointer request
+    // gives {y}, its document y in the source text; a keyboard request gives {position},
+    // the cursor's character position. A pointer within ruleTolerance of an empty range's
+    // rule reaches that range first. The keyboard reaches an empty range with the cursor
+    // at its boundary, where no other range holds the cursor's line.
+    function rangeAt(request: var): int {
+        const blocks = pane.blocks
+        const pointer = request.y !== undefined
+        const line = pointer ? Math.floor(blocks.lineAtY(request.y)) : blocks.lineAt(request.position)
+        const rule = pointer ? ruleAt(request.y) : -1
+        if (rule >= 0)
+            return rule
+        for (let i = 0; i < rows.length; ++i) {
+            if (rows[i].line < rows[i].end && line >= rows[i].line && line < rows[i].end)
+                return i
+        }
+        if (!pointer) {
+            for (let i = 0; i < rows.length; ++i) {
+                if (rows[i].line === rows[i].end && rows[i].choice.sourceUtf16Begin === request.position)
+                    return i
+            }
+        }
+        return -1
+    }
     // Context inspection uses the source editor, including decided ranges and
     // precise lines after a range's first row. The popup never anchors to chrome
     // that disappears when a choice completes.
-    function openMenuForLine(line: int, x: real, y: real): bool {
+    function openMenuAt(request: var, x: real, y: real): bool {
         if (!visible)
             return false
-        for (let i = 0; i < rows.length; ++i) {
-            if (line >= rows[i].line && line < Math.max(rows[i].line + 1, rows[i].end)) {
-                const row = choiceRows.itemAt(i) as ChoiceButtons
-                return !!row && row.openMenuAt(pane.editor, x, y)
-            }
-        }
-        return false
-    }
-    // Counts relayouts of the pane's text, so the rows follow them.
-    property int layoutRevision: 0
-    // Explicit geometry arguments keep the mapped viewport current across split/header changes.
-    function viewportIn(paneX: real, paneY: real, paneWidth: real, paneHeight: real,
-                        viewportX: real, viewportY: real, viewportWidth: real, viewportHeight: real, surfaceY: real): rect {
-        const origin = pane.viewport.mapToItem(lane.parent, 0, 0)
-        return Qt.rect(origin.x, origin.y, viewportWidth, viewportHeight)
-    }
-    // The y in the lane of a 1-based line's top, clamped to the pane's lines. revision is
-    // layoutRevision, so a binding follows relayouts.
-    function lineTop(line: int, revision: int, contentY: real): real {
-        const shown = Math.min(Math.max(line, 1), Math.max(pane.blocks.blockCount, 1))
-        return pane.editor.y + pane.editor.topPadding + pane.blocks.yAtLine(shown) - contentY
-    }
-    readonly property rect viewportRect: viewportIn(pane.x, pane.y, pane.width, pane.height,
-        pane.viewport.x, pane.viewport.y, pane.viewport.width, pane.viewport.height, pane.viewport.parent.y)
-    x: viewportRect.x
-    y: viewportRect.y
-    width: viewportRect.width
-    height: viewportRect.height
-    visible: width > 0
-    clip: true
-    // Share the text's hover observer. A handler on this full-viewport sibling
-    // would stop Qt's hover traversal before it reached the source text.
-    readonly property int hoveredLine: pane.hoveredLine
-    Connections {
-        target: lane.pane.blocks
-        function onLayoutChanged(): void { ++lane.layoutRevision }
+        const index = rangeAt(request)
+        const row = index < 0 ? null : menus.itemAt(index) as ChoiceMenu
+        return !!row && row.openMenuAt(pane.editor, x, y)
     }
     Repeater {
-        id: choiceRows
+        id: menus
         model: lane.rowModel
-        delegate: ChoiceButtons {
-            id: row
-            readonly property real rowTop: lane.lineTop(row.modelData.line, lane.layoutRevision, lane.pane.viewport.contentY)
-            edge: lane.pane.choiceEdge
-            rowHeight: lane.rowHeight
-            rowHovered: lane.hoveredLine >= row.modelData.line
-                && lane.hoveredLine < Math.max(row.modelData.line + 1, row.modelData.end)
+        delegate: ChoiceMenu {
+            presentation: lane.presentation
             choosing: lane.choosing
             contextEditor: lane.pane.editor
             edits: lane.pane.edits
-            // The native scrollbar keeps its whole hit area; only the overlay
-            // shifts inward, without removing any width from source text.
-            x: edge === "right" ? lane.width - lane.pane.verticalScrollBarWidth - width
-                - Kirigami.Units.smallSpacing : Kirigami.Units.smallSpacing
-            y: rowTop
-            visible: rowTop >= 0 && rowTop + lane.rowHeight <= lane.height
-            onHovered: target => lane.hovered(target)
             onFocused: (target, active) => lane.focused(target, active)
             onChosen: (target, action) => lane.chosen(target, action)
         }

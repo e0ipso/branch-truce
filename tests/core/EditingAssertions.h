@@ -30,19 +30,10 @@ inline const char *name(ChoiceAction action)
     case ChoiceAction::Ignore: return "ignore";
     case ChoiceAction::ResolveUsingSide: return "resolve using side";
     case ChoiceAction::CombineLeftFirst: return "left first";
-    case ChoiceAction::CombineRightFirst: break;
+    case ChoiceAction::CombineRightFirst: return "right first";
+    case ChoiceAction::Edit: break;
     }
-    return "right first";
-}
-
-inline const char *name(NonConflictingScope scope)
-{
-    switch (scope) {
-    case NonConflictingScope::Left: return "left";
-    case NonConflictingScope::Right: return "right";
-    case NonConflictingScope::Both: break;
-    }
-    return "both sides";
+    return "edit";
 }
 
 inline const char *name(SourceSide side)

@@ -145,6 +145,7 @@ int MergetoolSession::leaveAll()
     // A launcher that cannot be reached restores its file when its socket
     // closes, so the outcome is unresolved either way.
     const auto leaving = std::exchange(waiters_, {});
+    acknowledged_.clear();
     for (const auto &waiter : leaving) {
         if (server_.send(waiter.connection, LeaveMessage{waiter.invocation})) ++told;
         assigned = assigned || waiter.assigned;
@@ -161,6 +162,7 @@ bool MergetoolSession::endParentSession()
 {
     if (!canEndParentSession()) return false;
     parentSession_ = false;
+    acknowledged_.clear();
     clearAssignment();
     Q_EMIT notice(tr("Parent Git is finished. Remaining files can be resolved here."));
     Q_EMIT changed();
@@ -206,6 +208,7 @@ void MergetoolSession::onPublisherChanged()
     if (!server_.send(waiter.connection, ResolvedMessage{waiter.invocation, offer->revision, offer->canonicalObjectId}))
         return;
     offerHeld_ = true;
+    acknowledged_.clear();
     acknowledgmentFile_ = path.toHex().toStdString();
     acknowledgmentRevision_ = offer->revision;
     startAcknowledgmentPolls();
@@ -278,17 +281,18 @@ void MergetoolSession::intakeChecked(quint64 connection, const AttachMessage &me
         return;
     }
     // A large file takes the wait once the user loads it; see the constructor.
-    const auto waiting = file->support() == Support::LargeFile
-        ? tr("Git is waiting on %1. Load the large file to resolve it, or leave it unresolved.")
-              .arg(git::displayPath(path))
-        : tr("Git is waiting. Mark resolved hands this path back, or leave it unresolved.");
+    // The message names the path, since another file can be selected.
+    const auto waiting = (file->support() == Support::LargeFile
+                              ? tr("Git is waiting on %1. Load the large file to resolve it, or leave it unresolved.")
+                              : tr("Git is waiting on %1. Mark resolved hands it back, or leave it unresolved."))
+                             .arg(git::displayPath(path));
     // Reply before taking the waiter: a launcher that left meanwhile changes nothing.
     if (!server_.send(connection, AttachedMessage{message.invocation})) return;
     waiters_.append(Waiter{message.invocation, path, message.intake, check.intake->mergedSha256, connection});
     parentSession_ = true;
     acceptCopiedLaunches();
     tryAssign();
-    Q_EMIT notice(waiting);
+    Q_EMIT notice(waiting, QString::fromLatin1(path.toHex()));
     Q_EMIT changed();
 }
 
@@ -352,9 +356,14 @@ void MergetoolSession::tryAssign()
         assigning_ = true;
         const bool assigned = publisher_.assignParentStaging(waiter.path);
         assigning_ = false;
-        if (!assigned) return;
-        waiter.assigned = true;
-        Q_EMIT changed();
+        const auto next = QString::fromLatin1(waiter.path.toHex());
+        if (assigned) {
+            waiter.assigned = true;
+            Q_EMIT changed();
+        }
+        // A path that cannot take the staging yet, such as a large file that is not loaded,
+        // is still the path Git launched next. Loading it assigns it without another move.
+        if (!acknowledged_.empty()) Q_EMIT advanced(QString::fromStdString(std::exchange(acknowledged_, {})), next);
         return;
     }
 }
@@ -379,6 +388,12 @@ void MergetoolSession::endAcknowledgment()
     offerHeld_ = false;
     acknowledgmentUnknown_ = false;
     acknowledgment_->stop();
+    // The offer is gone. The next waiter follows it only when Git staged the
+    // offered revision and the draft has not changed since.
+    const auto *file = files_.file(acknowledgmentFile_);
+    acknowledged_ = file && file->current().id == acknowledgmentRevision_ && file->facts().resolved
+        ? acknowledgmentFile_
+        : std::string{};
     tryAssign();
     Q_EMIT changed();
 }

@@ -27,6 +27,7 @@ struct ComparisonContribution {
     CONTRIBUTION_PROPERTY(bool, handEdited)
     CONTRIBUTION_PROPERTY(bool, markersRemain)
     CONTRIBUTION_PROPERTY(bool, mapped)
+    CONTRIBUTION_PROPERTY(int, order)
     CONTRIBUTION_PROPERTY(int, sourceLineBegin)
     CONTRIBUTION_PROPERTY(int, sourceLineEnd)
     CONTRIBUTION_PROPERTY(int, sourceUtf16Begin)
@@ -41,6 +42,8 @@ public:
     QString id, side, scope, section, state, decisionState, label, detail;
     QStringList decisionIds;
     bool available = false, combinationAvailable = false, handEdited = false, markersRemain = false, mapped = false;
+    // The lowest combination order among the scope's accepted decisions, or 0.
+    int order = 0;
     int sourceLineBegin = -1, sourceLineEnd = -1, sourceUtf16Begin = -1, sourceUtf16End = -1;
     int resultLineBegin = -1, resultLineEnd = -1, resultUtf16Begin = -1, resultUtf16End = -1;
     bool undecided() const { return state == QLatin1String("undecided"); }
@@ -95,6 +98,12 @@ class ComparisonPresentation : public QObject {
     PRESENTATION_PROPERTY(QString, revision)
     PRESENTATION_PROPERTY(QString, correspondence)
     PRESENTATION_PROPERTY(QString, generation)
+    // Each conflict's actions by section ID: {section, label, left, right} with
+    // the scope ID of each side, whether Use left, Use right and Both are
+    // available, edit, the scope Edit targets, or empty, and decided, the
+    // side ("left" or "right") already decided while the other is open, or
+    // empty.
+    PRESENTATION_PROPERTY(QVariantMap, conflicts)
 #undef PRESENTATION_PROPERTY
 public:
     using QObject::QObject;
@@ -102,6 +111,11 @@ public:
         QList<ComparisonContribution> contributions;
         QVariantList passages, handEditedLines, markerBlocks, markerOrphans;
         QString choiceNotice, fileId, revision, correspondence;
+        // The sections whose decisions the newest history entry changed, so
+        // that Undo takes back their last decision.
+        QStringList undoSections;
+        // The result's line count, or 0 when it is unknown.
+        int resultLines = 0;
     };
     // Install every field before emitting any notifier. Rows retain identity
     // across result revisions when their observable source commands are equal.
@@ -123,11 +137,26 @@ public:
     QAbstractItemModel *leftRowModel() { return &leftRowModel_; }
     QAbstractItemModel *rightRowModel() { return &rightRowModel_; }
     QString generation() const { return QString::number(generation_); }
+    QVariantMap conflicts() const { return conflicts_; }
     Q_INVOKABLE QVariantMap choiceTarget(const QString &id) const;
+    // The decoration target of the range on line, or {}. An empty range (a deletion)
+    // matches the line after its rule, for callers that have only a line.
     Q_INVOKABLE QVariantMap targetAt(const QString &side, int line) const;
+    // The decoration target of the range that holds line, or {}. An empty range holds
+    // no line; a pointer reaches it from its rule instead.
+    Q_INVOKABLE QVariantMap targetHolding(const QString &side, int line) const;
     // Each pane's ranges are lists of one-based, end-exclusive pairs.
     Q_INVOKABLE QVariantMap activeConflict(int line, const QString &generation, bool markersShown = false) const;
+    // decisions: each decided section by its first Result row, as {state,
+    // label, section, outcome, rightFirst, undo, conflict}. outcome is "left"
+    // or "right" for one accepted side, "both", "edited" for hand-edited text
+    // or "ignored" when neither side is kept; rightFirst orders "both"; undo
+    // is set while the newest history entry holds the section's last decision;
+    // conflict is the section's actions for Change, as conflicts describes
+    // them. actions: by row line, the unresolved conflicts whose Result
+    // actions sit on that row, each as conflicts describes it.
     Q_INVOKABLE QVariantMap resultSections(bool markersShown) const;
+
     Q_INVOKABLE bool accepts(const QVariantMap &target) const;
 Q_SIGNALS:
     void changed();
@@ -142,11 +171,14 @@ private:
         bool marked = false;
         bool sharesMarkerBlock = false;
     };
+    [[nodiscard]] QVariantMap conflictView(const Section &section) const;
+    [[nodiscard]] QVariantMap targetOnLine(const QString &side, int line, bool emptyRanges) const;
     Data data_;
     quint64 generation_ = 0;
     QHash<QString, ComparisonContribution> byId_;
     QList<ComparisonRow> leftRows_, rightRows_;
     ComparisonRowModel leftRowModel_{this}, rightRowModel_{this};
     QList<Section> sections_;
+    QVariantMap conflicts_;
 };
 }

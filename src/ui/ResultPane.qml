@@ -1,6 +1,7 @@
 // The editable result as a pane: its header above the text, with line numbers and
 // one state glyph, inspectable provenance and decisions, diff colours, whitespace
-// markers, and folded conflict-marker blocks as rows with their Take both menus.
+// markers, folded conflict-marker blocks as rows, each unresolved conflict's actions and
+// each resolved conflict's band.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -22,8 +23,13 @@ ColumnLayout {
     required property var fold
     // The gutter's section decisions by line; see LineGutter.
     required property var decisions
-    // The Take both offers of the folded rows by row line; see FoldedRows.
-    required property var combinations
+    // The unresolved conflicts by row line, for ConflictActionRows and the folded rows' labels.
+    required property var conflicts
+    // Whether ConflictActionRows and the resolved bands offer choices.
+    required property bool offerChoices
+    // The source names from the pane headers, for the conflict labels.
+    required property string leftName
+    required property string rightName
     // Whether the file takes choices now: it can be edited and no input is composing.
     required property bool choosing
     required property real tabStop
@@ -38,7 +44,7 @@ ColumnLayout {
     // scroll bar, or keyboard focus in its text.
     signal lineHovered(int line)
     signal scrolled(bool byUser)
-    // A Take both order for a section; the owner previews it.
+    // A conflict action for a scope; the owner previews it.
     signal choiceChosen(target: string, action: int)
     signal choiceFocused(target: string, active: bool)
     // Moves the cursor off a folded line to where the blocks say it goes.
@@ -177,11 +183,39 @@ ColumnLayout {
                 width: Math.max(resultEditor.width, resultViewport.width)
                 height: resultGutter.height
                 gutter: resultGutter
-                combinations: resultPane.combinations
-                choosing: resultPane.choosing
                 current: resultPane.current
-                onCombinationChosen: (target, action) => resultPane.choiceChosen(target, action)
-                onChoiceFocused: (target, active) => resultPane.choiceFocused(target, active)
+                conflicts: resultPane.conflicts
+                leftName: resultPane.leftName
+                rightName: resultPane.rightName
+            }
+            ResolvedBands {
+                objectName: "resultResolvedBands"
+                width: Math.max(resultEditor.width, resultViewport.width)
+                height: resultGutter.height
+                gutter: resultGutter
+                decisions: resultPane.decisions
+                leftName: resultPane.leftName
+                rightName: resultPane.rightName
+                offerActions: resultPane.offerChoices
+                choosing: resultPane.choosing
+                canUndo: resultPane.edits.undo.enabled
+                trailingInset: resultBar.visible ? resultBar.width : 0
+                actionRows: resultActions
+                onChosen: (target, action) => resultPane.choiceChosen(target, action)
+                onFocused: (target, active) => resultPane.choiceFocused(target, active)
+                onUndoRequested: resultPane.edits.undo.trigger()
+            }
+            ConflictActionRows {
+                id: resultActions
+                objectName: "resultConflictActions"
+                width: Math.max(resultEditor.width, resultViewport.width)
+                height: resultGutter.height
+                gutter: resultGutter
+                actions: resultPane.offerChoices ? resultPane.conflicts : ({})
+                choosing: resultPane.choosing
+                trailingInset: resultBar.visible ? resultBar.width : 0
+                onChosen: (target, action) => resultPane.choiceChosen(target, action)
+                onFocused: (target, active) => resultPane.choiceFocused(target, active)
             }
             LineGutter {
                 id: resultGutter

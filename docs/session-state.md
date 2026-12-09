@@ -51,8 +51,9 @@ by storage and Git adapters, always for the captured transaction ID:
 
 1. Ordinary Save calls `recordCheckpoint` after persisting that exact app
    draft. It does not declare review, write a repository file or stage anything.
-2. Mark resolved calls `beginMarkResolved`. Undecided source choices require
-   explicit confirmation. Known remaining markers and unavailable/unsupported
+2. Mark resolved calls `beginMarkResolved`. Undecided decisions of Git's
+   conflicts require explicit confirmation; a decision a recovery record kept
+   for a range Git merged cleanly never does. Known remaining markers and unavailable/unsupported
    content block it. Cancelling confirmation calls nothing.
 3. After persisting the review declaration and draft, record a successful
    checkpoint for that transaction. A failed or uncertain checkpoint blocks
@@ -107,8 +108,30 @@ when undo has already restored the checkpoint's text and decisions. Discarding
 after a failed app Save clears that failure without claiming a new saved draft.
 
 `FileFacts` derives independent unsaved, undecided, review, earlier-staged and
-resolved facts plus all finish blockers. Confirmed undecided contributions stay
+resolved facts plus all finish blockers. The undecided count, and the status,
+blockers and settled fact built on it, count Git's conflicts only. Confirmed undecided contributions stay
 visible as decisions; they stop blocking finish for that reviewed revision.
+`FileSession::conflictCount` is the one count of unresolved conflicts that the
+file row, its chip and summary and the conflict stepper show. Each marker block
+in the current result that holds a choice section is one conflict. A marker
+block that holds no section, such as one the scan joins from the begin and
+separator lines of one conflict and the end line of the next, counts as stray
+marker lines. Outside the section-holding blocks, a launch block whose markers
+were edited away, fully or in part, counts once while any of its stray marker
+lines or undecided decisions remain. A stray marker line belongs to the launch
+block whose sections' mapped result text holds it or touches it, directly or
+through other stray marker lines in marker order; any other stray marker line
+counts on its own, except that the unowned lines of one block count once
+together, so a block that no launch block explains is still one conflict. In a
+result without markers each conflict section with an undecided decision counts
+on its own. A conflict
+whose result text cannot be mapped still counts, and so does an undecided
+decision that a recovered draft kept for no section. The count is zero exactly
+when no marker remains and the undecided count is zero, so it never disagrees
+with the settled fact. `FileSession::conflicts` gives the count and the
+stepper's stops from one scan: the stepper stops at each conflict's result
+range, or at the source text of a section of a conflict it cannot map. A stray
+recorded decision has no place to show, so the stepper says so instead.
 Failures, unsupported/unreadable content and known remaining markers stay
 outstanding. An earlier staged result beside a different current transaction
 produces "Earlier result staged; current draft not applied". An outside-app or

@@ -68,6 +68,15 @@ bool competes(ByteRange first, ByteRange second)
     return first == second || overlaps(first, second);
 }
 
+// Whether any change in `passages`, one side against the earlier version,
+// competes with `range` of that side.
+bool changed(const std::vector<Passage> &passages, ByteRange range)
+{
+    return std::any_of(passages.begin(), passages.end(), [&](const auto &passage) {
+        return passage.kind != PassageKind::Equal && competes(passage.result, range);
+    });
+}
+
 // The changes of one side against the earlier version that the other side's
 // changes leave alone. Identical changes on both sides do not compete.
 struct SideChanges {
@@ -87,18 +96,15 @@ struct SideChanges {
         });
     }
 
-    void add(std::vector<NonConflictingTarget> &result, const std::set<std::string, std::less<>> &decisions) const
+    void add(std::vector<SourceAnchor> &result) const
     {
         for (const auto &passage : own) {
             if (passage.kind == PassageKind::Equal || passage.kind == PassageKind::Ambiguous || competing(passage))
                 continue;
+            // Recovery records name these IDs, so they keep the form the batches gave them.
             const auto id = "non-conflicting/" + rangeId(side, passage.result);
-            NonConflictingTarget target{
-                {id + "/earlier", SourceSide::Earlier, passage.source}, {id, side, passage.result}, {}};
-            if (!decisions.empty())
-                for (const auto &line : lines(side, text, passage.result))
-                    if (decisions.contains(line.contributionId)) target.decisions.push_back(line.contributionId);
-            result.push_back(std::move(target));
+            result.push_back({id + "/earlier", SourceSide::Earlier, passage.source});
+            result.push_back({id, side, passage.result});
         }
     }
 };
@@ -112,7 +118,7 @@ std::vector<ChoiceTarget> choiceTargets(const FileSnapshots &snapshots, const Co
     const auto &right = snapshots.stage3->worktree.utf8;
     const auto passages = compare.compare(left, right);
     // Reserve choices, indexes, repeated decision IDs and their anchors before
-    // constructing them. Non-conflicting targets reserve their own budget.
+    // constructing them. Recorded change scopes reserve their own budget.
     for (const auto &passage : passages) {
         if (passage.kind == PassageKind::Equal) continue;
         const auto picks = std::max(std::size_t{1}, lineCount(slice(left, passage.source)))
@@ -132,9 +138,29 @@ std::vector<ChoiceTarget> choiceTargets(const FileSnapshots &snapshots, const Co
     return result;
 }
 
-std::vector<NonConflictingTarget> nonConflictingTargets(const FileSnapshots &snapshots,
-                                                        const std::vector<ChoiceTarget> &choices,
-                                                        const CorrespondenceAlgorithm &compare)
+std::set<std::string> baseConflicts(const FileSnapshots &snapshots, const std::vector<ChoiceTarget> &targets,
+                                    const CorrespondenceAlgorithm &compare)
+{
+    std::set<std::string> result;
+    if (!snapshots.earlier || !snapshots.stage2 || !snapshots.stage3) {
+        for (const auto &target : targets) result.insert(target.section);
+        return result;
+    }
+    const auto &earlier = snapshots.earlier->worktree.utf8;
+    const auto left = compare.compare(earlier, snapshots.stage2->worktree.utf8);
+    const auto right = compare.compare(earlier, snapshots.stage3->worktree.utf8);
+    // A section is Git's when one of its two scopes repeats the earlier text.
+    std::set<std::string> unchanged;
+    for (const auto &target : targets)
+        if (target.scope == ChoiceScope::Section
+            && !changed(target.source.side == SourceSide::Stage2 ? left : right, target.source.range))
+            unchanged.insert(target.section);
+    for (const auto &target : targets)
+        if (!unchanged.contains(target.section)) result.insert(target.section);
+    return result;
+}
+
+std::vector<SourceAnchor> recordedChangeScopes(const FileSnapshots &snapshots, const CorrespondenceAlgorithm &compare)
 {
     if (!snapshots.earlier || !snapshots.stage2 || !snapshots.stage3) return {};
     const auto &earlier = snapshots.earlier->worktree.utf8;
@@ -143,15 +169,13 @@ std::vector<NonConflictingTarget> nonConflictingTargets(const FileSnapshots &sna
     const auto a = compare.compare(earlier, left);
     const auto b = compare.compare(earlier, right);
     MetadataBudget budget;
-    for (const auto &[passages, text] : {std::pair{&a, std::string_view(left)}, std::pair{&b, std::string_view(right)}})
+    for (const auto *passages : {&a, &b})
         for (const auto &passage : *passages)
             if (passage.kind != PassageKind::Equal && passage.kind != PassageKind::Ambiguous)
-                reserveMetadata(budget, 2 + (choices.empty() ? 0 : lineCount(slice(text, passage.result))), snapshots);
-    std::set<std::string, std::less<>> decisions;
-    for (const auto &choice : choices) decisions.insert(choice.decisions.begin(), choice.decisions.end());
-    std::vector<NonConflictingTarget> result;
-    SideChanges{SourceSide::Stage2, a, b, left, right}.add(result, decisions);
-    SideChanges{SourceSide::Stage3, b, a, right, left}.add(result, decisions);
+                reserveMetadata(budget, 2, snapshots);
+    std::vector<SourceAnchor> result;
+    SideChanges{SourceSide::Stage2, a, b, left, right}.add(result);
+    SideChanges{SourceSide::Stage3, b, a, right, left}.add(result);
     return result;
 }
 

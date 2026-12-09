@@ -61,7 +61,8 @@ QString refusal(ChoiceNote note)
     case ChoiceNote::Ignore:
     case ChoiceNote::Accept:
     case ChoiceNote::ResolveUsingSide:
-    case ChoiceNote::Combine: break;
+    case ChoiceNote::Combine:
+    case ChoiceNote::Edit: break;
     }
     return {};
 }
@@ -69,8 +70,8 @@ QString refusal(ChoiceNote note)
 QString combination(const ChoicePreview &preview)
 {
     auto text = preview.action == ChoiceAction::CombineLeftFirst
-        ? QCoreApplication::translate("EngineText", "Take both: Left then Right.")
-        : QCoreApplication::translate("EngineText", "Take both: Right then Left.");
+        ? QCoreApplication::translate("EngineText", "Both: Left first, then Right.")
+        : QCoreApplication::translate("EngineText", "Both: Right first, then Left.");
     text += QLatin1Char(' ')
         + QCoreApplication::translate(
                 "EngineText",
@@ -213,46 +214,26 @@ QString choice(const ChoicePreview &preview)
     case ChoiceNote::Combine: return combination(preview);
     case ChoiceNote::ResolveUsingSide:
         return removed
-            ? QCoreApplication::translate(
-                  "EngineText",
-                  "Resolve using this side accepts this scope, ignores its competing contributions and "
-                  "removes the conflict's marker lines and ignored text.")
-            : QCoreApplication::translate(
-                  "EngineText", "Resolve using this side accepts this scope and ignores its competing contributions.");
+            ? QCoreApplication::translate("EngineText",
+                                          "Use this side keeps its text, declines the other side and "
+                                          "removes the conflict's marker lines and declined text.")
+            : QCoreApplication::translate("EngineText", "Use this side keeps its text and declines the other side.");
+    case ChoiceNote::Edit:
+        return QCoreApplication::translate("EngineText",
+                                           "Edit places the cursor in the conflict. Change its text in the result.");
     case ChoiceNote::Ignore:
     case ChoiceNote::Accept:
         if (removed)
             return QCoreApplication::translate(
                 "EngineText",
-                "This decides the last open side of the conflict, so its marker lines and ignored text are "
+                "This decides the last open part of the conflict, so its marker lines and ignored text are "
                 "removed.");
         return preview.note == ChoiceNote::Ignore
             ? QCoreApplication::translate("EngineText",
-                                          "Ignore preserves result text and leaves the other side undecided.")
-            : QCoreApplication::translate("EngineText",
-                                          "Accept changes only this scope and leaves the other side undecided.");
+                                          "Ignore declines this scope and keeps the result text as it is.")
+            : QCoreApplication::translate("EngineText", "Accept puts this scope's source text in the result.");
     default: return refusal(preview.note);
     }
-}
-
-QString batch(BatchNote note)
-{
-    switch (note) {
-    case BatchNote::Batch:
-        return QCoreApplication::translate(
-            "EngineText",
-            "Only the displayed non-conflicting changes in this file will be applied. Competing choices, "
-            "existing decisions, manual edits and uncertain passages are left alone.");
-    case BatchNote::StaleRevision:
-        return QCoreApplication::translate("EngineText", "The result changed. Preview the batch again.");
-    case BatchNote::FileNotEditable:
-        return QCoreApplication::translate("EngineText", "This file cannot apply non-conflicting changes.");
-    case BatchNote::NoEarlierVersion:
-        return QCoreApplication::translate(
-            "EngineText",
-            "The common earlier version is unavailable. Non-conflicting changes cannot be identified safely.");
-    }
-    return {};
 }
 
 QString wholeFile(WholeFileNote note)

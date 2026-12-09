@@ -492,13 +492,6 @@ QFuture<Transition> SessionStore::applyChoice(const std::string &id, const Choic
     return update(id, Action::ReplaceDraft,
                   [=](auto &file) mutable { return branch_truce::applyChoice(file, preview, confirmReplacement); });
 }
-QFuture<Transition> SessionStore::applyNonConflicting(const std::string &id, const NonConflictingPreview &preview,
-                                                      bool confirm)
-{
-    if (!journal_.canAdmit()) return completedFuture(Transition::Blocked);
-    return update(id, Action::ReplaceDraft,
-                  [=](auto &file) mutable { return branch_truce::applyNonConflicting(file, preview, confirm); });
-}
 QFuture<Transition> SessionStore::applyWholeFile(const std::string &id, const WholeFilePreview &preview, bool confirm)
 {
     if (!journal_.canAdmit()) return completedFuture(Transition::Blocked);

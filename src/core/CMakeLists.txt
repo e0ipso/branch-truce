@@ -1,6 +1,6 @@
 add_library(branch_truce_core STATIC ChoiceCatalogue.cpp ConflictMarkers.cpp Correspondence.cpp
     EditingCommands.cpp ExactLineCorrespondence.cpp FileWordDifferences.cpp MarkerResolution.cpp
-    NonConflictingPlanner.cpp PublicationState.cpp RevisionHistory.cpp ScopedChoicePlanner.cpp SessionState.cpp
+    PublicationState.cpp RevisionHistory.cpp ScopedChoicePlanner.cpp SessionState.cpp
     Utf8.cpp WholeFilePlanner.cpp WordDifferences.cpp)
 target_include_directories(branch_truce_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_compile_features(branch_truce_core PUBLIC cxx_std_20)

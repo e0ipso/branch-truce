@@ -1,7 +1,8 @@
 // The rows that stand for the result's folded conflict-marker blocks. A folded block keeps
-// only its opening marker line in the layout, and its row lies over that line: the label
-// "Unresolved conflict" and a Take both button for each section in the block whose sides can
-// be combined. A button's menu takes both sides in either order through combinationChosen.
+// only its opening marker line in the layout, and its row lies over that line with the label
+// "Unresolved conflict", or, when a line choice decided one side of a conflict in the block,
+// which side is decided and which side is open. The conflict's actions sit on the same row
+// in ConflictActionRows.
 // The layer sits in the pane's Flickable above the TextArea, takes its rows from the pane's
 // gutter and scrolls with the text; the gutter, declared after it, keeps the line number and
 // the glyph of the row. A row is current, as LineBackgrounds draws a line, when one of the
@@ -9,22 +10,33 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import BranchTruce.App
-import QtQuick.Controls
-import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
 Item {
     id: foldedRows
     required property LineGutter gutter
-    // Take both offers by row line, each a list of {id, label}.
-    property var combinations: ({})
-    // Whether the file takes choices now: it can be edited and no input is composing.
-    property bool choosing: false
     property var current: []
-    signal combinationChosen(target: string, action: int)
-    signal choiceFocused(target: string, active: bool)
+    // The unresolved conflicts by row line; see ComparisonPresentation::resultSections.
+    property var conflicts: ({})
+    // The source names from the pane headers.
+    property string leftName: ""
+    property string rightName: ""
     z: 1
+    function rowLabel(line: int): string {
+        const labels = []
+        const conflicts = foldedRows.conflicts[line] || []
+        for (let i = 0; i < conflicts.length; ++i) {
+            const decided = conflicts[i].decided
+            if (decided !== "left" && decided !== "right")
+                continue
+            const label = decided === "left"
+                ? qsTr("Decided: %1 · Open: %2").arg(foldedRows.leftName).arg(foldedRows.rightName)
+                : qsTr("Decided: %1 · Open: %2").arg(foldedRows.rightName).arg(foldedRows.leftName)
+            if (labels.indexOf(label) < 0)
+                labels.push(label)
+        }
+        return labels.length > 0 ? labels.join("; ") : qsTr("Unresolved conflict")
+    }
     PaneMarks { id: paneMarks }
     Kirigami.Theme.colorSet: Kirigami.Theme.View
     Kirigami.Theme.inherit: false
@@ -40,7 +52,6 @@ Item {
                 readonly property var modelData: foldedRows.gutter.rows[index] || foldedRows.gutter.noRow
                 readonly property int line: modelData.number
                 readonly property var fold: foldedRows.gutter.folds[line] || null
-                readonly property var offers: foldedRows.combinations[line] || []
                 active: fold !== null
                 visible: active
                 y: modelData.top
@@ -70,64 +81,15 @@ Item {
                         color: Kirigami.Theme.highlightColor
                         opacity: 0.3
                     }
-                    RowLayout {
+                    PlainLabel {
+                        id: conflictLabel
+                        objectName: "resultConflictRow-" + slot.line
                         // At the left edge of the text in view, however far the pane is scrolled.
                         x: foldedRows.gutter.x + foldedRows.gutter.width + Kirigami.Units.smallSpacing
-                        height: row.height
-                        spacing: Kirigami.Units.largeSpacing
-                        PlainLabel {
-                            id: conflictLabel
-                            objectName: "resultConflictRow-" + slot.line
-                            Layout.alignment: Qt.AlignVCenter
-                            text: qsTr("Unresolved conflict")
-                            font.weight: Font.DemiBold
-                            color: Kirigami.Theme.negativeTextColor
-                        }
-                        Repeater {
-                            model: slot.offers
-                            delegate: ToolButton {
-                                id: takeBoth
-                                required property var modelData
-                                readonly property string target: modelData.id
-                                readonly property string label: qsTr("Take both: %1").arg(modelData.label)
-                                objectName: "resultTakeBoth-" + target
-                                Layout.alignment: Qt.AlignVCenter
-                                Layout.preferredHeight: row.height
-                                enabled: foldedRows.choosing
-                                flat: false
-                                focusPolicy: Qt.StrongFocus
-                                topPadding: 0
-                                bottomPadding: 0
-                                display: AbstractButton.TextBesideIcon
-                                text: qsTr("Take both")
-                                icon.name: "merge"
-                                icon.width: Math.min(Kirigami.Units.iconSizes.small, row.height)
-                                icon.height: Math.min(Kirigami.Units.iconSizes.small, row.height)
-                                down: pressed || takeBothMenu.visible
-                                Accessible.role: Accessible.ButtonMenu
-                                Accessible.name: label
-                                ToolTip.text: label
-                                ToolTip.visible: hovered && !takeBothMenu.visible
-                                ToolTip.delay: Kirigami.Units.toolTipDelay
-                                onActiveFocusChanged: foldedRows.choiceFocused(target, activeFocus)
-                                onClicked: takeBothMenu.popup(takeBoth, 0, takeBoth.height)
-                                Menu {
-                                    id: takeBothMenu
-                                    MenuItem {
-                                        objectName: "resultTakeBothLeftFirst-" + takeBoth.target
-                                        text: qsTr("Take both, Left then Right")
-                                        enabled: foldedRows.choosing
-                                        onTriggered: foldedRows.combinationChosen(takeBoth.target, ChoicePreviewFlow.CombineLeftFirst)
-                                    }
-                                    MenuItem {
-                                        objectName: "resultTakeBothRightFirst-" + takeBoth.target
-                                        text: qsTr("Take both, Right then Left")
-                                        enabled: foldedRows.choosing
-                                        onTriggered: foldedRows.combinationChosen(takeBoth.target, ChoicePreviewFlow.CombineRightFirst)
-                                    }
-                                }
-                            }
-                        }
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: foldedRows.rowLabel(slot.line)
+                        font.weight: Font.DemiBold
+                        color: Kirigami.Theme.negativeTextColor
                     }
                 }
             }

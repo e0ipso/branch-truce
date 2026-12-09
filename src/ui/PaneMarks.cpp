@@ -3,6 +3,7 @@
 #include "TextBlocks.h"
 #include <QJSValue>
 #include <QMap>
+#include <QSet>
 #include <algorithm>
 
 namespace branch_truce {
@@ -39,7 +40,7 @@ void PaneMarks::refresh()
                                          : marks(side, {}, {}, {}, {}, {}));
     const auto fold = folds(presentation_ ? presentation_->markerBlocks() : QVariantList{}, markersShown_);
     const auto sections = presentation_ ? presentation_->resultSections(markersShown_)
-                                        : QVariantMap{{"decisions", QVariantMap{}}, {"combinations", QVariantMap{}}};
+                                        : QVariantMap{{"decisions", QVariantMap{}}, {"actions", QVariantMap{}}};
     const bool mc = lineMarks_ != marksByPane, fc = fold_ != fold, sc = sections_ != sections;
     lineMarks_ = marksByPane;
     fold_ = fold;
@@ -124,36 +125,6 @@ QVariantList PaneMarks::decoratedPassages(const QVariantList &passages)
     }
     return decorated;
 }
-QSet<int> PaneMarks::conflictingLines(const QVariantList &passages)
-{
-    // Where the result still equals the earlier version, changes from both
-    // sources are competing. An undecided choice alone proves no conflict.
-    QMap<int, unsigned> evidence;
-    for (const auto &value : passages) {
-        const auto p = value.toMap();
-        const auto side = string(p, "side"), kind = string(p, "kind");
-        const bool earlier = side == QLatin1String("earlier");
-        const bool changed = kind == QLatin1String("changed") || kind == QLatin1String("result-only");
-        const unsigned bit = earlier && kind == QLatin1String("equal") ? 1U
-            : changed && side == QLatin1String("stage2")               ? 2U
-            : changed && side == QLatin1String("stage3")               ? 4U
-                                                                       : 0U;
-        if (!bit) continue;
-        for (int line = number(p, "resultLineBegin"); line < number(p, "resultLineEnd"); ++line) evidence[line] |= bit;
-    }
-    QSet<int> conflicts;
-    for (auto it = evidence.cbegin(); it != evidence.cend(); ++it)
-        if (it.value() == 7) conflicts.insert(it.key());
-    return conflicts;
-}
-bool PaneMarks::conflictingRegion(const ComparisonContribution &region, const QSet<int> &lines)
-{
-    if (region.markersRemain) return true;
-    if (!region.mapped) return false;
-    for (int line = region.resultLineBegin; line < region.resultLineEnd; ++line)
-        if (lines.contains(line)) return true;
-    return false;
-}
 namespace {
 struct MarkedLines {
     explicit MarkedLines(const QString &selected) : pane(selected), result(selected == QLatin1String("result")) {}
@@ -182,11 +153,12 @@ struct MarkedLines {
                  kind == QLatin1String("changed") || kind == QLatin1String("ambiguous") ? QStringLiteral("changed")
                                                                                         : QStringLiteral("added"));
     }
-    void contribution(const ComparisonContribution &r, const QSet<int> &conflicts)
+    // Every contribution belongs to a section Git left in conflict, so an
+    // undecided one needs a decision. Git's merged ranges have none and keep
+    // their passage style.
+    void contribution(const ComparisonContribution &r)
     {
         const auto state = r.state;
-        // Optional contributions retain their underlying passage style.
-        if (state == QLatin1String("undecided") && !PaneMarks::conflictingRegion(r, conflicts)) return;
         if (result && r.mapped) {
             const int first = r.resultLineBegin, end = r.resultLineEnd;
             if (state == QLatin1String("undecided"))
@@ -240,8 +212,7 @@ QVariantMap PaneMarks::marks(const QString &pane, const QVariantList &passages,
 {
     MarkedLines projection(pane);
     for (const auto &value : decoratedPassages(passages)) projection.passage(value.toMap());
-    const auto conflicts = conflictingLines(passages);
-    for (const auto &region : stylingRegions(contributions)) projection.contribution(region, conflicts);
+    for (const auto &region : stylingRegions(contributions)) projection.contribution(region);
     if (projection.result) projection.resultMarks(edited, blocks, orphans);
     return projection.data();
 }

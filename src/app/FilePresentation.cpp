@@ -171,8 +171,8 @@ QString FilePresentation::status(std::size_t row) const
 }
 
 // In this order: a recovery problem, a file the app cannot edit, a resolved
-// file, a publication or Save outcome to act on, the conflicts left, the
-// undecided choices, then Mark resolved as the next step.
+// file, a publication or Save outcome to act on, the conflicts left, then
+// Mark resolved as the next step.
 QString FilePresentation::statusLine(std::size_t row) const
 {
     const auto &file = store_.files()[row];
@@ -195,7 +195,6 @@ QString FilePresentation::statusLine(std::size_t row) const
     }
     const auto facts = progress(row);
     if (facts.conflicts > 0) return tr("%n conflict(s) left", nullptr, static_cast<int>(facts.conflicts));
-    if (facts.undecided > 0) return tr("%n undecided", nullptr, static_cast<int>(facts.undecided));
     if (facts.settled) return tr("Ready to mark resolved");
     return status(row);
 }
@@ -211,10 +210,10 @@ QVariantList FilePresentation::chips(std::size_t row) const
                 ? Chip{.icon = "document-edit", .text = tr("Unsaved draft"), .tone = "warning"}
                 : Chip{.icon = "document-save", .text = tr("Manual Save checkpoint retained"), .tone = "neutral"}));
     }
-    const bool undecided = facts.undecided > 0;
-    result.push_back(chipData({.icon = undecided ? "dialog-question" : "checkmark",
-                               .text = tr("Undecided: %1").arg(static_cast<qulonglong>(facts.undecided)),
-                               .tone = undecided ? "negative" : "positive"}));
+    const bool conflicts = facts.conflicts > 0;
+    result.push_back(chipData({.icon = conflicts ? "dialog-question" : "checkmark",
+                               .text = tr("Conflicts left: %1").arg(static_cast<qulonglong>(facts.conflicts)),
+                               .tone = conflicts ? "negative" : "positive"}));
     result.push_back(chipData(facts.saved
                                   ? Chip{.icon = "document-save", .text = tr("Saved"), .tone = "positive"}
                                   : Chip{.icon = "vcs-locally-modified", .text = tr("Not saved"), .tone = "warning"}));
@@ -235,8 +234,8 @@ QVariantList FilePresentation::chips(std::size_t row) const
 QString FilePresentation::summary(std::size_t row) const
 {
     const auto facts = progress(row);
-    return tr("%1. Undecided: %2. %3. %4. %5.")
-        .arg(status(row), QString::number(static_cast<qulonglong>(facts.undecided)),
+    return tr("%1. Conflicts left: %2. %3. %4. %5.")
+        .arg(status(row), QString::number(static_cast<qulonglong>(facts.conflicts)),
              facts.saved ? tr("Saved") : tr("Not saved"), facts.reviewed ? tr("Reviewed") : tr("Not reviewed"),
              facts.resolved ? tr("Resolved") : tr("Not resolved"));
 }

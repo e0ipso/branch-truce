@@ -46,7 +46,7 @@ void addFileListNavigationCases(Group &scenes)
         CHECK(revision == 1);
         CHECK(fixture.file().facts().undecided == 4);
         expectProgress(*controller.selection(), *controller.selectedFile(), false, false, false, false,
-                       QStringLiteral("1"), {}, {}, {}, 4);
+                       QStringLiteral("1"), {}, {}, {}, 4, 2);
         expectFooterPosition(fixture, {});
 
         select(fixture, 0, 0);
@@ -67,10 +67,11 @@ void addFileListNavigationCases(Group &scenes)
                          QStringLiteral("choices"), QStringLiteral("result"), 1, 2, 13, 17,
                          QStringLiteral("Difference 2 of 2 · result bytes 13-17"));
 
-        // Contribution decisions remain four, while this markerless draft has no conflicts.
+        // Without an earlier version both sections are conflicts. Each counts
+        // once, whatever the number of its four undecided decisions.
         for (const auto *name : {"nextUndecided", "previousUndecided", "undecidedCounter"})
-            CHECK(!fixture.item(name)->isEnabled());
-        CHECK(controller.selectedFile()->progress().value("conflicts").toInt() == 0);
+            CHECK(fixture.item(name)->isEnabled());
+        CHECK(controller.selectedFile()->progress().value("conflicts").toInt() == 2);
         // Explicit legacy source-decision callers retain their exact four targets.
         select(fixture, 0, 0);
         CHECK(controller.navigator()->navigate(FileNavigator::Mode::Undecided, 1));
@@ -112,7 +113,7 @@ void addFileListNavigationCases(Group &scenes)
         CHECK(!fixture.file().publication().written() && !fixture.file().publication().staged()
               && !fixture.file().publication().reviewed());
         expectProgress(*controller.selection(), *controller.selectedFile(), true, false, false, false,
-                       QStringLiteral("1"), QStringLiteral("1"), {}, {}, 4);
+                       QStringLiteral("1"), QStringLiteral("1"), {}, {}, 4, 2);
 
         // Progress keeps the review, write and stage revisions separate.
         CHECK(await(controller.store()->beginMarkResolved("choices", revision, true)) == Transition::Applied);
@@ -120,7 +121,7 @@ void addFileListNavigationCases(Group &scenes)
         CHECK(!fixture.file().publication().written() && !fixture.file().publication().staged()
               && !fixture.file().facts().resolved);
         expectProgress(*controller.selection(), *controller.selectedFile(), true, true, false, false,
-                       QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("1"), {}, 4);
+                       QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("1"), {}, 4, 2);
         CHECK(await(controller.store()->recordWrite("choices", revision, Outcome::Succeeded)) == Transition::Applied);
         CHECK(
             await(controller.store()->recordStage("choices", revision, Outcome::Succeeded, "verified-object", "100644"))
@@ -128,7 +129,7 @@ void addFileListNavigationCases(Group &scenes)
         CHECK(fixture.file().facts().resolved && fixture.file().publication().staged()->revision == revision);
         CHECK(fixture.text().toStdString() == result);
         expectProgress(*controller.selection(), *controller.selectedFile(), true, true, true, false,
-                       QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("1"), 4);
+                       QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("1"), QStringLiteral("1"), 4, 2);
 
         CHECK(controller.store()->appendFile(FileSession(
             "outside", "diagram.png", {}, {.support = Support::OutsideApp, .supportDetail = "image content"})));
@@ -171,7 +172,7 @@ void addFileListNavigationCases(Group &scenes)
               && fixture.file().facts().unsaved);
         settle([&] { return fixture.text().toStdString() == newer.text; });
         expectProgress(*controller.selection(), *controller.selectedFile(), false, false, false, true,
-                       QStringLiteral("2"), {}, {}, QStringLiteral("1"), 4);
+                       QStringLiteral("2"), {}, {}, QStringLiteral("1"), 4, 2);
 
         const auto heldRevision = fixture.file().current().id;
         const auto heldText = fixture.text();
@@ -301,6 +302,32 @@ void addFileListNavigationCases(Group &scenes)
         CHECK(fixture.window->property("fileListVisible").toBool());
         settle([&] { return sidebar->isVisible() && sidebar->width() > 0; });
         CHECK(std::abs(sidebar->width() - chosen) < 2);
+    });
+    scenes.run("a stray recorded decision counts and the stepper says it has no conflict to step to", [] {
+        auto file = test_support::choiceFile();
+        // Both conflicts are resolved with the left side.
+        for (const std::size_t occurrence : {0U, 1U}) {
+            const auto &target = test_support::choiceTarget(file, SourceSide::Stage2, ChoiceScope::Section, occurrence);
+            const auto preview =
+                previewChoice(file, file.current().id, target.source.contributionId, ChoiceAction::ResolveUsingSide);
+            CHECK(applyChoice(file, preview, true) == Transition::Applied);
+        }
+        // A recovered draft kept an undecided decision for no section.
+        auto recorded = file.current().draft;
+        recorded.decisions.emplace("recorded-for-no-section", Decision{});
+        const auto id = file.current().id + 1;
+        CHECK(file.replayDraft(file.current().id, {id, file.current().result, recorded, {}, {}})
+              == Transition::Applied);
+        Application controller(test_support::windowConfig());
+        Fixture fixture(controller, std::move(file));
+        CHECK(fixture.file().conflictCount() == 1 && fixture.file().conflicts().stray == 1);
+        CHECK(fixture.file().conflictRegions().empty());
+        CHECK(controller.selectedFile()->progress().value("conflicts").toInt() == 1);
+        for (const int direction : {1, -1}) {
+            CHECK(!controller.navigator()->navigate(FileNavigator::Mode::Conflict, direction));
+            CHECK_EQ(controller.navigator()->target().value(QStringLiteral("label")).toString(),
+                     QStringLiteral("1 undecided decision from a recovered draft has no conflict to step to"));
+        }
     });
 }
 

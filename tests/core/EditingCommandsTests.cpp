@@ -182,13 +182,6 @@ void staleAmbiguousAndCancelledCommandsLeaveTextAndDecisionsUntouched()
     CHECK(applyChoice(stale, preview, true) == Transition::StaleRevision);
     expectUnchanged(stale, afterEdit);
 
-    auto missingEarlier = test_support::choiceFile();
-    const auto blocked = observe(missingEarlier);
-    const auto unavailable = previewNonConflicting(missingEarlier, blocked.id);
-    CHECK(unavailable.state == Transition::Blocked);
-    CHECK(applyNonConflicting(missingEarlier, unavailable, true) == Transition::Blocked);
-    expectUnchanged(missingEarlier, blocked);
-
     const std::string prefix = "manual prefix\n";
     auto combination = test_support::combinationFile(ChoiceScope::Line);
     CHECK(combination.editResult(1, {{0, 0}, prefix}) == Transition::Applied);
@@ -204,14 +197,6 @@ void staleAmbiguousAndCancelledCommandsLeaveTextAndDecisionsUntouched()
     altered.replacement += "undisplayed\n";
     CHECK(applyChoice(combination, altered, true) == Transition::PreviewChanged);
     expectUnchanged(combination, combinedBefore);
-
-    auto batch = test_support::batchFile();
-    CHECK(batch.editResult(1, {{0, 0}, prefix}) == Transition::Applied);
-    const auto batchPreview = previewNonConflicting(batch, batch.current().id, NonConflictingScope::Both);
-    const auto batchBefore = observe(batch);
-    CHECK(batchPreview.state == Transition::ConfirmationRequired && batchPreview.changes.size() == 2);
-    CHECK(applyNonConflicting(batch, batchPreview) == Transition::ConfirmationRequired);
-    expectUnchanged(batch, batchBefore);
 
     auto whole = test_support::choiceFile();
     CHECK(whole.editResult(1, {{0, 0}, prefix}) == Transition::Applied);
@@ -408,6 +393,181 @@ void repeatedIdenticalLinesInAMultiLineConflictStayUnmapped()
     CHECK(sourcesOf(file) == sources);
 }
 
+// The side across a conflict from `side`.
+SourceSide otherSide(SourceSide side) { return side == SourceSide::Stage2 ? SourceSide::Stage3 : SourceSide::Stage2; }
+
+// The result text the anchor of `target` maps to; an unmapped anchor fails the case.
+std::string anchoredText(const FileSession &file, const ChoiceTarget &target)
+{
+    const auto found = anchor(file, target.source.contributionId);
+    CHECK(found.state == AnchorState::Mapped && found.result.has_value());
+    const auto range = engaged(found.result);
+    return file.current().draft.text.substr(range.begin, range.end - range.begin);
+}
+
+// The first conflict's two section scopes, in left, right order.
+struct FirstConflict {
+    const ChoiceTarget &left;
+    const ChoiceTarget &right;
+    const ChoiceTarget &of(SourceSide side) const { return side == SourceSide::Stage2 ? left : right; }
+};
+
+FirstConflict firstConflict(const FileSession &file)
+{
+    return {test_support::choiceTarget(file, SourceSide::Stage2, ChoiceScope::Section),
+            test_support::choiceTarget(file, SourceSide::Stage3, ChoiceScope::Section)};
+}
+
+// The text of the first conflict's section on `side`.
+std::string firstSection(SourceSide side)
+{
+    return side == SourceSide::Stage2 ? "left first\nleft second\n" : "right first\nright second\n";
+}
+
+// The result once the first conflict holds `kept` and the second is untouched.
+std::string firstResolved(bool marked, const std::string &kept)
+{
+    return "header\n" + kept
+        + (marked ? "bridge\n<<<<<<< ours\nleft later\n=======\nright later\n>>>>>>> theirs\ntail\n"
+                  : "bridge\nleft later\ntail\n");
+}
+
+// Use left or Use right on a resolved conflict, as its band's Change offers.
+ChoicePreview changeTo(const FileSession &file, SourceSide side)
+{
+    return previewChoice(file, file.current().id, firstConflict(file).of(side).source.contributionId,
+                         ChoiceAction::ResolveUsingSide);
+}
+
+// The chosen side's decisions are accepted and the other side's ignored. After
+// a re-resolve (`anchors`), the chosen side's anchor holds the text while the
+// other's is empty beside it.
+void expectResolvedWith(const FileSession &file, SourceSide side, bool marked, bool anchors = true)
+{
+    const auto conflict = firstConflict(file);
+    const auto &chosen = conflict.of(side);
+    const auto &dropped = conflict.of(otherSide(side));
+    CHECK(file.current().draft.text == firstResolved(marked, firstSection(side)));
+    for (const auto &id : chosen.decisions)
+        CHECK(file.current().draft.decisions.at(id).value == DecisionValue::Accepted);
+    for (const auto &id : dropped.decisions)
+        CHECK(file.current().draft.decisions.at(id).value == DecisionValue::Ignored);
+    if (anchors) {
+        CHECK(anchoredText(file, chosen) == firstSection(side));
+        CHECK(anchoredText(file, dropped).empty());
+    }
+    // The second conflict is still open.
+    for (const auto &id : test_support::choiceTarget(file, SourceSide::Stage2, ChoiceScope::Section, 1).decisions)
+        CHECK(file.current().draft.decisions.at(id).value == DecisionValue::Undecided);
+}
+
+// A result without markers that holds the left then the right text of the
+// first conflict, so its two section anchors are separate and meet.
+FileSession bothSidesFile()
+{
+    return test_support::choiceFile(
+        "header\nleft first\nleft second\nbridge\nleft later\ntail\n",
+        "header\nright first\nright second\nbridge\nright later\ntail\n",
+        "header\nleft first\nleft second\nright first\nright second\nbridge\nleft later\ntail\n");
+}
+
+// The result ranges of the first conflict's left and right section anchors.
+std::pair<std::optional<ByteRange>, std::optional<ByteRange>> firstAnchors(const FileSession &file)
+{
+    const auto conflict = firstConflict(file);
+    return {anchor(file, conflict.left.source.contributionId).result,
+            anchor(file, conflict.right.source.contributionId).result};
+}
+
+// Change resolves the first conflict again with `side` in one history entry.
+Draft changeWith(FileSession &file, SourceSide side, bool marked)
+{
+    const auto preview = changeTo(file, side);
+    CHECK(preview.state == Transition::Applied && preview.note == ChoiceNote::ResolveUsingSide);
+    CHECK(preview.replacement == firstSection(side) && !preview.replacesManual);
+    CHECK(applyChoice(file, preview) == Transition::Applied);
+    expectResolvedWith(file, side, marked);
+    return file.current().draft;
+}
+
+// Resolves the first conflict with `first`, then Change resolves it with the
+// other side and back again. The second Change inserts the chosen text where
+// its anchor is empty, at the start of the other side's text, and the anchor
+// still takes it. One undo takes back each Change with its anchors.
+void changeReResolvesWithTheOtherSide(bool marked, SourceSide first)
+{
+    auto file = marked ? test_support::markedFile() : bothSidesFile();
+    CHECK(choose(file, first, ChoiceAction::ResolveUsingSide) == Transition::Applied);
+    const auto resolved = file.current().draft;
+    const auto resolvedAnchors = firstAnchors(file);
+    const auto second = otherSide(first);
+    const auto changed = changeWith(file, second, marked);
+    const auto changedAnchors = firstAnchors(file);
+    const auto back = changeWith(file, first, marked);
+    const auto backAnchors = firstAnchors(file);
+    CHECK(file.undo(file.current().id) == Transition::Applied);
+    CHECK(file.current().draft == changed && firstAnchors(file) == changedAnchors);
+    CHECK(file.undo(file.current().id) == Transition::Applied);
+    CHECK(file.current().draft == resolved && firstAnchors(file) == resolvedAnchors);
+    CHECK(file.redo(file.current().id) == Transition::Applied);
+    CHECK(file.current().draft == changed && firstAnchors(file) == changedAnchors);
+    CHECK(file.redo(file.current().id) == Transition::Applied);
+    CHECK(file.current().draft == back && firstAnchors(file) == backAnchors);
+}
+
+// Both keeps the two sides in one order; Change then keeps one side alone. In
+// the markerless file both anchors share one range from launch, and a shared
+// range stays shared, so only the marked file checks the anchors.
+void changeReResolvesFromBoth(bool marked, SourceSide kept)
+{
+    auto file = marked ? test_support::markedFile() : test_support::choiceFile();
+    CHECK(choose(file, SourceSide::Stage2, ChoiceAction::CombineLeftFirst) == Transition::Applied);
+    const auto both = file.current().draft;
+    CHECK(both.text == firstResolved(marked, firstSection(SourceSide::Stage2) + firstSection(SourceSide::Stage3)));
+    const auto preview = changeTo(file, kept);
+    CHECK(preview.state == Transition::Applied || preview.state == Transition::ConfirmationRequired);
+    CHECK(applyChoice(file, preview, true) == Transition::Applied);
+    expectResolvedWith(file, kept, marked, marked);
+    CHECK(file.undo(file.current().id) == Transition::Applied && file.current().draft == both);
+}
+
+// A hand edit inside a resolved conflict is manual work, so Change asks first;
+// an unconfirmed apply changes nothing.
+void changeAsksBeforeReplacingAHandEdit()
+{
+    auto file = test_support::markedFile();
+    CHECK(choose(file, SourceSide::Stage2, ChoiceAction::ResolveUsingSide) == Transition::Applied);
+    const auto at = file.current().draft.text.find("left second\n");
+    CHECK(at != std::string::npos);
+    CHECK(file.editResult(file.current().id, {{at, at + 12}, "left by hand\n"}) == Transition::Applied);
+    const auto edited = observe(file);
+    const auto preview = changeTo(file, SourceSide::Stage3);
+    CHECK(preview.state == Transition::ConfirmationRequired && preview.replacesManual);
+    CHECK(preview.before == "left first\nleft by hand\n" && preview.replacement == firstSection(SourceSide::Stage3));
+    CHECK(applyChoice(file, preview) == Transition::ConfirmationRequired);
+    expectUnchanged(file, edited);
+    CHECK(applyChoice(file, preview, true) == Transition::Applied);
+    expectResolvedWith(file, SourceSide::Stage3, true);
+    CHECK(file.undo(file.current().id) == Transition::Applied && file.current().draft == edited.draft);
+}
+
+// Line Accept and Ignore stay limited to undecided contributions, so a decided
+// conflict refuses them on both sides; only Change re-resolves it.
+void lineChoicesRefuseADecidedConflict(SourceSide first, SourceSide side, ChoiceAction action)
+{
+    auto file = test_support::choiceFile();
+    CHECK(choose(file, first, ChoiceAction::ResolveUsingSide) == Transition::Applied);
+    const auto resolved = observe(file);
+    const auto &line = test_support::choiceTarget(file, side, ChoiceScope::Line);
+    const auto refused = previewChoice(file, file.current().id, line.source.contributionId, action);
+    // The conflict's choice decided the line too, and its scope no longer maps.
+    for (const auto &id : line.decisions)
+        CHECK(file.current().draft.decisions.at(id).value
+              == (side == first ? DecisionValue::Accepted : DecisionValue::Ignored));
+    CHECK(refused.state == Transition::InvalidAnchor && refused.note == ChoiceNote::UnmappedScope);
+    CHECK(applyChoice(file, refused, true) != Transition::Applied);
+    expectUnchanged(file, resolved);
+}
 }
 
 int main()
@@ -433,5 +593,22 @@ int main()
               repeatedIdenticalLinesInAMultiLineConflictStayUnmapped);
     suite.run("each section can be decided with a different side", eachSectionCanBeDecidedWithADifferentSide);
     suite.run("an accept still refuses accepted text it may replace", anAcceptStillRefusesAcceptedTextItMayReplace);
+    for (const bool marked : {true, false})
+        for (const auto first : {SourceSide::Stage2, SourceSide::Stage3}) {
+            suite.run(titled("Change re-resolves a conflict with the other side and the chosen anchor holds the text",
+                             {marked ? "marked" : "markerless", name(first), "first"}),
+                      [=] { changeReResolvesWithTheOtherSide(marked, first); });
+            suite.run(titled("Change re-resolves a conflict kept in both orders with one side",
+                             {marked ? "marked" : "markerless", name(first), "kept"}),
+                      [=] { changeReResolvesFromBoth(marked, first); });
+        }
+    suite.run("Change asks before replacing a hand edit and an unconfirmed apply changes nothing",
+              changeAsksBeforeReplacingAHandEdit);
+    for (const auto first : {SourceSide::Stage2, SourceSide::Stage3})
+        for (const auto side : {SourceSide::Stage2, SourceSide::Stage3})
+            for (const auto action : {ChoiceAction::Accept, ChoiceAction::Ignore})
+                suite.run(titled("line choices refuse a decided conflict",
+                                 {name(first), "resolved", name(side), "line", name(action)}),
+                          [=] { lineChoicesRefuseADecidedConflict(first, side, action); });
     return suite.report();
 }

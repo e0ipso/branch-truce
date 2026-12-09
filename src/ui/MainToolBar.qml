@@ -13,7 +13,7 @@ RowLayout {
     required property FileNavigator navigator
     required property SelectedFile selectedFile
     signal handoffRequested()
-    // Current result regions, separate from the source decisions kept for review.
+    // The selected file's unresolved Git conflicts, the count its file row shows.
     readonly property int conflicts: {
         const progress = selectedFile.progress
         return progress ? Number(progress.conflicts) : 0
