@@ -56,7 +56,8 @@ def verify_text(state, expected, commits):
                                    ('stage3', 20, 'ignored', False)]:
         verify_line_cue(state, pane, line, kind, fill)
     require(int(state['progress']['conflicts']) == 1, 'Expected one actual conflict region')
-    require(int(state['progress']['undecided']) == 8, 'Separate source decisions changed')
+    # Only Git's conflicts carry decisions: the open conflict keeps two line picks per side.
+    require(int(state['progress']['undecided']) == 4, 'Open conflict decisions changed')
     require(item(state, 'undecidedCounter')['text'] == '1 conflict left', 'Conflict stepper count differs')
     for name, side in [('stage2Text', 'left'), ('stage3Text', 'right')]:
         require(item(state, name)['text'].encode() == expected[side], f'{side} source bytes differ')
