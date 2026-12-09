@@ -28,14 +28,17 @@ def main():
                                       str(owned.root / 'fixture/retry-service')],
                                      env=env, log=owned.root / 'app.log', pass_fds=(child.fileno(),))
             child.close()
-            before = client.command(path='src/net/retry.cpp', target='choiceAccept-section/1/392/446')
+            before = client.command(path='src/net/retry.cpp', target='resultUseLeft-section/1/392/446')
             assert before['path'] == 'src/net/retry.cpp' and before['items'], before
             assert not before['pendingInput'] and before['recoveryState'] == 0
-            after = client.command('click', target='choiceAccept-section/1/392/446')
-            assert after['resultText'] == before['resultText'], 'Accept duplicated an already merged local range'
+            assert '<<<<<<<' in before['resultText'], 'the fixture must start with its conflict markers'
+            after = client.command('click', target='resultUseLeft-section/1/392/446')
+            assert '<<<<<<<' not in after['resultText'], 'Use left must resolve the conflict and remove its markers'
             assert any(r['side'] == 'stage2' and r['scope'] == 'section' and r['sourceLineBegin'] == 19
                        and r['state'] == 'accepted' for r in after['regions'])
-            assert int(after['progress']['undecided']) == int(before['progress']['undecided']) - 1
+            assert any(r['side'] == 'stage3' and r['scope'] == 'section' and r['state'] == 'ignored'
+                       for r in after['regions'])
+            assert int(after['progress']['undecided']) < int(before['progress']['undecided'])
             assert not after['pendingInput'] and after['recoveryState'] == 0
             client.command('quit')
             assert process.wait_exit(10) == 0

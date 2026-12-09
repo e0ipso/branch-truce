@@ -578,8 +578,7 @@ int main(int argc, char **argv)
                                                          regionId(file, side, "section", 2), action));
         };
         CHECK(preview("stage2", ChoicePreviewFlow::Action::Accept));
-        CHECK(view.controller.feedback()->message()
-              == "Accept changes only this scope and leaves the other side undecided.");
+        CHECK(view.controller.feedback()->message() == "Accept puts this scope's source text in the result.");
         CHECK(commandResult(view.controller, view.controller.choices()->applyChoice()));
         file = view.file();
         CHECK(file->resultText() == QString::fromStdString(test_support::markedText()));

@@ -95,6 +95,10 @@ class ComparisonPresentation : public QObject {
     PRESENTATION_PROPERTY(QString, revision)
     PRESENTATION_PROPERTY(QString, correspondence)
     PRESENTATION_PROPERTY(QString, generation)
+    // Each conflict's actions by section ID: {section, label, left, right} with
+    // the scope ID of each side, whether Use left, Use right and Both are
+    // available, and edit, the scope Edit targets, or empty.
+    PRESENTATION_PROPERTY(QVariantMap, conflicts)
 #undef PRESENTATION_PROPERTY
 public:
     using QObject::QObject;
@@ -123,11 +127,16 @@ public:
     QAbstractItemModel *leftRowModel() { return &leftRowModel_; }
     QAbstractItemModel *rightRowModel() { return &rightRowModel_; }
     QString generation() const { return QString::number(generation_); }
+    QVariantMap conflicts() const { return conflicts_; }
     Q_INVOKABLE QVariantMap choiceTarget(const QString &id) const;
     Q_INVOKABLE QVariantMap targetAt(const QString &side, int line) const;
     // Each pane's ranges are lists of one-based, end-exclusive pairs.
     Q_INVOKABLE QVariantMap activeConflict(int line, const QString &generation, bool markersShown = false) const;
+    // decisions: the {state, label} of each decided section by its first
+    // Result row. actions: by row line, the unresolved conflicts whose Result
+    // actions sit on that row, each as conflict() describes it.
     Q_INVOKABLE QVariantMap resultSections(bool markersShown) const;
+
     Q_INVOKABLE bool accepts(const QVariantMap &target) const;
 Q_SIGNALS:
     void changed();
@@ -142,11 +151,13 @@ private:
         bool marked = false;
         bool sharesMarkerBlock = false;
     };
+    [[nodiscard]] QVariantMap conflictView(const Section &section) const;
     Data data_;
     quint64 generation_ = 0;
     QHash<QString, ComparisonContribution> byId_;
     QList<ComparisonRow> leftRows_, rightRows_;
     ComparisonRowModel leftRowModel_{this}, rightRowModel_{this};
     QList<Section> sections_;
+    QVariantMap conflicts_;
 };
 }

@@ -1,6 +1,6 @@
 // The editable result as a pane: its header above the text, with line numbers and
 // one state glyph, inspectable provenance and decisions, diff colours, whitespace
-// markers, and folded conflict-marker blocks as rows with their Take both menus.
+// markers, folded conflict-marker blocks as rows, and each unresolved conflict's actions.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -22,8 +22,8 @@ ColumnLayout {
     required property var fold
     // The gutter's section decisions by line; see LineGutter.
     required property var decisions
-    // The Take both offers of the folded rows by row line; see FoldedRows.
-    required property var combinations
+    // The unresolved conflicts' actions by row line; see ConflictActionRows.
+    required property var actions
     // Whether the file takes choices now: it can be edited and no input is composing.
     required property bool choosing
     required property real tabStop
@@ -38,7 +38,7 @@ ColumnLayout {
     // scroll bar, or keyboard focus in its text.
     signal lineHovered(int line)
     signal scrolled(bool byUser)
-    // A Take both order for a section; the owner previews it.
+    // A conflict action for a scope; the owner previews it.
     signal choiceChosen(target: string, action: int)
     signal choiceFocused(target: string, active: bool)
     // Moves the cursor off a folded line to where the blocks say it goes.
@@ -177,11 +177,18 @@ ColumnLayout {
                 width: Math.max(resultEditor.width, resultViewport.width)
                 height: resultGutter.height
                 gutter: resultGutter
-                combinations: resultPane.combinations
-                choosing: resultPane.choosing
                 current: resultPane.current
-                onCombinationChosen: (target, action) => resultPane.choiceChosen(target, action)
-                onChoiceFocused: (target, active) => resultPane.choiceFocused(target, active)
+            }
+            ConflictActionRows {
+                objectName: "resultConflictActions"
+                width: Math.max(resultEditor.width, resultViewport.width)
+                height: resultGutter.height
+                gutter: resultGutter
+                actions: resultPane.actions
+                choosing: resultPane.choosing
+                trailingInset: resultBar.visible ? resultBar.width : 0
+                onChosen: (target, action) => resultPane.choiceChosen(target, action)
+                onFocused: (target, active) => resultPane.choiceFocused(target, active)
             }
             LineGutter {
                 id: resultGutter

@@ -514,8 +514,8 @@ void choiceClearsHandEdits(Sandbox &sandbox)
     expectText(scene.text("resultText"), "header\nleft second\nbridge\nleft later\ntail\n", "deleted line");
     CHECK(region("Left line 2").handEdited && !region("Left line 2").mapped);
     const auto deleted = work(scene, "pair.txt");
-    // Accepting the section around it puts the line back and clears the mark.
-    clickChoice(scene, QString::fromUtf8("Left section, lines 2–3"), "Accept");
+    // Use left on the section around it puts the line back and clears the mark.
+    clickChoice(scene, QString::fromUtf8("Left section, lines 2–3"), "UseLeft");
     CHECK(scene.item("manualReplacementNotice")->isVisible());
     clickDialogButton(scene, "replacementDialog", "Apply choice");
     expectText(scene.text("resultText"), utf8(left), "restored line");

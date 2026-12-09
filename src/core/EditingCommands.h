@@ -20,7 +20,10 @@ private:
     EditingCommand command_;
 };
 
-enum class ChoiceAction { Accept, Ignore, ResolveUsingSide, CombineLeftFirst, CombineRightFirst };
+// ResolveUsingSide is a conflict's Use left or Use right; the combinations are
+// its Both orders. Edit changes nothing: it locates the conflict's result range
+// for manual editing.
+enum class ChoiceAction { Accept, Ignore, ResolveUsingSide, CombineLeftFirst, CombineRightFirst, Edit };
 
 // What an applicable choice preview does, or why a preview was refused. The
 // app turns it into text. Previews are blocked until alignment is installed.
@@ -30,6 +33,7 @@ enum class ChoiceNote {
     Accept,
     ResolveUsingSide,
     Combine,
+    Edit,
     // Refused.
     StaleRevision,
     FileNotEditable,
@@ -71,7 +75,8 @@ struct ChoicePreview {
     ChoiceNote note = ChoiceNote::UnknownScope;
     MarkerEffect markers = MarkerEffect::None;
     // The exact result scope being replaced, including any protected manual
-    // work. Ordered sources are captured explicitly, never inferred from text.
+    // work, or the scope an Edit places the cursor in. Ordered sources are
+    // captured explicitly, never inferred from text.
     std::optional<ByteRange> affectedRange;
     bool replacesManual = false;
     std::vector<SourceAnchor> sourceOrder;

@@ -275,6 +275,21 @@ constexpr std::array kActionRules{
     ActionRule{ChoiceAction::CombineRightFirst, ChoiceNote::Combine, DecisionValue::Accepted, nullptr,
                SourceSide::Stage3}};
 
+// Edit decides nothing and changes no text. It addresses the selected scope,
+// so applying it revalidates that anchor at the issued revision, and its
+// range is where the app places the cursor for manual editing.
+ChoicePlan previewEdit(ChoicePlan preview, const PlanningInput &input, const ResultAnchor &anchor, ByteRange range)
+{
+    preview.command().expected = preview.revision;
+    preview.command().targets.push_back(anchor);
+    preview.affectedRange = range;
+    preview.before = std::string(slice(input.draft.text, range));
+    preview.replacement = preview.before;
+    preview.state = Transition::Applied;
+    preview.note = ChoiceNote::Edit;
+    return preview;
+}
+
 ChoicePlan previewSingleSide(ChoicePlan preview, const Selection &selected, const ActionRule &rule)
 {
     for (const auto &id : selected.target.decisions) {
@@ -321,6 +336,7 @@ ChoicePlan planChoice(const PlanningInput &input, MarkerPlanner planner, const M
                        anchor && anchor->state == AnchorState::Ambiguous ? Transition::AmbiguousTarget
                                                                          : Transition::InvalidAnchor,
                        ChoiceNote::UnmappedScope);
+    if (action == ChoiceAction::Edit) return previewEdit(std::move(preview), input, *anchor, *range);
     const auto rule =
         std::find_if(kActionRules.begin(), kActionRules.end(), [&](const auto &rule) { return rule.action == action; });
     if (rule == kActionRules.end())

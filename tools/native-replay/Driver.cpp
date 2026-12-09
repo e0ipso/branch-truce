@@ -578,17 +578,6 @@ QQuickItem *resolve(const Request &request, Lookup lookup, Progress &progress)
         progress.stable.restart();
         return nullptr;
     }
-    if (request.target.startsWith("choiceAccept-") || request.target.startsWith("choiceIgnore-")
-        || request.target.startsWith("choiceMenu-")) {
-        bool painted = true;
-        for (auto *ancestor = item; ancestor; ancestor = ancestor->parentItem())
-            painted = painted && ancestor->isVisible() && ancestor->opacity() > 0;
-        if (!painted) {
-            QTest::mouseMove(window, centre(item));
-            progress.unsettle();
-            return nullptr;
-        }
-    }
     if (request.text && item->property("text").toString() != *request.text) {
         progress.stable.restart();
         return nullptr;

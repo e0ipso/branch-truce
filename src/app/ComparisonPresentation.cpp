@@ -26,26 +26,19 @@ void appendPaneRange(QVariantMap &ranges, const QString &pane, int begin, int en
     spans.append(span);
     ranges.insert(pane, spans);
 }
-struct FoldedRow {
-    int row = 0;
-    QStringList sections;
-};
-FoldedRow foldedRow(const QVariantList &blocks, int first, bool markersShown)
+// The folded row of the marker block holding line first, or 0.
+int foldedRow(const QVariantList &blocks, int first, bool markersShown)
 {
-    FoldedRow result;
-    if (markersShown) return result;
+    if (markersShown) return 0;
     for (const auto &value : blocks) {
         const auto block = value.toMap();
         const auto lines = block.value("markerLines").toList();
         if (!block.value("folded").toBool() || lines.size() < 2) continue;
         const int begin = lines.first().toMap().value("line").toInt();
         const int end = lines.last().toMap().value("line").toInt();
-        if (first < begin || first > end) continue;
-        result.row = begin;
-        result.sections = block.value("sections").toStringList();
-        break;
+        if (first >= begin && first <= end) return begin;
     }
-    return result;
+    return 0;
 }
 }
 int ComparisonRowModel::rowCount(const QModelIndex &parent) const
@@ -134,6 +127,8 @@ void ComparisonPresentation::publish(Data data)
     }
     std::stable_sort(sections_.begin(), sections_.end(),
                      [](const auto &a, const auto &b) { return a.begin < b.begin; });
+    conflicts_.clear();
+    for (const auto &section : sections_) conflicts_.insert(section.id, conflictView(section));
     const auto rowsFor = [&](const QString &side) {
         QList<ComparisonRow> rows;
         for (const auto &choice : data_.contributions)
@@ -228,21 +223,38 @@ QVariantMap ComparisonPresentation::activeConflict(int line, const QString &gene
         if (s->begin >= line) return view(s);
     return view(conflicts.isEmpty() ? nullptr : conflicts.first());
 }
+QVariantMap ComparisonPresentation::conflictView(const Section &s) const
+{
+    const auto &left = s.left;
+    const auto &right = s.right;
+    const bool both = !left.id.isEmpty() && !right.id.isEmpty() && left.combinationAvailable
+        && right.combinationAvailable;
+    // Edit locates the conflict through a mapped scope, the left one first.
+    const auto edit = left.combinationAvailable ? left.id : right.combinationAvailable ? right.id : QString{};
+    const auto label = left.id.isEmpty() ? right.label
+        : right.id.isEmpty()             ? left.label
+                                         : tr("%1 and %2").arg(left.label, right.label);
+    return {{"section", s.id},
+            {"label", label},
+            {"left", left.id},
+            {"right", right.id},
+            {"useLeft", !left.id.isEmpty() && left.available},
+            {"useRight", !right.id.isEmpty() && right.available},
+            {"both", both},
+            {"edit", edit}};
+}
 QVariantMap ComparisonPresentation::resultSections(bool markersShown) const
 {
-    QVariantMap decisions, combinations;
-    // Result actions are anchored to the first mapped contribution.
+    QVariantMap decisions, actions;
     for (const auto &s : sections_) {
         int first = -1;
         for (const auto *c : {&s.left, &s.right})
             if (c->mapped && c->resultLineBegin > 0 && (first < 0 || c->resultLineBegin < first))
                 first = c->resultLineBegin;
         if (first < 0) continue;
-        const auto folded = foldedRow(data_.markerBlocks, first, markersShown);
-        const int row = folded.row;
-        const auto &foldedSections = folded.sections;
-        const auto key = QString::number(row > 0 ? row : first);
         if (!s.left.undecided() && !s.right.undecided()) {
+            const auto row = foldedRow(data_.markerBlocks, first, markersShown);
+            const auto key = QString::number(row > 0 ? row : first);
             if (decisions.contains(key)) continue;
             const auto state = s.left.state == QLatin1String("manual") || s.right.state == QLatin1String("manual")
                 ? QStringLiteral("manual")
@@ -253,13 +265,15 @@ QVariantMap ComparisonPresentation::resultSections(bool markersShown) const
                 : s.right.id.isEmpty()             ? sideState(s.left)
                                                    : tr("%1, %2").arg(sideState(s.left), sideState(s.right));
             decisions.insert(key, QVariantMap{{"state", state}, {"label", label}});
-        } else if (row > 0 && !s.left.id.isEmpty() && !s.right.id.isEmpty() && s.left.combinationAvailable
-                   && foldedSections.contains(s.id)) {
-            auto offers = combinations.value(key).toList();
-            offers.append(QVariantMap{{"id", s.left.id}, {"label", tr("%1 and %2").arg(s.left.label, s.right.label)}});
-            combinations.insert(key, offers);
+            continue;
         }
+        // A conflict's actions sit on its first Result row: the opening marker
+        // line, folded or shown, or the first row of its range without markers.
+        const auto key = QString::number(s.marked && s.begin > 0 ? s.begin : first);
+        auto conflicts = actions.value(key).toList();
+        conflicts.append(conflicts_.value(s.id));
+        actions.insert(key, conflicts);
     }
-    return {{"decisions", decisions}, {"combinations", combinations}};
+    return {{"decisions", decisions}, {"actions", actions}};
 }
 }

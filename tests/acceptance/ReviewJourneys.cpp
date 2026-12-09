@@ -241,8 +241,8 @@ void chooseLinesAndSections(Scene &scene, std::vector<Work> &history)
           && stateOf(scene, "Right line 6") == QStringLiteral("undecided"));
     history.push_back(work(scene, "story.txt"));
 
-    // Resolving the other region with one side explicitly rejects its competitor.
-    clickChoice(scene, QString::fromUtf8("Right section, lines 6–6"), "Resolve");
+    // Use right on the other conflict explicitly declines its competitor.
+    clickChoice(scene, QString::fromUtf8("Right section, lines 6–6"), "UseRight");
     clickDialogButton(scene, "replacementDialog", "Apply choice");
     expectText(scene.text("resultText"),
                "header\nleft first\nbridge one\nbridge two\nbridge three\nright later\ntail\n", "resolve right");
@@ -269,7 +269,7 @@ void previewAndApplyOrder(Scene &scene, std::vector<Work> &history)
     auto *orderedResult = scene.item("resultText");
     CHECK(QMetaObject::invokeMethod(orderedResult, "select", Q_ARG(int, 0), Q_ARG(int, 6)));
     const auto orderedSelection = orderedResult->property("selectedText");
-    clickChoice(scene, QString::fromUtf8("Right section, lines 2–2"), "PreviewRightFirst");
+    clickChoice(scene, QString::fromUtf8("Right section, lines 2–2"), "BothRightFirst");
     expectText(scene.object("replacementDialog")->property("title").toString(), "Preview Right then Left",
                "order title");
     expectText(scene.text("replacementAfterText"), "right first\nleft first\n", "ordered preview");
@@ -294,7 +294,7 @@ void previewAndApplyOrder(Scene &scene, std::vector<Work> &history)
     CHECK(scene.file("story.txt").canUndo() == orderedUndo && scene.file("story.txt").canRedo() == orderedRedo);
     CHECK(orderedResult->property("selectedText") == orderedSelection);
     scene.window()->resize(previewSize);
-    clickChoice(scene, QString::fromUtf8("Right section, lines 2–2"), "PreviewRightFirst");
+    clickChoice(scene, QString::fromUtf8("Right section, lines 2–2"), "BothRightFirst");
     clickDialogButton(scene, "replacementDialog", "Apply choice");
     expectText(scene.text("resultText"),
                "header\nright first\nleft first\nbridge one\nbridge two\nbridge three\nright later\ntail\n",
@@ -435,7 +435,7 @@ void typingMarksTheRegionManual(Sandbox &sandbox)
     CHECK(region("Left line 6").state == QStringLiteral("undecided"));
 
     // An ordered combination over that line replaces the typed text and clears the mark.
-    clickChoice(scene, QString::fromUtf8("Right section, lines 2–2"), "PreviewLeftFirst");
+    clickChoice(scene, QString::fromUtf8("Right section, lines 2–2"), "BothLeftFirst");
     CHECK(scene.item("manualReplacementNotice")->isVisible());
     expectText(scene.text("replacementBeforeText"), "left hand first\n", "replaced edit");
     clickDialogButton(scene, "replacementDialog", "Apply choice");

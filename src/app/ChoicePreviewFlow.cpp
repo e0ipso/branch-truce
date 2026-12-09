@@ -28,6 +28,7 @@ std::optional<ChoiceAction> choiceAction(ChoicePreviewFlow::Action action)
     case ChoicePreviewFlow::Action::ResolveUsingSide: return ChoiceAction::ResolveUsingSide;
     case ChoicePreviewFlow::Action::CombineLeftFirst: return ChoiceAction::CombineLeftFirst;
     case ChoicePreviewFlow::Action::CombineRightFirst: return ChoiceAction::CombineRightFirst;
+    case ChoicePreviewFlow::Action::Edit: return ChoiceAction::Edit;
     }
     return std::nullopt;
 }
@@ -281,6 +282,9 @@ bool ChoicePreviewFlow::apply(Scope scope, bool confirm)
     if (editor_.composing()) return feedback_.report(Transition::Blocked);
     const auto pending = pending_;
     const auto id = fileId_.toStdString();
+    // Edit changes nothing, so its NoChange outcome is its success, not news.
+    const auto *edit = std::get_if<ChoicePreview>(&pending);
+    const bool editing = edit && edit->action == ChoiceAction::Edit;
     QFuture<Transition> result;
     if (const auto *choice = std::get_if<ChoicePreview>(&pending))
         result = store_.applyChoice(id, *choice, confirm);
@@ -290,7 +294,7 @@ bool ChoicePreviewFlow::apply(Scope scope, bool confirm)
         result = store_.applyWholeFile(id, *whole, confirm);
     if (!result.isValid()) return feedback_.report(Transition::Blocked);
     const auto request = request_;
-    const auto settled = [this, scope, request](Transition outcome) {
+    const auto settled = [this, scope, request, editing](Transition outcome) {
         const bool succeeded = outcome == Transition::Applied || outcome == Transition::NoChange;
         if (request != request_) {
             Q_EMIT applyFinished(scope, QString::number(request), succeeded);
@@ -302,7 +306,10 @@ bool ChoicePreviewFlow::apply(Scope scope, bool confirm)
             Q_EMIT changed(scope);
             Q_EMIT previewPendingChanged();
         }
-        feedback_.report(outcome);
+        if (editing && outcome == Transition::NoChange)
+            feedback_.show({});
+        else
+            feedback_.report(outcome);
         Q_EMIT applyFinished(scope, QString::number(request), succeeded);
         return succeeded;
     };
@@ -373,7 +380,12 @@ QVariantMap ChoicePreviewFlow::choiceView(const ChoicePreview &preview, const Fi
              preview.action == ChoiceAction::CombineLeftFirst ? tr("Left then Right") : tr("Right then Left")},
             {QStringLiteral("sourceScopes"), scopes.join(QLatin1Char('\n'))},
             {QStringLiteral("replacesManual"), preview.replacesManual},
-            {QStringLiteral("confirmationRequired"), preview.state == Transition::ConfirmationRequired}};
+            {QStringLiteral("confirmationRequired"), preview.state == Transition::ConfirmationRequired},
+            // Where Edit puts the cursor: the UTF-16 offset of its range in the result.
+            {QStringLiteral("edit"), preview.action == ChoiceAction::Edit},
+            {QStringLiteral("editAt"),
+             preview.affectedRange ? TextPositions(file.current().draft.text).utf16(preview.affectedRange->begin)
+                                   : -1}};
 }
 
 QVariantMap ChoicePreviewFlow::nonConflictingView(const NonConflictingPreview &preview, const FileSession &file) const

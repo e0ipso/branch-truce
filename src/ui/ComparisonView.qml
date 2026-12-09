@@ -1,6 +1,6 @@
 // The comparison of one file: the reading controls, the source and result panes with the
-// connector bands between them, hover choices over the source panes, and the
-// earlier version below.
+// connector bands between them, each conflict's actions on the result, the source range
+// menus, and the earlier version below.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -28,9 +28,9 @@ ColumnLayout {
     property bool showMarkers: false
     // Asks for showMarkers, because something the user asked for is on a folded line.
     signal markersRevealed()
-    // Enables the source hover choices and the result's Take both menus.
+    // Enables the conflicts' Result actions and the source range menus.
     property bool showChoices: true
-    // A choice of action for a source scope; the owner previews it when it needs confirming.
+    // A choice of action for a scope; the owner previews it when it needs confirming.
     signal choiceChosen(target: string, action: int)
     readonly property bool choosing: !!file.canEdit && !inputMethodComposing
     readonly property ComparisonPresentation presentation: file.comparison
@@ -176,6 +176,24 @@ ColumnLayout {
         }
         panesByRole.place("result", 1)
     }
+    // Edit's preview resolved to this UTF-16 offset of the result: put the cursor
+    // there for manual editing, showing the markers when it lies in a folded block.
+    function editConflictAt(position: int): void {
+        if (position < 0)
+            return
+        if (resultPane.blocks.hiddenAt(position)) {
+            markersRevealed()
+            Qt.callLater(placeEditCursor, position)
+        } else {
+            placeEditCursor(position)
+        }
+    }
+    function placeEditCursor(position: int): void {
+        const editor = resultPane.editor
+        editor.forceActiveFocus(Qt.OtherFocusReason)
+        editor.cursorPosition = Math.min(position, editor.length)
+        panesByRole.follow("result")
+    }
     function followNavigation(): void {
         const target = navigator.target
         if (presentation.accepts(target) && target.scope === "result") {
@@ -269,7 +287,6 @@ ColumnLayout {
         }
         SplitView.minimumWidth: Kirigami.Units.gridUnit * 8
         SplitView.preferredWidth: panes.defaultPaneWidth
-        choiceEdge: leftSide ? "right" : "left"
         source: leftSide ? comparison.file.stage2 : comparison.file.stage3
         versionName: source.commitId === (leftSide ? comparison.loader.stage2CommitId : comparison.loader.stage3CommitId)
             ? (leftSide ? comparison.loader.stage2Name : comparison.loader.stage3Name) : ""
@@ -284,7 +301,7 @@ ColumnLayout {
         onScrolled: byUser => panesByRole.paneScrolled(paneName, byUser)
         onEditorCompleted: comparison.editorAdapter.attachSource(sourcePane.editor)
     }
-    // Source choices overlay the viewports without reserving pane space.
+    // The source range menus reserve no pane space.
     Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -321,7 +338,7 @@ ColumnLayout {
                 currentConflictRanges: comparison.currentConflictRanges("result")
                 fold: comparison.markerFold
                 decisions: comparison.resultSections.decisions
-                combinations: comparison.showChoices ? comparison.resultSections.combinations : ({})
+                actions: comparison.showChoices ? comparison.resultSections.actions || ({}) : ({})
                 choosing: comparison.choosing
                 onChoiceChosen: (target, action) => comparison.choiceChosen(target, action)
                 onChoiceFocused: (target, active) => comparison.setFocus(target, active)
@@ -342,22 +359,20 @@ ColumnLayout {
             ChoiceLane {
                 id: leftChoices
                 pane: leftPane
+                presentation: comparison.presentation
                 rows: comparison.presentation.leftRows
                 rowModel: comparison.presentation.leftRowModel
-                rowHeight: comparison.rowHeight
                 choosing: comparison.choosing
-                onHovered: target => comparison.setHover("stage2Choice", target ? comparison.presentation.choiceTarget(target) : null)
                 onFocused: (target, active) => comparison.setFocus(target, active)
                 onChosen: (target, action) => comparison.choiceChosen(target, action)
             }
             ChoiceLane {
                 id: rightChoices
                 pane: rightPane
+                presentation: comparison.presentation
                 rows: comparison.presentation.rightRows
                 rowModel: comparison.presentation.rightRowModel
-                rowHeight: comparison.rowHeight
                 choosing: comparison.choosing
-                onHovered: target => comparison.setHover("stage3Choice", target ? comparison.presentation.choiceTarget(target) : null)
                 onFocused: (target, active) => comparison.setFocus(target, active)
                 onChosen: (target, action) => comparison.choiceChosen(target, action)
             }

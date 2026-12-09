@@ -52,7 +52,7 @@ int main(int argc, char **argv)
         CHECK(p.targetAt("result", 7).value("contributionId") == "detached");
         CHECK(p.choiceTarget("missing").isEmpty());
     });
-    suite.run("result sections retain one-sided mappings, decisions and folded combination labels", [] {
+    suite.run("result sections retain one-sided mappings, decisions and each conflict's actions", [] {
         ComparisonPresentation p;
         auto d = data();
         d.contributions[2].mapped = false;
@@ -63,9 +63,16 @@ int main(int argc, char **argv)
                         {"sections", QStringList{"section"}},
                         {"markerLines", QVariantList{QVariantMap{{"line", 1}}, QVariantMap{{"line", 5}}}}}};
         p.publish(d);
-        CHECK(p.resultSections(false).value("combinations").toMap().value("1").toList()[0].toMap().value("label")
-              == "left and right");
-        CHECK(p.resultSections(true).value("combinations").toMap().isEmpty());
+        // The four actions sit on the opening marker line, folded or shown.
+        const auto actions = p.resultSections(false).value("actions").toMap();
+        CHECK(actions.keys() == QStringList{"1"} && actions.value("1").toList().size() == 1);
+        const auto conflict = actions.value("1").toList()[0].toMap();
+        CHECK(conflict.value("section") == "section" && conflict.value("label") == "left and right");
+        CHECK(conflict.value("left") == "left" && conflict.value("right") == "right");
+        CHECK(conflict.value("useLeft").toBool() && conflict.value("useRight").toBool());
+        CHECK(conflict.value("both").toBool() && conflict.value("edit") == "left");
+        CHECK(p.conflicts().value("section") == conflict);
+        CHECK(p.resultSections(true).value("actions") == actions);
         d.contributions[2].state = "accepted";
         d.contributions[1].state = "ignored";
         p.publish(d);

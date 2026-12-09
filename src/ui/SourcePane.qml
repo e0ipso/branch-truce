@@ -1,6 +1,6 @@
 // One captured source as a read-only pane: its identity header above the text, with line
-// numbers, diff colours and whitespace markers. ChoiceLane overlays the full-width text
-// viewport; source choices never reserve a separate column.
+// numbers, diff colours and whitespace markers. Its range choices are in its context menu
+// (ChoiceLane); source panes never reserve a column or show choice buttons.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -28,14 +28,11 @@ ColumnLayout {
     property alias viewport: sourceViewport
     property alias blocks: sourceBlocks
     readonly property int hoveredLine: textHover.line
-    readonly property real verticalScrollBarWidth: sourceBar.visible ? sourceBar.width : 0
     property EditActions edits: null
     // A comparison pane overrides this method to offer its source-range menu.
     function openChoicesAt(line: int, x: real, y: real): bool {
         return false
     }
-    // The edge that faces the result, "left" or "right", for hover overlays.
-    property string choiceEdge: ""
     // Full identities remain available in the tooltips and accessibility descriptions.
     readonly property string commitId: sourcePane.source.commitId || ""
     readonly property string fullIdentity: qsTr("Verified commit: %1\nCaptured blob: %2")

@@ -230,28 +230,6 @@ inline void hoverAndClickItem(QQuickWindow *window, QQuickItem *target)
     clickItem(window, ready);
 }
 
-inline bool painted(QQuickItem *item)
-{
-    for (auto *ancestor = item; ancestor; ancestor = ancestor->parentItem())
-        if (!ancestor->isVisible() || ancestor->opacity() <= 0) return false;
-    return item != nullptr;
-}
-
-// Source choices reveal through a real pointer move, before any click is allowed.
-inline QQuickItem *hoverChoiceControl(QQuickWindow *window, QQuickItem *root, const QString &name)
-{
-    auto *target = reachableButton(window, root, name);
-    if (!target) return nullptr;
-    QTest::mouseMove(window, target->mapToScene(QPointF(target->width() / 2, target->height() / 2)).toPoint());
-    return waitForStable(
-        window, name.toStdString() + " after hover",
-        [&] {
-            auto *candidate = reachableButton(window, root, name);
-            return painted(candidate) ? candidate : nullptr;
-        },
-        60);
-}
-
 // Open a range menu at the requested real source line, including decided ranges
 // and later-line scopes that have no permanent gutter button.
 inline void sourceLineMenu(QQuickWindow *window, QQuickItem *editor, QQuickItem *viewport, int line, int key = 0)

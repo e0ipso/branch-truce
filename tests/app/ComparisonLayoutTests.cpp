@@ -26,19 +26,32 @@ using test_support::visualLines;
 using namespace comparison_scene;
 
 namespace {
+// The context menu of a source range. A Repeater row can belong to a separate
+// QObject tree while it is in the window's visual tree, so search the lanes' rows.
+QObject *rangeMenu(Fixture &fixture, const QString &name)
+{
+    for (auto *lane : fixture.item("scopedChoices")->childItems())
+        for (auto *row : lane->childItems())
+            if (auto *menu = row->findChild<QObject *>(name, Qt::FindDirectChildrenOnly)) return menu;
+    return nullptr;
+}
+
 void addNativeLayoutCases(Group &scenes)
 {
-    scenes.run("unchanged comparison rows retain the real source control and keyboard focus", [] {
+    scenes.run("unchanged comparison rows retain the source range menu and the focused Result action", [] {
         Application controller(test_support::windowConfig());
         Fixture fixture(controller, test_support::markedFile());
         settlePanes(fixture);
         const auto row = controller.selectedFile()->comparison()->leftRows().first();
-        const auto name = ("choiceAccept-" + row.choice.id).toUtf8();
+        QPointer<QObject> menu = rangeMenu(fixture, "choiceMore-" + row.choice.id);
+        CHECK(menu);
+        const auto name = ("resultUseLeft-" + row.choice.id).toUtf8();
         QPointer<QQuickItem> control = fixture.item(name.constData());
         control->forceActiveFocus(Qt::TabFocusReason);
         CHECK(test_support::requireAccessible(control, name.constData()));
         controller.selectedFile()->sync();
         controller.selectedFile()->sync();
+        CHECK(menu && rangeMenu(fixture, "choiceMore-" + row.choice.id) == menu);
         CHECK(control && fixture.item(name.constData()) == control && control->hasActiveFocus());
         auto *presentation = controller.selectedFile()->comparison();
         const auto stale = presentation->choiceTarget(row.choice.id);
@@ -171,7 +184,7 @@ void addNativeLayoutCases(Group &scenes)
 
 void addSourceChoiceLayoutCases(Group &scenes)
 {
-    scenes.run("source choices overlay full-width panes only on hover or focus", [] {
+    scenes.run("source panes carry no choice buttons and open each range's choices from the text", [] {
         Application controller(test_support::windowConfig());
         Fixture fixture(controller);
         settlePanes(fixture);
@@ -192,74 +205,41 @@ void addSourceChoiceLayoutCases(Group &scenes)
             CHECK(std::abs(viewport->width() - width) < 0.01);
             CHECK(comparison->setProperty("showChoices", true));
         }
-        const auto &choice = test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Section);
-        const auto name = QStringLiteral("choiceAccept-") + QString::fromStdString(choice.source.contributionId);
-        auto *lanes = fixture.item("scopedChoices");
-        auto *button = test_support::reachableButton(fixture.window, lanes, name);
-        CHECK(button);
-        // Repeater rows can belong to a separate QObject tree even while
-        // their buttons are in this window's visual tree. Use the real owner.
-        auto *menu = button->parentItem()->findChild<QObject *>(
-            QString::fromStdString("choiceMore-" + choice.source.contributionId));
-        CHECK(menu);
-        const auto waitOverlay = [&](const char *phase, const std::function<bool()> &ready) {
-            try {
-                settleFor(phase, ready);
-            } catch (const std::exception &error) {
-                auto *row = button->parentItem();
-                auto *pane = fixture.item("stage2Viewport")->parentItem()->parentItem();
-                auto *focus = fixture.window->activeFocusItem();
-                throw std::runtime_error(std::string(error.what()) + "; sourceHoveredLine="
-                                         + std::to_string(pane->property("hoveredLine").toInt())
-                                         + " rowHovered=" + std::to_string(row->property("rowHovered").toBool())
-                                         + " revealed=" + std::to_string(row->property("revealed").toBool())
-                                         + " choiceFocused=" + std::to_string(row->property("choiceFocused").toBool())
-                                         + " activeFocus=" + (focus ? focus->objectName().toStdString() : "none"));
-            }
+        const auto &section = test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Section);
+        const auto &line = test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Line);
+        CHECK(line.section == section.section);
+        const auto id = QString::fromStdString(section.source.contributionId);
+        const auto &contributions = controller.selectedFile()->comparison()->contributions();
+        const auto range = std::find_if(contributions.cbegin(), contributions.cend(),
+                                        [&](const auto &contribution) { return contribution.id == id; });
+        CHECK(range != contributions.cend());
+        // Hovering a range highlights it and reveals no Accept or Ignore button.
+        auto *editor = fixture.item("stage2Text");
+        QTest::mouseMove(fixture.window, sceneRectangle(editor, range->sourceUtf16Begin).center().toPoint());
+        test_support::waitForFrames(fixture.window, "the hovered source range is drawn");
+        int sourceButtons = 0;
+        const std::function<void(QQuickItem *)> visit = [&](QQuickItem *item) {
+            const auto name = item->objectName();
+            sourceButtons += name.startsWith(QStringLiteral("choiceAccept-"))
+                || name.startsWith(QStringLiteral("choiceIgnore-")) || name.startsWith(QStringLiteral("choiceMenu-"));
+            for (auto *child : item->childItems()) visit(child);
         };
-        QTest::mouseMove(fixture.window, QPoint(5, 5));
-        fixture.item("resultText")->forceActiveFocus();
-        waitOverlay("source overlay idle before touch", [&] { return !test_support::painted(button); });
-        const auto center = QPointF(button->width() / 2, button->height() / 2);
-        CHECK(!button->contains(center));
-        static auto *touch = QTest::createTouchDevice();
-        const auto point = button->mapToScene(center).toPoint();
-        QTest::touchEvent(fixture.window, touch).press(0, point, fixture.window);
-        QTest::touchEvent(fixture.window, touch).release(0, point, fixture.window);
-        checkUnchanged(fixture, *controller.selectedFile(), before);
-        CHECK(!menu->property("visible").toBool());
-        // Hover the code away from the buttons. The same source observer
-        // must reveal the overlay and retain source/counterpart highlighting.
-        auto *viewport = fixture.item("stage2Viewport");
-        const auto rowY = button->mapToItem(viewport, center).y();
-        QTest::mouseMove(fixture.window, viewport->mapToScene(QPointF(viewport->width() / 2, rowY)).toPoint());
-        waitOverlay("source code hover reveals its overlay", [&] {
-            auto *row = button->parentItem();
-            auto *pane = viewport->parentItem()->parentItem();
-            return pane->property("hoveredLine").toInt() == row->property("modelData").value<ComparisonRow>().line
-                && row->property("rowHovered").toBool() && test_support::painted(button);
-        });
-        CHECK(test_support::hoverChoiceControl(fixture.window, lanes, name) == button);
-        CHECK(test_support::painted(button));
-        CHECK(button->contains(center));
-        auto *bar = fixture.item("stage2VerticalScrollBar");
-        if (bar->isVisible())
-            CHECK(button->mapRectToScene(button->boundingRect()).right()
-                  <= bar->mapRectToScene(bar->boundingRect()).left());
-        QTest::mouseMove(fixture.window, QPoint(5, 5));
-        waitOverlay("source overlay hidden after leaving hover", [&] { return !test_support::painted(button); });
-        // Traverse the real native Tab chain; opacity must not remove the target.
-        auto *previous = button->nextItemInFocusChain(false);
-        CHECK(previous && previous != button);
-        CHECK(previous != fixture.item("resultText"));
-        previous->forceActiveFocus(Qt::TabFocusReason);
-        QTest::keyClick(fixture.window, Qt::Key_Tab);
-        waitOverlay("source overlay reached by native Tab", [&] { return button->hasActiveFocus(); });
-        CHECK(test_support::painted(button));
-        QTest::keyClick(fixture.window, Qt::Key_Menu);
-        waitOverlay("source overlay keyboard menu opened", [&] { return menu->property("visible").toBool(); });
-        CHECK(test_support::painted(button));
+        visit(fixture.window->contentItem());
+        CHECK_EQ(sourceButtons, 0);
+        // The keyboard menu gesture on the range's line opens its menu: the line's Accept and
+        // Ignore, then the conflict's actions.
+        auto *menu = rangeMenu(fixture, QStringLiteral("choiceMore-") + id);
+        CHECK(menu);
+        test_support::sourceLineMenu(fixture.window, editor, fixture.item("stage2Viewport"), range->sourceLineBegin,
+                                     Qt::Key_Menu);
+        settleFor("the source range menu opened", [&] { return menu->property("visible").toBool(); });
+        const auto lineId = QString::fromStdString(line.source.contributionId);
+        for (const auto &entry : {QStringLiteral("choiceAccept-") + lineId, QStringLiteral("choiceIgnore-") + lineId,
+                                  QStringLiteral("choiceUseLeft-") + id, QStringLiteral("choiceBothLeftFirst-") + id,
+                                  QStringLiteral("choiceBothRightFirst-") + id, QStringLiteral("choiceEdit-") + id})
+            CHECK(test_support::waitForLayout(fixture.window, entry, 60));
         QTest::keyClick(fixture.window, Qt::Key_Escape);
+        settleFor("the source range menu closed", [&] { return !menu->property("visible").toBool(); });
         checkUnchanged(fixture, *controller.selectedFile(), before);
     });
     scenes.run("pane headers do not rearrange recursively", [] {
@@ -424,13 +404,13 @@ void addWholeFileCases(Group &scenes)
         key(fixture, Qt::Key_Z, Qt::ControlModifier);
         CHECK(fixture.text() == manualText && fixture.file().current().draft == manual.draft);
 
-        // Resolve just the second conflict through its source range menu.
+        // Resolve just the second conflict with Use left from its source range menu.
         const auto &contributions = comparison->contributions();
         const auto range = std::find_if(contributions.cbegin(), contributions.cend(), [&](const auto &region) {
             return region.section == sections[1] && region.side == "stage2" && region.scope == "section";
         });
         CHECK(range != contributions.cend());
-        const auto entryName = QStringLiteral("choiceResolve-") + range->id;
+        const auto entryName = QStringLiteral("choiceUseLeft-") + range->id;
         test_support::sourceLineMenu(fixture.window, fixture.item("stage2Text"), fixture.item("stage2Viewport"),
                                      range->sourceLineBegin);
         clickItem(fixture, test_support::waitForLayout(fixture.window, entryName, 60));

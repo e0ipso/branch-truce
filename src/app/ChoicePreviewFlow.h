@@ -36,7 +36,10 @@ public:
     [[nodiscard]] QString previewRequest() const { return QString::number(request_); }
     enum class Scope { Choice, NonConflicting, WholeFile };
     Q_ENUM(Scope)
-    enum class Action { Accept, Ignore, ResolveUsingSide, CombineLeftFirst, CombineRightFirst };
+    // A conflict's Result actions: Use left or Use right (ResolveUsingSide on
+    // that side's scope), Both (a combination order) and Edit. Accept and
+    // Ignore are the line choices of the source context menus.
+    enum class Action { Accept, Ignore, ResolveUsingSide, CombineLeftFirst, CombineRightFirst, Edit };
     Q_ENUM(Action)
     enum class NonConflicting { LeftChanges, RightChanges, BothChanges };
     Q_ENUM(NonConflicting)

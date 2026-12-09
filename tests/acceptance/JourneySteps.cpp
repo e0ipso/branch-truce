@@ -28,18 +28,6 @@ using test_support::settleFor;
 namespace journey {
 namespace {
 
-// The section owns all of its precise lines, including lines after its first row.
-QString rowOwner(Scene &scene, const Region &region)
-{
-    if (region.scope == QStringLiteral("section")) return region.id;
-    for (const auto &other : scene.regions()) {
-        if (other.scope == QStringLiteral("section") && other.side == region.side && other.section == region.section
-            && other.source.lineBegin <= region.source.lineBegin && other.source.lineEnd >= region.source.lineEnd)
-            return other.id;
-    }
-    return region.id;
-}
-
 // The source pane's state and every visible control, for a choice entry that did not appear.
 std::string choiceMenuState(Scene &scene, const std::string &side)
 {
@@ -136,19 +124,11 @@ QString utf8(const QByteArray &bytes) { return QString::fromUtf8(bytes); }
 
 void clickChoice(Scene &scene, const QString &label, const char *kind, int menuKey)
 {
-    // Accept and Ignore of the scope that owns a range are buttons on its first row; every other
-    // choice is an entry of the row's context menu, choiceMore-<owner ID>, opened with the
-    // requested source line's public context-menu gesture.
-    auto *lanes = scene.item("scopedChoices");
+    // Source panes carry no choice buttons. Every source choice is an entry of the range's context
+    // menu, choice<kind>-<target ID>, opened with the requested source line's public context-menu
+    // gesture.
     const auto region = scene.regionFor(label);
-    const auto owner = rowOwner(scene, region);
     const auto name = QStringLiteral("choice") + QLatin1String(kind) + QLatin1Char('-') + region.id;
-    const bool onRow = region.scope == QStringLiteral("section") && owner == region.id
-        && (qstrcmp(kind, "Accept") == 0 || qstrcmp(kind, "Ignore") == 0);
-    if (auto *target = onRow ? test_support::hoverChoiceControl(scene.window(), lanes, name) : nullptr) {
-        test_support::clickItem(scene.window(), target);
-        return;
-    }
     const auto side = region.side.toStdString();
     test_support::sourceLineMenu(scene.window(), scene.item((side + "Text").c_str()),
                                  scene.item((side + "Viewport").c_str()), region.source.lineBegin, menuKey);
