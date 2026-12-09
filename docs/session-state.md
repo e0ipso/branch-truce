@@ -113,13 +113,18 @@ blockers and settled fact built on it, count Git's conflicts only. Confirmed und
 visible as decisions; they stop blocking finish for that reviewed revision.
 `FileSession::conflictCount` is the one count of unresolved conflicts that the
 file row, its chip and summary and the conflict stepper show. Each marker block
-in the current result is one conflict. Outside those blocks, a launch block
-whose markers were edited away, fully or in part, counts once while any of its
-stray marker lines or undecided decisions remain. A stray marker line belongs to
-the launch block whose sections' mapped result text holds it or touches it,
-directly or through other stray marker lines in marker order; any other stray
-marker line counts on its own. In a result without markers each conflict
-section with an undecided decision counts on its own. A conflict
+in the current result that holds a choice section is one conflict. A marker
+block that holds no section, such as one the scan joins from the begin and
+separator lines of one conflict and the end line of the next, counts as stray
+marker lines. Outside the section-holding blocks, a launch block whose markers
+were edited away, fully or in part, counts once while any of its stray marker
+lines or undecided decisions remain. A stray marker line belongs to the launch
+block whose sections' mapped result text holds it or touches it, directly or
+through other stray marker lines in marker order; any other stray marker line
+counts on its own, except that the unowned lines of one block count once
+together, so a block that no launch block explains is still one conflict. In a
+result without markers each conflict section with an undecided decision counts
+on its own. A conflict
 whose result text cannot be mapped still counts, and so does an undecided
 decision that a recovered draft kept for no section. The count is zero exactly
 when no marker remains and the undecided count is zero, so it never disagrees

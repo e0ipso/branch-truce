@@ -181,7 +181,8 @@ std::optional<std::size_t> capturedMarkerSize(const FileSnapshots *snapshots)
                                          : conflictMarkerSize(attribute->second);
 }
 
-// The launch block each orphan marker line came from, if any. `extents` holds
+// The launch block each orphan marker line came from, if any. A line of a
+// block that holds no section counts as an orphan line here. `extents` holds
 // the mapped result text of each launch block's sections. A block owns the
 // orphan lines inside that text, and the ones that touch its edges directly or
 // through other orphan lines in Git's marker order, so the begin and separator
@@ -216,6 +217,36 @@ std::vector<std::optional<std::size_t>> orphanBlocks(const std::vector<MarkerLin
         }
     }
     return owners;
+}
+
+// The marker lines of a scan that no section-holding block contains, in text
+// order: its orphan lines and the lines of each block that holds no section.
+// `blocks` names the scan block each line came from, if any.
+struct LooseLines {
+    std::vector<MarkerLine> lines;
+    std::vector<std::optional<std::size_t>> blocks;
+};
+
+LooseLines looseLines(const MarkerScan &scan, const std::set<std::size_t> &holding)
+{
+    std::vector<std::pair<MarkerLine, std::optional<std::size_t>>> found;
+    for (const auto &line : scan.orphans) found.emplace_back(line, std::nullopt);
+    for (std::size_t block = 0; block < scan.blocks.size(); ++block) {
+        const auto &range = scan.blocks[block];
+        if (holding.contains(range.begin.bytes.begin)) continue;
+        found.emplace_back(range.begin, block);
+        if (range.base) found.emplace_back(*range.base, block);
+        found.emplace_back(range.separator, block);
+        found.emplace_back(range.end, block);
+    }
+    std::sort(found.begin(), found.end(),
+              [](const auto &left, const auto &right) { return left.first.bytes.begin < right.first.bytes.begin; });
+    LooseLines result;
+    for (auto &[line, block] : found) {
+        result.lines.push_back(line);
+        result.blocks.push_back(block);
+    }
+    return result;
 }
 }
 
@@ -412,14 +443,19 @@ FileSession::Conflicts FileSession::conflicts() const
     if (support_ != Support::Supported) return result;
     const auto &scan = markers();
     auto &regions = result.regions;
-    for (const auto &block : scan.blocks) regions.push_back({block.begin.bytes.begin, block.end.bytes.end});
     DecisionIds open;
     for (const auto &[id, decision] : current().draft.decisions)
         if (decision.value == DecisionValue::Undecided && !mergedDecisions_->contains(id)) open.insert(id);
     // A block in the current result holding a section is already one conflict.
     std::set<std::string, std::less<>> held;
-    if (!scan.blocks.empty() && (!open.empty() || !scan.orphans.empty()))
-        for (const auto &section : markerSections()) held.insert(section.sections.begin(), section.sections.end());
+    std::set<std::size_t> holding;
+    if (!scan.blocks.empty())
+        for (const auto &section : markerSections()) {
+            held.insert(section.sections.begin(), section.sections.end());
+            holding.insert(section.block.begin.bytes.begin);
+        }
+    for (const auto &block : scan.blocks)
+        if (holding.contains(block.begin.bytes.begin)) regions.push_back({block.begin.bytes.begin, block.end.bytes.end});
     const auto *mapping = correspondence();
     const auto mapped = [&](const ChoiceTarget &target) -> std::optional<ByteRange> {
         const auto *anchor = mapping ? mapping->anchor(target.source.contributionId) : nullptr;
@@ -440,7 +476,10 @@ FileSession::Conflicts FileSession::conflicts() const
         const SourceAnchor *scope = nullptr;
     };
     std::map<std::pair<std::optional<std::size_t>, std::string>, Place> places;
-    if (!scan.orphans.empty()) {
+    // A block holding no section, such as one joined from the markers of two
+    // launch blocks, splits into marker lines that join the orphan lines.
+    const auto loose = looseLines(scan, holding);
+    if (!loose.lines.empty()) {
         // Where the sections of each launch block without a current block are.
         std::map<std::size_t, ByteRange> extents;
         for (const auto &target : choices()) {
@@ -451,13 +490,28 @@ FileSession::Conflicts FileSession::conflicts() const
             if (const auto [extent, added] = extents.try_emplace(block->second, *range); !added)
                 extent->second = hull(extent->second, *range);
         }
-        // An orphan line with no launch block is a conflict of its own.
-        const auto owners = orphanBlocks(scan.orphans, extents);
+        // An orphan line with no launch block is a conflict of its own. The
+        // lines of a block holding no section that no launch block owns are
+        // one conflict together, the whole block when it has no owned line.
+        const auto owners = orphanBlocks(loose.lines, extents);
+        std::vector<std::optional<ByteRange>> rest(scan.blocks.size());
+        std::vector<bool> claimed(scan.blocks.size(), false);
         for (std::size_t i = 0; i < owners.size(); ++i) {
-            if (owners[i])
-                widen(places[{owners[i], std::string{}}].range, scan.orphans[i].bytes);
-            else
-                regions.push_back(scan.orphans[i].bytes);
+            const auto &bytes = loose.lines[i].bytes;
+            const auto from = loose.blocks[i];
+            if (owners[i]) {
+                widen(places[{owners[i], std::string{}}].range, bytes);
+                if (from) claimed[*from] = true;
+            } else if (from) {
+                widen(rest[*from], bytes);
+            } else {
+                regions.push_back(bytes);
+            }
+        }
+        for (std::size_t block = 0; block < scan.blocks.size(); ++block) {
+            if (!rest[block]) continue;
+            const auto &range = scan.blocks[block];
+            regions.push_back(claimed[block] ? *rest[block] : ByteRange{range.begin.bytes.begin, range.end.bytes.end});
         }
     }
     if (!open.empty()) {
