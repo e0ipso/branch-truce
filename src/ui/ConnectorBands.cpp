@@ -37,12 +37,15 @@ void ConnectorBands::setResultBlocks(TextBlocks *blocks)
     update();
     Q_EMIT inputsChanged();
 }
-QVariantMap ConnectorBands::bandForLine(int line, bool result) const
+QVariantMap ConnectorBands::bandForLine(int line, bool result) const { return bandOnLine(line, result, true); }
+QVariantMap ConnectorBands::bandHolding(int line, bool result) const { return bandOnLine(line, result, false); }
+QVariantMap ConnectorBands::bandOnLine(int line, bool result, bool emptyRanges) const
 {
     for (const auto &value : bands_) {
         const auto band = value.toMap();
         const int begin = number(band, result ? "resultBegin" : "sourceBegin");
         const int end = number(band, result ? "resultEnd" : "sourceEnd");
+        if (begin == end && !emptyRanges) continue;
         if (line >= begin && line < std::max(begin + 1, end)) return band;
     }
     return {};

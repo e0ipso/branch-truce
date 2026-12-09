@@ -83,7 +83,10 @@ public:
     TextBlocks *resultBlocks() const { return resultBlocks_; }
     void setSourceBlocks(TextBlocks *blocks);
     void setResultBlocks(TextBlocks *blocks);
+    // The band on line, or {}. A band empty on that side matches the line after its rule.
     Q_INVOKABLE QVariantMap bandForLine(int line, bool result) const;
+    // The band that holds line on that side, or {}. A band empty on that side holds no line.
+    Q_INVOKABLE QVariantMap bandHolding(int line, bool result) const;
     Q_INVOKABLE QVariantMap bandAt(qreal x, qreal y, qreal width, bool leftSide) const;
     QVariantList bands() const { return bands_; }
     QVariantList visibleBands() const { return visibleBands_; }
@@ -94,6 +97,7 @@ Q_SIGNALS:
 private:
     void update();
     QVariantList projectBands() const;
+    QVariantMap bandOnLine(int line, bool result, bool emptyRanges) const;
     QVariantList projectPassages(const QMap<int, QString> &lines) const;
     void appendBand(const QVariantMap &passage, const QVariantMap &rows, const QMap<int, QString> &lines,
                     const QMap<int, QString> &boundaries, QVariantList &all, QMap<int, int> &folded) const;

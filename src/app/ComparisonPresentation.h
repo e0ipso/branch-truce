@@ -137,7 +137,12 @@ public:
     QString generation() const { return QString::number(generation_); }
     QVariantMap conflicts() const { return conflicts_; }
     Q_INVOKABLE QVariantMap choiceTarget(const QString &id) const;
+    // The decoration target of the range on line, or {}. An empty range (a deletion)
+    // matches the line after its rule, for callers that have only a line.
     Q_INVOKABLE QVariantMap targetAt(const QString &side, int line) const;
+    // The decoration target of the range that holds line, or {}. An empty range holds
+    // no line; a pointer reaches it from its rule instead.
+    Q_INVOKABLE QVariantMap targetHolding(const QString &side, int line) const;
     // Each pane's ranges are lists of one-based, end-exclusive pairs.
     Q_INVOKABLE QVariantMap activeConflict(int line, const QString &generation, bool markersShown = false) const;
     // decisions: each decided section by its first Result row, as {state,
@@ -165,6 +170,7 @@ private:
         bool sharesMarkerBlock = false;
     };
     [[nodiscard]] QVariantMap conflictView(const Section &section) const;
+    [[nodiscard]] QVariantMap targetOnLine(const QString &side, int line, bool emptyRanges) const;
     Data data_;
     quint64 generation_ = 0;
     QHash<QString, ComparisonContribution> byId_;

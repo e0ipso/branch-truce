@@ -201,11 +201,20 @@ QVariantMap ComparisonPresentation::choiceTarget(const QString &id) const
 }
 QVariantMap ComparisonPresentation::targetAt(const QString &side, int line) const
 {
+    return targetOnLine(side, line, true);
+}
+QVariantMap ComparisonPresentation::targetHolding(const QString &side, int line) const
+{
+    return targetOnLine(side, line, false);
+}
+QVariantMap ComparisonPresentation::targetOnLine(const QString &side, int line, bool emptyRanges) const
+{
     for (const auto &c : data_.contributions) {
         const bool result = side == QLatin1String("result");
         if (result ? !c.mapped : c.side != side) continue;
         const int begin = result ? c.resultLineBegin : c.sourceLineBegin;
         const int end = result ? c.resultLineEnd : c.sourceLineEnd;
+        if (begin == end && !emptyRanges) continue;
         if (line >= begin && line < std::max(begin + 1, end)) return choiceTarget(c.id);
     }
     return {};

@@ -23,6 +23,19 @@ Item {
     signal focused(target: string, active: bool)
     // How far, in either direction, a pointer may be from a boundary rule and still reach it.
     readonly property real ruleTolerance: Kirigami.Units.smallSpacing
+    // Whether a pointer at document y reaches the boundary rule at line.
+    function onRule(line: int, y: real): bool {
+        return Math.abs(y - pane.blocks.yAtLine(line)) <= ruleTolerance
+    }
+    // The index in rows of the empty range whose rule a pointer at document y reaches, or -1.
+    // Hover resolves through this too, so it reaches the range that the menu opens.
+    function ruleAt(y: real): int {
+        for (let i = 0; i < rows.length; ++i) {
+            if (rows[i].line === rows[i].end && onRule(rows[i].line, y))
+                return i
+        }
+        return -1
+    }
     // The index in rows of the range a menu request reaches, or -1. A pointer request
     // gives {y}, its document y in the source text; a keyboard request gives {position},
     // the cursor's character position. A pointer within ruleTolerance of an empty range's
@@ -32,13 +45,9 @@ Item {
         const blocks = pane.blocks
         const pointer = request.y !== undefined
         const line = pointer ? Math.floor(blocks.lineAtY(request.y)) : blocks.lineAt(request.position)
-        if (pointer) {
-            for (let i = 0; i < rows.length; ++i) {
-                if (rows[i].line === rows[i].end
-                        && Math.abs(request.y - blocks.yAtLine(rows[i].line)) <= ruleTolerance)
-                    return i
-            }
-        }
+        const rule = pointer ? ruleAt(request.y) : -1
+        if (rule >= 0)
+            return rule
         for (let i = 0; i < rows.length; ++i) {
             if (rows[i].line < rows[i].end && line >= rows[i].line && line < rows[i].end)
                 return i

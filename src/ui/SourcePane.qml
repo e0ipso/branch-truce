@@ -47,7 +47,9 @@ ColumnLayout {
         : (sourcePane.source.label || qsTr("Source identity unavailable"))
     // byUser is set while the user scrolls the pane: dragging, flicking or the wheel, its
     // scroll bar, or keyboard focus in its text.
-    signal lineHovered(int line)
+    // The hovered line, or -1 when the pointer leaves, and the pointer's document y in the
+    // text, as in openChoicesAt's pointer request, so an empty range's rule can be reached.
+    signal lineHovered(int line, real y)
     signal scrolled(bool byUser)
     signal editorCompleted()
     PaneHeader {
@@ -115,7 +117,7 @@ ColumnLayout {
                 function updateLine(): void {
                     const y = point.position.y + sourceViewport.contentY - sourceText.y - sourceText.topPadding
                     line = hovered ? Math.floor(sourceBlocks.lineAtY(y)) : -1
-                    sourcePane.lineHovered(line)
+                    sourcePane.lineHovered(line, y)
                 }
                 onHoveredChanged: updateLine()
                 onPointChanged: if (hovered) updateLine()

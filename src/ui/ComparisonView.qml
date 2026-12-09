@@ -91,6 +91,26 @@ ColumnLayout {
         }
         return null
     }
+    // The hover target of a source pane's pointer at line and document y. It reaches an
+    // empty range (a deletion) from its rule, through the hit zone the range menu uses,
+    // and a line reaches only a range that holds it, never the deletion before it.
+    function sourceTargetAt(lane: ChoiceLane, projection: ConnectorBands, line: int, y: real): var {
+        const side = lane.pane.paneName
+        const rule = lane.ruleAt(y)
+        if (rule >= 0)
+            return presentation.choiceTarget(lane.rows[rule].choice.id)
+        const bands = projection.bands
+        for (let i = 0; i < bands.length; ++i) {
+            const band = bands[i]
+            if (band.sourceBegin === band.sourceEnd && lane.onRule(band.sourceBegin, y))
+                return bandTarget(side, band)
+        }
+        const target = presentation.targetHolding(side, line)
+        if (target.scope)
+            return target
+        const held = projection.bandHolding(line, false)
+        return held.kind ? bandTarget(side, held) : null
+    }
     function editorNamed(name: string): TextArea {
         return panesByRole.editor(name) as TextArea
     }
@@ -297,7 +317,8 @@ ColumnLayout {
         wrapLines: comparison.wrapLines
         showWhitespace: comparison.showWhitespace
         minimumTextHeight: comparison.paneMinimumHeight(comparison.minimumPaneLines)
-        onLineHovered: line => comparison.setHover(paneName, line > 0 ? comparison.targetAt(paneName, line) : null)
+        onLineHovered: (line, y) => comparison.setHover(paneName,
+            line > 0 ? comparison.sourceTargetAt(choices, leftSide ? leftBands : rightBands, line, y) : null)
         onScrolled: byUser => panesByRole.paneScrolled(paneName, byUser)
         onEditorCompleted: comparison.editorAdapter.attachSource(sourcePane.editor)
     }
