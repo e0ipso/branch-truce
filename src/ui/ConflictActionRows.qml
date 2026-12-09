@@ -24,6 +24,9 @@ Item {
     signal focused(target: string, active: bool)
     // Counts the row slots made, so a binding on widthAt sees slots made after it.
     property int slotsMade: 0
+    readonly property real trailingEdge: actionRows.gutter.viewport.contentX
+        + actionRows.gutter.viewport.width - actionRows.trailingInset - Kirigami.Units.smallSpacing
+    readonly property real leadingEdge: actionRows.gutter.x + actionRows.gutter.width
     z: 2
 
     // The width of the actions on the gutter's row slot index, or 0 when that row has none.
@@ -46,13 +49,10 @@ Item {
                 readonly property var modelData: actionRows.gutter.rows[index] || actionRows.gutter.noRow
                 readonly property int line: modelData.number
                 readonly property var conflicts: actionRows.actions[line] || []
-                readonly property real trailingEdge: actionRows.gutter.viewport.contentX
-                    + actionRows.gutter.viewport.width - actionRows.trailingInset - Kirigami.Units.smallSpacing
-                readonly property real leadingEdge: actionRows.gutter.x + actionRows.gutter.width
                 active: conflicts.length > 0
                 visible: active
                 y: modelData.top
-                x: Math.max(leadingEdge, trailingEdge - width)
+                x: Math.max(actionRows.leadingEdge, actionRows.trailingEdge - width)
                 sourceComponent: Row {
                     id: row
                     // The width of every conflict's actions with their text, with the gaps between.
@@ -71,7 +71,7 @@ Item {
                             required property var modelData
                             conflict: modelData
                             rowHeight: slot.modelData.height
-                            compact: row.wideWidth > slot.trailingEdge - slot.leadingEdge
+                            compact: row.wideWidth > actionRows.trailingEdge - actionRows.leadingEdge
                             choosing: actionRows.choosing
                             onChosen: (target, action) => actionRows.chosen(target, action)
                             onFocused: (target, active) => actionRows.focused(target, active)

@@ -53,6 +53,10 @@ Item {
         }
     }
 
+    readonly property real trailingEdge: bands.gutter.viewport.contentX
+        + bands.gutter.viewport.width - bands.trailingInset - Kirigami.Units.smallSpacing
+    readonly property real leadingEdge: bands.gutter.x + bands.gutter.width
+
     Item {
         objectName: bands.objectName + "Rows"
         anchors.fill: parent
@@ -69,14 +73,11 @@ Item {
                     const taken = bands.actionRows ? bands.actionRows.widthAt(index) : 0
                     return taken > 0 ? taken + Kirigami.Units.largeSpacing : 0
                 }
-                readonly property real trailingEdge: bands.gutter.viewport.contentX
-                    + bands.gutter.viewport.width - bands.trailingInset - Kirigami.Units.smallSpacing
-                readonly property real leadingEdge: bands.gutter.x + bands.gutter.width
                 // The width of the band with its shortest label; the band sets it.
                 property real minimumWidth: 0
                 // Whether the band moves under the row because it does not fit before its actions.
                 readonly property bool under: actionsWidth > 0
-                    && trailingEdge - actionsWidth - leadingEdge < minimumWidth
+                    && bands.trailingEdge - actionsWidth - bands.leadingEdge < minimumWidth
                 // The top of the band's row: its own row, or when it moves under, the first row
                 // under its own with no open actions and no band, so that it covers neither, or
                 // the row after the last one.
@@ -95,27 +96,23 @@ Item {
                 // The actions the band keeps clear of on its own row.
                 readonly property real besideWidth: under ? 0 : actionsWidth
                 // The width the band can take between the gutter and any open actions.
-                readonly property real room: trailingEdge - besideWidth - leadingEdge
+                readonly property real room: bands.trailingEdge - besideWidth - bands.leadingEdge
                 active: !!decision && !!decision.outcome
                 visible: active
                 y: bandTop
-                x: Math.max(leadingEdge, trailingEdge - besideWidth - width)
+                x: Math.max(bands.leadingEdge, bands.trailingEdge - besideWidth - width)
                 sourceComponent: Row {
                     id: band
                     readonly property var decision: slot.decision
                     readonly property string section: decision.section || ""
                     readonly property string label: bands.outcomeLabel(decision)
                     readonly property real rowHeight: slot.modelData.height
-                    // The width of the controls after the label, with the gaps before them.
-                    readonly property real controlsWidth: {
-                        let taken = 0
-                        for (const control of [change, changeActions, undo])
-                            if (control.visible) taken += control.width + band.spacing
-                        return taken
-                    }
                     // The width of Change and Undo, with the gaps before them.
                     readonly property real buttonsWidth: (change.visible ? change.width + band.spacing : 0)
                         + (undo.visible ? undo.width + band.spacing : 0)
+                    // The width of the controls after the label, with the gaps before them.
+                    readonly property real controlsWidth: buttonsWidth
+                        + (changeActions.visible ? changeActions.width + band.spacing : 0)
                     // The actions Change shows, and their width with the gap before them, with their
                     // text and with their icons only.
                     readonly property ConflictActions changed: changeActions.visible

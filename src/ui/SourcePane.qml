@@ -29,7 +29,6 @@ ColumnLayout {
     property alias editor: sourceText
     property alias viewport: sourceViewport
     property alias blocks: sourceBlocks
-    readonly property int hoveredLine: textHover.line
     property EditActions edits: null
     // A comparison pane overrides this method to offer its source-range menu. request is
     // {y}, a pointer's document y in the text, or {position}, the keyboard cursor's position.
@@ -113,10 +112,9 @@ ColumnLayout {
             }
             HoverHandler {
                 id: textHover
-                property int line: -1
                 function updateLine(): void {
                     const y = point.position.y + sourceViewport.contentY - sourceText.y - sourceText.topPadding
-                    line = hovered ? Math.floor(sourceBlocks.lineAtY(y)) : -1
+                    const line = hovered ? Math.floor(sourceBlocks.lineAtY(y)) : -1
                     sourcePane.lineHovered(line, y)
                 }
                 onHoveredChanged: updateLine()

@@ -80,7 +80,9 @@ struct SectionPlacement {
 // the marker lines and the other regions holds one side's text. A side whose
 // identical lines leave anchors ambiguous in the whole result can still map
 // them there. Only a scan that explains every marker line shows that text.
-void settleLaunchAnchors(CorrespondenceMap &mapping, std::string_view text, std::size_t markerSize);
+// `scan`, when given, is resultMarkers(text, markerSize, &mapping).
+void settleLaunchAnchors(CorrespondenceMap &mapping, std::string_view text, std::size_t markerSize,
+                         const MarkerScan *scan = nullptr);
 
 // Ties the blocks of one file's results to its choice sections and plans the
 // edits that resolve them. It holds references, so it lives only as long as a

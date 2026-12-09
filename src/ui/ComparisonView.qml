@@ -79,15 +79,13 @@ ColumnLayout {
             side: side, sourceBegin: band.sourceBegin,
             sourceEnd: band.sourceEnd, resultBegin: band.resultBegin, resultEnd: band.resultEnd}
     }
-    function targetAt(side: string, line: int): var {
-        const target = presentation.targetAt(side, line)
+    function resultTargetAt(line: int): var {
+        const target = presentation.targetAt("result", line)
         if (target.scope) return target
-        const sides = side === "result" ? ["stage2", "stage3"] : [side]
-        for (let i = 0; i < sides.length; ++i) {
-            const projection = sides[i] === "stage2" ? leftBands : rightBands
-            const band = projection.bandForLine(line, side === "result")
+        for (const projection of [leftBands, rightBands]) {
+            const band = projection.bandForLine(line, true)
             if (band.kind)
-                return bandTarget(sides[i], band)
+                return bandTarget(projection.side, band)
         }
         return null
     }
@@ -359,7 +357,6 @@ ColumnLayout {
                 currentConflictRanges: comparison.currentConflictRanges("result")
                 fold: comparison.markerFold
                 decisions: comparison.resultSections.decisions
-                actions: comparison.showChoices ? comparison.resultSections.actions || ({}) : ({})
                 conflicts: comparison.resultSections.actions || ({})
                 offerChoices: comparison.showChoices
                 leftName: leftPane.title
@@ -371,7 +368,7 @@ ColumnLayout {
                 wrapLines: comparison.wrapLines
                 showWhitespace: comparison.showWhitespace
                 minimumTextHeight: comparison.paneMinimumHeight(comparison.minimumPaneLines)
-                onLineHovered: line => comparison.setHover("result", line > 0 ? comparison.targetAt("result", line) : null)
+                onLineHovered: line => comparison.setHover("result", line > 0 ? comparison.resultTargetAt(line) : null)
                 onScrolled: byUser => panesByRole.paneScrolled("result", byUser)
             }
             ComparedSource { id: rightPane; paneName: "stage3"; paneRole: qsTr("Right source"); choices: rightChoices }

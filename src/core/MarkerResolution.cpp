@@ -32,13 +32,23 @@ std::optional<ByteRange> addedEnding(const MarkerRange &block, SourceSide side, 
     return ByteRange{region.end - 1, region.end};
 }
 
-// The side regions without the line endings Git added to them.
-std::array<ByteRange, 2> sideRegions(const MarkerRange &block, std::string_view text, const CorrespondenceMap &mapping)
+// The side regions without the line endings Git added to them, and those endings.
+struct BlockSides {
+    std::array<ByteRange, 2> regions;
+    std::array<std::optional<ByteRange>, 2> endings;
+};
+
+BlockSides blockSides(const MarkerRange &block, std::string_view text, const CorrespondenceMap &mapping)
 {
-    std::array<ByteRange, 2> result;
+    BlockSides result;
     for (const auto side : {SourceSide::Stage2, SourceSide::Stage3}) {
-        auto &region = result[sideIndex(side)] = sideRegion(block, side);
-        if (addedEnding(block, side, text, mapping)) --region.end;
+        const auto index = sideIndex(side);
+        auto region = sideRegion(block, side);
+        if (const auto ending = addedEnding(block, side, text, mapping)) {
+            --region.end;
+            result.endings[index] = ending;
+        }
+        result.regions[index] = region;
     }
     return result;
 }
@@ -91,9 +101,8 @@ std::optional<ByteRange> removable(const ResultAnchor *anchor, ByteRange region)
 
 // The section whose two source scopes fill the block's side regions.
 std::optional<std::string> filledSection(const ChoiceCatalogue &choices, const CorrespondenceMap &mapping,
-                                         const MarkerRange &block, std::string_view text)
+                                         const std::array<ByteRange, 2> &regions)
 {
-    const auto regions = sideRegions(block, text, mapping);
     for (const auto &left : choices.targets()) {
         if (left.scope != ChoiceScope::Section || left.source.side != SourceSide::Stage2
             || !fills(mapping, left, regions[0]))
@@ -124,11 +133,10 @@ using PlacedScopes = std::array<std::vector<std::pair<ByteRange, std::string>>, 
 // Each side's mapped section scopes inside its region, in text order. A
 // deletion's insertion point counts only strictly inside its region, where it
 // lies between shared lines; at an edge it could belong outside the block.
-PlacedScopes placedScopes(const ChoiceCatalogue &choices, const CorrespondenceMap &mapping, const MarkerRange &block,
-                          std::string_view text)
+PlacedScopes placedScopes(const ChoiceCatalogue &choices, const CorrespondenceMap &mapping,
+                          const std::array<ByteRange, 2> &regions)
 {
     PlacedScopes placed;
-    const auto regions = sideRegions(block, text, mapping);
     for (const auto &target : choices.targets()) {
         if (target.scope != ChoiceScope::Section || target.source.side == SourceSide::Earlier) continue;
         const auto *anchor = mapping.anchor(target.source.contributionId);
@@ -152,9 +160,9 @@ PlacedScopes placedScopes(const ChoiceCatalogue &choices, const CorrespondenceMa
 // sides, and the same text around them. A section with a scope outside its
 // region leaves the block untied.
 std::vector<std::string> enclosedSections(const ChoiceCatalogue &choices, const CorrespondenceMap &mapping,
-                                          const MarkerRange &block, std::string_view text)
+                                          const std::array<ByteRange, 2> &regions, std::string_view text)
 {
-    const auto placed = placedScopes(choices, mapping, block, text);
+    const auto placed = placedScopes(choices, mapping, regions);
     const auto &[left, right] = placed;
     if (left.empty() || left.size() != right.size()) return {};
     std::vector<std::string> sections;
@@ -167,7 +175,6 @@ std::vector<std::string> enclosedSections(const ChoiceCatalogue &choices, const 
         scopes[0].push_back(left[i].first);
         scopes[1].push_back(right[i].first);
     }
-    const auto regions = sideRegions(block, text, mapping);
     const auto leftShared = sharedText(regions[0], scopes[0]);
     const auto rightShared = sharedText(regions[1], scopes[1]);
     for (std::size_t i = 0; i < leftShared.size(); ++i)
@@ -182,14 +189,18 @@ class BlockPlan {
 public:
     BlockPlan(const ChoiceCatalogue &choices, const CorrespondenceMap &mapping, const Draft &draft,
               const std::map<std::string, Decision> &decided, const MarkerSection &found)
+        : BlockPlan(choices, mapping, draft, decided, found, blockSides(found.block, draft.text, mapping))
+    {}
+
+    BlockPlan(const ChoiceCatalogue &choices, const CorrespondenceMap &mapping, const Draft &draft,
+              const std::map<std::string, Decision> &decided, const MarkerSection &found, BlockSides sides)
         : choices_(choices),
           mapping_(mapping),
           draft_(draft),
           decided_(decided),
           found_(found),
-          regions_(sideRegions(found.block, draft.text, mapping)),
-          endings_{addedEnding(found.block, SourceSide::Stage2, draft.text, mapping),
-                   addedEnding(found.block, SourceSide::Stage3, draft.text, mapping)}
+          regions_(sides.regions),
+          endings_(sides.endings)
     {
         const auto &block = found.block;
         const auto base = block.base ? block.base->bytes.begin : block.separator.bytes.begin;
@@ -447,17 +458,22 @@ SectionPlacement placeSections(const std::vector<ChoiceTarget> &targets, const C
     return result;
 }
 
-void settleLaunchAnchors(CorrespondenceMap &mapping, std::string_view text, std::size_t markerSize)
+void settleLaunchAnchors(CorrespondenceMap &mapping, std::string_view text, std::size_t markerSize,
+                         const MarkerScan *scan)
 {
-    const auto scan = resultMarkers(text, markerSize, &mapping);
-    if (scan.blocks.empty() || !scan.orphans.empty()) return;
+    const auto scanned = scan ? MarkerScan{} : resultMarkers(text, markerSize, &mapping);
+    const auto &markers = scan ? *scan : scanned;
+    if (markers.blocks.empty() || !markers.orphans.empty()) return;
     for (const auto side : {SourceSide::Stage2, SourceSide::Stage3}) {
         std::vector<ByteRange> dropped;
-        dropped.reserve(scan.blocks.size() * 2);
+        dropped.reserve(markers.blocks.size() * 2);
         bool ended = false;
-        for (const auto &block : scan.blocks) {
-            const auto kept = sideRegions(block, text, mapping)[sideIndex(side)];
-            ended = ended || addedEnding(block, side, text, mapping);
+        for (const auto &block : markers.blocks) {
+            auto kept = sideRegion(block, side);
+            if (addedEnding(block, side, text, mapping)) {
+                --kept.end;
+                ended = true;
+            }
             dropped.push_back({block.begin.bytes.begin, kept.begin});
             dropped.push_back({kept.end, block.end.bytes.end});
         }
@@ -474,9 +490,10 @@ std::vector<MarkerSection> MarkerPlanner::sections(std::string_view text, const 
     const auto scanned = scan ? MarkerScan{} : resultMarkers(text, markerSize_, &mapping, &launch_);
     for (const auto &block : (scan ? *scan : scanned).blocks) {
         if (!launch_.contains(frame(block, text))) continue;
-        if (auto section = filledSection(choices_, mapping, block, text))
+        const auto regions = blockSides(block, text, mapping).regions;
+        if (auto section = filledSection(choices_, mapping, regions))
             result.push_back({block, {std::move(*section)}});
-        else if (auto sections = enclosedSections(choices_, mapping, block, text); !sections.empty())
+        else if (auto sections = enclosedSections(choices_, mapping, regions, text); !sections.empty())
             result.push_back({block, std::move(sections)});
     }
     return result;

@@ -23,13 +23,9 @@ ColumnLayout {
     required property var fold
     // The gutter's section decisions by line; see LineGutter.
     required property var decisions
-    // The unresolved conflicts' actions by row line; see ConflictActionRows. Empty while
-    // the choices are hidden.
-    required property var actions
-    // The unresolved conflicts by row line, for the folded rows' labels, even while the
-    // choices are hidden.
+    // The unresolved conflicts by row line, for ConflictActionRows and the folded rows' labels.
     required property var conflicts
-    // Whether the resolved bands offer Change and Undo.
+    // Whether ConflictActionRows and the resolved bands offer choices.
     required property bool offerChoices
     // The source names from the pane headers, for the conflict labels.
     required property string leftName
@@ -215,7 +211,7 @@ ColumnLayout {
                 width: Math.max(resultEditor.width, resultViewport.width)
                 height: resultGutter.height
                 gutter: resultGutter
-                actions: resultPane.actions
+                actions: resultPane.offerChoices ? resultPane.conflicts : ({})
                 choosing: resultPane.choosing
                 trailingInset: resultBar.visible ? resultBar.width : 0
                 onChosen: (target, action) => resultPane.choiceChosen(target, action)

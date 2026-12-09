@@ -35,8 +35,9 @@ struct ScopeTarget {
 // One stop per conflict FileSession::conflicts() counts that has a place:
 // each region in result order, then the source scope of each conflict whose
 // result text cannot be mapped (resultRange false). Stray recorded decisions
-// have none. Source choices remain separately navigable below.
-[[nodiscard]] std::vector<ScopeTarget> conflictTargets(const FileSession &file);
+// have none; when `stray` is non-null, it receives their count. Source choices
+// remain separately navigable below.
+[[nodiscard]] std::vector<ScopeTarget> conflictTargets(const FileSession &file, std::size_t *stray = nullptr);
 
 // The undecided choices, one entry per choice, at their mapped result range
 // or, when unmapped, at their source range. A section with line choices is

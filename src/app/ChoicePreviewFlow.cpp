@@ -260,13 +260,14 @@ bool ChoicePreviewFlow::apply(Scope scope, bool confirm)
     const auto pending = pending_;
     const auto id = fileId_.toStdString();
     // Edit changes nothing, so its NoChange outcome is its success, not news.
-    const auto *edit = std::get_if<ChoicePreview>(&pending);
-    const bool editing = edit && edit->action == ChoiceAction::Edit;
+    bool editing = false;
     QFuture<Transition> result;
-    if (const auto *choice = std::get_if<ChoicePreview>(&pending))
+    if (const auto *choice = std::get_if<ChoicePreview>(&pending)) {
+        editing = choice->action == ChoiceAction::Edit;
         result = store_.applyChoice(id, *choice, confirm);
-    else if (const auto *whole = std::get_if<WholeFilePreview>(&pending))
+    } else if (const auto *whole = std::get_if<WholeFilePreview>(&pending)) {
         result = store_.applyWholeFile(id, *whole, confirm);
+    }
     if (!result.isValid()) return feedback_.report(Transition::Blocked);
     const auto request = request_;
     const auto settled = [this, scope, request, editing](Transition outcome) {
@@ -275,7 +276,7 @@ bool ChoicePreviewFlow::apply(Scope scope, bool confirm)
             Q_EMIT applyFinished(scope, QString::number(request), succeeded);
             return succeeded;
         }
-        if (outcome == Transition::Applied || outcome == Transition::NoChange) {
+        if (succeeded) {
             pending_ = std::monostate{};
             fileId_.clear();
             Q_EMIT changed(scope);

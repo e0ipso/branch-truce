@@ -3,7 +3,6 @@
 #include "QtText.h"
 #include "Selection.h"
 #include "SourceIdentity.h"
-#include "core/SessionCheckpoint.h"
 #include <algorithm>
 #include <climits>
 #include <cstdint>
@@ -130,7 +129,12 @@ bool competitorDecided(const FileSession &file, const ChoiceTarget &target)
 {
     if (target.scope != ChoiceScope::Section) return false;
     const auto *opposite = file.catalogue().opposite(target);
-    return opposite && mappedAnchor(file, *opposite) && !projectDecisions(file.current().draft, *opposite).anyUndecided;
+    if (!opposite || !mappedAnchor(file, *opposite) || opposite->decisions.empty()) return false;
+    const auto &decisions = file.current().draft.decisions;
+    return std::none_of(opposite->decisions.begin(), opposite->decisions.end(), [&](const auto &id) {
+        const auto found = decisions.find(id);
+        return found == decisions.end() || found->second.value == DecisionValue::Undecided;
+    });
 }
 
 ComparisonContribution projectChoice(const FileSession &file, const ChoiceTarget &target,
@@ -197,12 +201,7 @@ ComparisonContribution projectChoice(const FileSession &file, const ChoiceTarget
 // the one undo takes back, decided them last.
 QStringList undoSections(const FileSession &file)
 {
-    if (!file.canUndo()) return {};
-    const auto history = SessionCheckpoint::capture(file).history;
-    const auto *previous =
-        history.cursor > 0 && history.cursor <= history.entries.size()
-        ? file.revision(history.entries[history.cursor - 1])
-        : nullptr;
+    const auto *previous = file.undoRevision();
     if (!previous) return {};
     const auto &before = previous->draft.decisions;
     const auto &after = file.current().draft.decisions;
@@ -212,6 +211,7 @@ QStringList undoSections(const FileSession &file)
     };
     QStringList sections;
     for (const auto &target : file.choices()) {
+        if (target.scope != ChoiceScope::Section) continue;
         const auto section = utf8(target.section);
         if (sections.contains(section)) continue;
         if (std::any_of(target.decisions.begin(), target.decisions.end(),

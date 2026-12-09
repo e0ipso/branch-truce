@@ -72,11 +72,8 @@ Item {
             readonly property string kind: backgrounds.gutter.marks.gaps[line] ? "removed" : ""
             readonly property var lastRow: {
                 const rows = backgrounds.gutter.rows
-                for (let i = rows.length - 1; i >= 0; --i) {
-                    if (rows[i].number === endGapFill.line - 1)
-                        return rows[i]
-                }
-                return null
+                const last = rows.length > 0 ? rows[rows.length - 1] : null
+                return last && last.number === endGapFill.line - 1 ? last : null
             }
             visible: kind.length > 0 && lastRow !== null
             y: lastRow ? lastRow.top + lastRow.extent - height / 2 : 0

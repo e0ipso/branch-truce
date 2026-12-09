@@ -292,15 +292,13 @@ QVariantMap ComparisonPresentation::resultSections(bool markersShown) const
             const auto row = foldedRow(data_.markerBlocks, first, markersShown);
             const auto key = QString::number(row > 0 ? row : first);
             if (decisions.contains(key)) continue;
-            const auto state = s.left.state == QLatin1String("manual") || s.right.state == QLatin1String("manual")
-                ? QStringLiteral("manual")
-                : s.left.state == QLatin1String("accepted") || s.right.state == QLatin1String("accepted")
-                ? QStringLiteral("accepted")
-                : QStringLiteral("ignored");
+            const auto [outcome, rightFirst] = sectionOutcome(s.left, s.right);
+            const auto state = outcome == QLatin1String("edited") ? QStringLiteral("manual")
+                : outcome == QLatin1String("ignored")             ? QStringLiteral("ignored")
+                                                                  : QStringLiteral("accepted");
             const auto label = s.left.id.isEmpty() ? sideState(s.right)
                 : s.right.id.isEmpty()             ? sideState(s.left)
                                                    : tr("%1, %2").arg(sideState(s.left), sideState(s.right));
-            const auto [outcome, rightFirst] = sectionOutcome(s.left, s.right);
             decisions.insert(key, QVariantMap{{"state", state},
                                               {"label", label},
                                               {"section", s.id},

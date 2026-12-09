@@ -159,6 +159,7 @@ public:
     // A stored revision: the current one, an undo history entry, the launch
     // revision or one the publication state names. Null once it is dropped.
     [[nodiscard]] const Revision *revision(RevisionId id) const noexcept { return history_.find(id); }
+    [[nodiscard]] const Revision *undoRevision() const noexcept { return canUndo() ? &history_.previous() : nullptr; }
     [[nodiscard]] bool canUndo() const noexcept { return history_.canUndo(); }
     [[nodiscard]] bool canRedo() const noexcept { return history_.canRedo(); }
     [[nodiscard]] FileFacts facts() const;
@@ -291,7 +292,7 @@ private:
     // Marker lines and base text of each complete block in the launch result.
     std::shared_ptr<const LaunchFrames> launchFrames_;
     // The sections each launch block holds, which stay one conflict without it.
-    std::shared_ptr<const SectionBlocks> launchBlocks_ = std::make_shared<const SectionBlocks>();
+    std::shared_ptr<const SectionBlocks> launchBlocks_;
     RevisionHistory history_;
     PublicationState publication_;
 };

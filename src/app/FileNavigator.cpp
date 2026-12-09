@@ -121,11 +121,11 @@ bool FileNavigator::navigateWithinFile(Mode mode, int direction)
     if (!file || file->support() != Support::Supported)
         return fail(mode == Mode::Conflict ? tr("No conflicts to step through")
                                            : tr("This file has no editor differences."));
+    // The stepper counts stray decisions too, so it says why they have no stop.
+    std::size_t stray = 0;
     const auto targets = mode == Mode::Difference ? differenceTargets(*file)
-        : mode == Mode::Conflict                  ? conflictTargets(*file)
+        : mode == Mode::Conflict                  ? conflictTargets(*file, &stray)
                                                   : undecidedTargets(*file);
-    // The stepper counts these too, so it says why they have no stop.
-    const auto stray = mode == Mode::Conflict ? file->conflicts().stray : 0;
     const auto strayNote = [&] {
         return tr("%n undecided decision(s) from a recovered draft have no conflict to step to", nullptr,
                   static_cast<int>(stray));
