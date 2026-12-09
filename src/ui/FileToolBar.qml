@@ -100,14 +100,14 @@ RowLayout {
             controlName: "wholeFileLeft"
             text: qsTr("Preview whole file from Left")
             icon.name: "arrow-left-double"
-            enabled: fileChoices.enabled
+            enabled: fileChoices.enabled && !!fileToolBar.selectedFile.stage2.available
             onTriggered: fileToolBar.wholeFileChosen(ChoicePreviewFlow.LeftSide)
         }
         MenuEntry {
             controlName: "wholeFileRight"
             text: qsTr("Preview whole file from Right")
             icon.name: "arrow-right-double"
-            enabled: fileChoices.enabled
+            enabled: fileChoices.enabled && !!fileToolBar.selectedFile.stage3.available
             onTriggered: fileToolBar.wholeFileChosen(ChoicePreviewFlow.RightSide)
         }
     }

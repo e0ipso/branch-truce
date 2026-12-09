@@ -602,7 +602,6 @@ Kirigami.ApplicationWindow {
                             showChoices: fileToolBar.showSourceChoices
                             onMarkersRevealed: fileToolBar.showMarkers = true
                             onChoiceChosen: (target, action) => window.choose(target, action)
-                            onWholeFileChosen: side => window.chooseWholeFile(side)
                         }
                     }
                 }

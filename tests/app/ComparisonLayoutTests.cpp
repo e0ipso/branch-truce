@@ -287,9 +287,22 @@ void clickWholeFileDialog(Fixture &fixture, const QString &label)
     fixture.settleCommand();
 }
 
-void addSourceHeaderCases(Group &scenes)
+// Whether the Source choices menu offers a whole-file entry, read from the entry's action
+// so the check leaves the menu closed.
+bool wholeFileEntryEnabled(Fixture &fixture, const char *entry)
 {
-    scenes.run("source headers preview the entire captured file from their side", [] {
+    return qmlValue(fixture.item("fileToolBar"),
+                    QStringLiteral("(function () { const entries = fileChoices.entries;"
+                                   " for (let i = 0; i < entries.length; ++i)"
+                                   " if (entries[i].controlName === '%1') return entries[i].enabled;"
+                                   " throw new Error('missing Source choices entry %1'); })()")
+                        .arg(QLatin1String(entry)))
+        .toBool();
+}
+
+void addWholeFileCases(Group &scenes)
+{
+    scenes.run("the Source choices menu previews the entire captured file from either side", [] {
         test_support::ConflictedRepository repo;
         const auto bridge = QByteArray::fromStdString(numberedLines("bridge", 1, 8));
         const auto suffix = QByteArray::fromStdString(numberedLines("suffix", 1, 8));
@@ -319,47 +332,12 @@ void addSourceHeaderCases(Group &scenes)
             CHECK(test_support::readFile(repo.path("other.txt")) == otherWorktree);
             CHECK(repo.git({"ls-files", "--unmerged", "-z"}) == unmerged);
         };
-        const auto header = [&](const char *label) {
-            auto *item = fixture.item(label);
-            while (item && !item->property("trailingRoom").isValid()) item = item->parentItem();
-            CHECK(item);
-            return item;
+        const auto entry = [](const char *side) {
+            return QLatin1String(side) == "stage2" ? "wholeFileLeft" : "wholeFileRight";
         };
-        const auto button = [&](const char *side) {
-            return fixture.item((std::string(side) + "UseWholeFile").c_str());
-        };
-        const auto resultHeight = header("resultLabel")->height();
-        const auto checkLayout = [&](const char *side) {
-            const auto prefix = std::string(side);
-            auto *paneHeader = header((prefix + "Label").c_str());
-            CHECK(std::abs(paneHeader->height() - resultHeight) < 0.5);
-            const auto bounds = paneHeader->mapRectToScene(paneHeader->boundingRect());
-            const auto own = button(side)->mapRectToScene(button(side)->boundingRect());
-            CHECK(test_support::reachable(fixture.window, button(side)) && bounds.contains(own));
-            // The label shows only where the title and the full identity still fit.
-            const auto labelled = button(side)->property("display").toInt() == 2; // AbstractButton.TextBesideIcon
-            if (labelled) CHECK(!fixture.item((prefix + "Identity").c_str())->property("truncated").toBool());
-            return labelled;
-        };
-        const auto shown = [&](bool labelled) {
-            for (const auto *side : {"stage2", "stage3"})
-                if ((button(side)->property("display").toInt() == 2) != labelled) return false;
-            return true;
-        };
-        const auto checkDescriptions = [&] {
-            for (const auto *side : {"stage2", "stage3"}) {
-                auto *control = button(side);
-                const auto expected = QStringLiteral("Preview whole file from %1")
-                                          .arg(QLatin1String(side) == "stage2" ? "Left" : "Right");
-                CHECK(test_support::accessibleName(control) == expected);
-                CHECK(qmlValue(control, QStringLiteral("ToolTip.text")).toString() == expected);
-                CHECK(control->property("text").toString() == QStringLiteral("Use whole file"));
-            }
-        };
-        CHECK(checkLayout("stage2") && checkLayout("stage3"));
-
         const auto enabled = [&](bool left, bool right) {
-            return button("stage2")->isEnabled() == left && button("stage3")->isEnabled() == right;
+            return wholeFileEntryEnabled(fixture, entry("stage2")) == left
+                && wholeFileEntryEnabled(fixture, entry("stage3")) == right;
         };
         const auto cursorAt = [&](const char *text) {
             const auto at = static_cast<int>(fixture.text().indexOf(QString::fromLatin1(text)));
@@ -391,8 +369,8 @@ void addSourceHeaderCases(Group &scenes)
         CHECK(left.contains("left tail") && right.endsWith("\ntail\n"));
         auto *dialog = fixture.object("wholeFileDialog");
         const auto openPreview = [&](const char *side, const char *label, const QString &before, const QString &after) {
-            const auto name = button(side)->objectName().toLatin1();
-            click(fixture, name.constData());
+            clickMenuEntry(fixture, "sourceChoicesMenu", entry(side));
+            fixture.settleCommand();
             CHECK(dialog->property("visible").toBool());
             const auto preview = controller.choices()->wholeFilePreview();
             CHECK(preview.value("path").toString() == "choices.txt" && preview.value("side").toString() == label);
@@ -415,25 +393,6 @@ void addSourceHeaderCases(Group &scenes)
         CHECK(fixture.file().current().id == manual.id && fixture.file().current().draft == manual.draft);
         CHECK(fixture.text() == manualText);
         checkIsolation();
-
-        CHECK(checkLayout("stage2") && checkLayout("stage3"));
-        checkDescriptions();
-        auto *leftButton = button("stage2");
-        auto *resultLabel = fixture.item("resultLabel");
-        QTest::mouseMove(fixture.window, resultLabel->mapToScene(resultLabel->boundingRect().center()).toPoint());
-        test_support::waitForFrames(fixture.window, "pointer has left the source headers");
-        QTest::mouseMove(fixture.window, leftButton->mapToScene(leftButton->boundingRect().center()).toPoint());
-        test_support::waitUntil([&] { return qmlValue(leftButton, QStringLiteral("ToolTip.visible")).toBool(); },
-                                "the left header did not show its tooltip", 5000);
-        CHECK(fixture.item("comparisonView")->property("hoverOwner").toString().isEmpty());
-        fixture.window->resize(960, 540);
-        settleFor("icon-only header choices", [&] { return shown(false); });
-        CHECK(!checkLayout("stage2") && !checkLayout("stage3"));
-        checkDescriptions();
-        fixture.window->resize(1500, 1100);
-        settleFor("labelled header choices", [&] { return shown(true); });
-        CHECK(checkLayout("stage2") && checkLayout("stage3"));
-
         auto *editor = fixture.item("resultText");
         editor->forceActiveFocus();
         QInputMethodEvent preedit(QString::fromUtf8("か"), {});
@@ -450,7 +409,7 @@ void addSourceHeaderCases(Group &scenes)
         CHECK(comparison->markerBlocks().isEmpty());
         checkIsolation();
 
-        settleFor("both headers remain enabled after all conflicts are decided", [&] { return enabled(true, true); });
+        settleFor("both entries remain enabled after all conflicts are decided", [&] { return enabled(true, true); });
         openPreview("stage3", "Right", left, right);
         clickWholeFileDialog(fixture, "Replace whole file");
         const auto afterRight = fixture.file().current();
@@ -485,24 +444,8 @@ void addSourceHeaderCases(Group &scenes)
               == manualText.left(prefixEnd) + "left later\n" + QString::fromUtf8(suffix) + "left tail\n");
         CHECK(!dialog->property("visible").toBool());
         checkIsolation();
-        // In a narrow header the complete identity outranks the title: the title elides
-        // and the button stays inside the header.
-        fixture.window->resize(1280, 720);
-        // The native replay's identity, with a title far wider than the header.
-        auto *narrow = header("stage3Label");
-        CHECK(narrow->setProperty("title", QString(80, QLatin1Char('t')))
-              && narrow->setProperty("identityRole", QStringLiteral("Merged commit"))
-              && narrow->setProperty("identityHash", QStringLiteral("017b782636"))
-              && narrow->setProperty("identity", QString::fromUtf8("Merged commit \u00b7 017b782636")));
-        settleFor("a long title in a narrow header", [&] {
-            const auto bounds = narrow->mapRectToScene(narrow->boundingRect());
-            return bounds.right() <= fixture.window->width() + 0.5
-                && fixture.item("stage3Label")->property("truncated").toBool();
-        });
-        CHECK(!fixture.item("stage3Identity")->property("truncated").toBool());
-        checkLayout("stage3");
     });
-    scenes.run("source headers distinguish an empty capture from an unavailable source", [] {
+    scenes.run("whole-file entries distinguish an empty capture from an unavailable source", [] {
         auto captured = *test_support::choiceFile("", "right\n", "draft\n").snapshots();
         captured.stage3.reset();
         Application controller(test_support::windowConfig());
@@ -513,9 +456,10 @@ void addSourceHeaderCases(Group &scenes)
         CHECK(controller.selectedFile()->canEdit());
         CHECK(fixture.item("stage2Text")->property("text").toString().isEmpty());
         CHECK(fixture.item("stage3Text")->property("text").toString().isEmpty());
-        CHECK(fixture.item("stage2UseWholeFile")->isEnabled());
-        CHECK(!fixture.item("stage3UseWholeFile")->isEnabled());
-        click(fixture, "stage2UseWholeFile");
+        CHECK(wholeFileEntryEnabled(fixture, "wholeFileLeft"));
+        CHECK(!wholeFileEntryEnabled(fixture, "wholeFileRight"));
+        clickMenuEntry(fixture, "sourceChoicesMenu", "wholeFileLeft");
+        fixture.settleCommand();
         CHECK(fixture.object("wholeFileDialog")->property("visible").toBool());
         CHECK(fixture.item("wholeFileBeforeText")->property("text").toString() == "draft\n");
         CHECK(fixture.item("wholeFileAfterText")->property("text").toString().isEmpty());
@@ -646,7 +590,7 @@ void addReadingStateLayoutCases(Group &scenes)
         CHECK(controller.selection()->select("other"));
         CHECK(row->property("subtitle").toString() == failure);
         CHECK(!controller.editor()->editable());
-        CHECK(!fixture.item("stage2UseWholeFile")->isEnabled() && !fixture.item("stage3UseWholeFile")->isEnabled());
+        CHECK(!wholeFileEntryEnabled(fixture, "wholeFileLeft") && !wholeFileEntryEnabled(fixture, "wholeFileRight"));
         CHECK(controller.selection()->select("choices"));
         test_support::waitForLayout(fixture.window, QStringLiteral("retryRecovery"), 60);
         click(fixture, "retryRecovery");
@@ -874,7 +818,7 @@ void comparison_scene::addLayoutCases(Groups groups)
 {
     addNativeLayoutCases(groups.scenes);
     addSourceChoiceLayoutCases(groups.scenes);
-    addSourceHeaderCases(groups.scenes);
+    addWholeFileCases(groups.scenes);
     addReadingStateLayoutCases(groups.scenes);
     addComparisonLayoutCases(groups.scenes);
 }

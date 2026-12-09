@@ -36,9 +36,6 @@ ColumnLayout {
     }
     // The edge that faces the result, "left" or "right", for hover overlays.
     property string choiceEdge: ""
-    property string wholeFileActionName: ""
-    property bool wholeFileEnabled: false
-    signal wholeFileChosen()
     // Full identities remain available in the tooltips and accessibility descriptions.
     readonly property string commitId: sourcePane.source.commitId || ""
     readonly property string fullIdentity: qsTr("Verified commit: %1\nCaptured blob: %2")
@@ -54,7 +51,6 @@ ColumnLayout {
     signal scrolled(bool byUser)
     signal editorCompleted()
     PaneHeader {
-        id: paneHeader
         Layout.fillWidth: true
         titleName: sourcePane.paneName + "Label"
         title: sourcePane.versionName || sourcePane.source.label || sourcePane.paneRole
@@ -67,42 +63,6 @@ ColumnLayout {
             ? sourcePane.source.label || sourcePane.paneRole : ""
         identityHash: sourcePane.source.shortCommitId || ""
         description: sourcePane.fullIdentity
-        showTrailing: sourcePane.wholeFileActionName.length > 0
-        trailing: ToolButton {
-            id: wholeFileButton
-            objectName: sourcePane.paneName + "UseWholeFile"
-            enabled: sourcePane.wholeFileEnabled
-            text: qsTr("Use whole file")
-            icon.name: sourcePane.choiceEdge === "right" ? "arrow-right" : "arrow-left"
-            icon.color: Kirigami.Theme.activeTextColor
-            // The label shows only beside a complete title and identity; otherwise the icon stands alone.
-            display: compact ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
-            readonly property bool compact: paneHeader.trailingRoom < labelled.implicitWidth
-            // The icon alone keeps only a small inset, so a narrow header loses little title.
-            implicitWidth: compact ? icon.width + 2 * Kirigami.Units.smallSpacing : labelled.implicitWidth
-            leftPadding: compact ? Kirigami.Units.smallSpacing : labelled.leftPadding
-            rightPadding: compact ? Kirigami.Units.smallSpacing : labelled.rightPadding
-            topPadding: 0
-            bottomPadding: 0
-            Layout.fillHeight: true
-            Layout.minimumWidth: implicitWidth
-            Accessible.name: sourcePane.wholeFileActionName
-            ToolTip.text: sourcePane.wholeFileActionName
-            ToolTip.visible: wholeFileHover.hovered
-            ToolTip.delay: Kirigami.Units.toolTipDelay
-            onClicked: sourcePane.wholeFileChosen()
-            HoverHandler { id: wholeFileHover }
-            // Measures the labelled form, which the button takes when it fits.
-            ToolButton {
-                id: labelled
-                visible: false
-                text: wholeFileButton.text
-                icon.name: wholeFileButton.icon.name
-                display: AbstractButton.TextBesideIcon
-                topPadding: 0
-                bottomPadding: 0
-            }
-        }
     }
     ContextMenuHost {
         id: sourceSurface

@@ -32,7 +32,6 @@ ColumnLayout {
     property bool showChoices: true
     // A choice of action for a source scope; the owner previews it when it needs confirming.
     signal choiceChosen(target: string, action: int)
-    signal wholeFileChosen(side: int)
     readonly property bool choosing: !!file.canEdit && !inputMethodComposing
     readonly property ComparisonPresentation presentation: file.comparison
     readonly property var markerFold: paneMarks.fold
@@ -271,9 +270,6 @@ ColumnLayout {
         SplitView.minimumWidth: Kirigami.Units.gridUnit * 8
         SplitView.preferredWidth: panes.defaultPaneWidth
         choiceEdge: leftSide ? "right" : "left"
-        wholeFileActionName: leftSide ? qsTr("Preview whole file from Left") : qsTr("Preview whole file from Right")
-        wholeFileEnabled: comparison.choosing && !!sourcePane.source.available
-        onWholeFileChosen: comparison.wholeFileChosen(leftSide ? ChoicePreviewFlow.LeftSide : ChoicePreviewFlow.RightSide)
         source: leftSide ? comparison.file.stage2 : comparison.file.stage3
         versionName: source.commitId === (leftSide ? comparison.loader.stage2CommitId : comparison.loader.stage3CommitId)
             ? (leftSide ? comparison.loader.stage2Name : comparison.loader.stage3Name) : ""
