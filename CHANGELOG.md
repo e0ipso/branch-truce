@@ -1,3 +1,13 @@
+## [1.9.0](https://github.com/e0ipso/branch-truce/compare/v1.8.0...v1.9.0) (2026-12-10)
+
+### Features
+
+* resolve Git conflicts from the Result pane with conflict-only choices ([#31](https://github.com/e0ipso/branch-truce/issues/31)) ([e5a9ec0](https://github.com/e0ipso/branch-truce/commit/e5a9ec0f0230352b0c1f1e1a93f8568bcaab7b4e))
+
+### Bug Fixes
+
+* trigger CI build ([eb7b0c8](https://github.com/e0ipso/branch-truce/commit/eb7b0c8fe2293e4acc3092ef3546259c1db35972))
+
 ## [1.8.0](https://github.com/e0ipso/branch-truce/compare/v1.7.0...v1.8.0) (2026-12-08)
 
 ### Features
