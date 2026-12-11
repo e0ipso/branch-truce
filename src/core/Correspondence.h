@@ -151,6 +151,16 @@ public:
     // text holds its source unchanged: dropping a line ending Git added can
     // leave the side's text exactly as captured.
     void settle(SourceSide side, const std::vector<ByteRange> &dropped, bool exact = false);
+    // Where each of `ranges`, result text outside `dropped`, came from in the
+    // source of `side`. The source is compared with the result without
+    // `dropped`, as settle() does. A range gets a source range only where
+    // every optimal alignment agrees and the source holds its text unchanged.
+    // An empty range must have one source position. Any other range, and every
+    // range of an unavailable source, gets none. Like settle(), it throws
+    // std::invalid_argument when `dropped` ranges overlap or split a
+    // character, and otherwise only std::bad_alloc.
+    [[nodiscard]] std::vector<std::optional<ByteRange>> located(SourceSide side, const std::vector<ByteRange> &dropped,
+                                                                const std::vector<ByteRange> &ranges) const;
     [[nodiscard]] CorrespondenceMap atRevision(RevisionId revision) const;
     // Consumes an unpublished candidate; copy an immutable map explicitly.
     // The map after `edit`. Its anchors, hand edits and text follow the edit

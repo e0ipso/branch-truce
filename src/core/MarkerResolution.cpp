@@ -53,6 +53,35 @@ BlockSides blockSides(const MarkerRange &block, std::string_view text, const Cor
     return result;
 }
 
+// The launch result as one side's text: each block keeps only that side's
+// region, without a line ending Git added at the end of the text.
+struct SideView {
+    // Everything else in each block: its marker lines, base text and other region.
+    std::vector<ByteRange> dropped;
+    // The region each block keeps, in block order.
+    std::vector<ByteRange> regions;
+    // Whether a region left out a line ending Git added.
+    bool ended = false;
+};
+
+SideView sideView(const MarkerScan &scan, SourceSide side, std::string_view text, const CorrespondenceMap &mapping)
+{
+    SideView view;
+    view.dropped.reserve(scan.blocks.size() * 2);
+    view.regions.reserve(scan.blocks.size());
+    for (const auto &block : scan.blocks) {
+        auto kept = sideRegion(block, side);
+        if (addedEnding(block, side, text, mapping)) {
+            --kept.end;
+            view.ended = true;
+        }
+        view.dropped.push_back({block.begin.bytes.begin, kept.begin});
+        view.dropped.push_back({kept.end, block.end.bytes.end});
+        view.regions.push_back(kept);
+    }
+    return view;
+}
+
 // Whether `removed`, disjoint ranges, together cover all of `range`.
 bool covered(ByteRange range, std::vector<ByteRange> removed)
 {
@@ -465,22 +494,28 @@ void settleLaunchAnchors(CorrespondenceMap &mapping, std::string_view text, std:
     const auto &markers = scan ? *scan : scanned;
     if (markers.blocks.empty() || !markers.orphans.empty()) return;
     for (const auto side : {SourceSide::Stage2, SourceSide::Stage3}) {
-        std::vector<ByteRange> dropped;
-        dropped.reserve(markers.blocks.size() * 2);
-        bool ended = false;
-        for (const auto &block : markers.blocks) {
-            auto kept = sideRegion(block, side);
-            if (addedEnding(block, side, text, mapping)) {
-                --kept.end;
-                ended = true;
-            }
-            dropped.push_back({block.begin.bytes.begin, kept.begin});
-            dropped.push_back({kept.end, block.end.bytes.end});
-        }
+        const auto view = sideView(markers, side, text, mapping);
         // Without Git's added line ending, the side's last line can equal its
         // source where the whole result showed it changed.
-        mapping.settle(side, dropped, ended);
+        mapping.settle(side, view.dropped, view.ended);
     }
+}
+
+std::vector<std::optional<ByteRange>> launchRegionSources(const CorrespondenceMap &mapping, const MarkerScan &scan,
+                                                          SourceSide side)
+{
+    if (side == SourceSide::Earlier || !scan.orphans.empty())
+        return std::vector<std::optional<ByteRange>>(scan.blocks.size());
+    const auto view = sideView(scan, side, mapping.text(), mapping);
+    return mapping.located(side, view.dropped, view.regions);
+}
+
+std::optional<ByteRange> launchRegionSource(const CorrespondenceMap &mapping, const MarkerScan &scan,
+                                            const MarkerRange &block, SourceSide side)
+{
+    const auto found = std::find(scan.blocks.begin(), scan.blocks.end(), block);
+    if (found == scan.blocks.end()) return std::nullopt;
+    return launchRegionSources(mapping, scan, side)[static_cast<std::size_t>(found - scan.blocks.begin())];
 }
 
 std::vector<MarkerSection> MarkerPlanner::sections(std::string_view text, const CorrespondenceMap &mapping,

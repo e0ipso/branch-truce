@@ -220,7 +220,7 @@ void farApartChangesInALongTextAlignAroundEachChange()
                     {{second + 11, source.size()}, {second + 27, result.size()}, PassageKind::Equal}});
     // Version 3 made this pair one Ambiguous passage, so the passages a
     // journal recorded can differ and the name changes.
-    CHECK_EQ(ExactLineCorrespondence{}.identity(), std::string_view{"exact-line/4"});
+    CHECK_EQ(ExactLineCorrespondence{}.identity(), std::string_view{"exact-line/5"});
 }
 
 // Line pairs every optimal alignment of `source` and `result` matches, found

@@ -132,6 +132,31 @@ Projection project(const std::vector<Passage> &passages, ByteRange range, Insert
     return projection;
 }
 
+// The passages with their source and result swapped, which map result text
+// back to the source.
+std::vector<Passage> inverted(std::vector<Passage> passages)
+{
+    for (auto &passage : passages) {
+        std::swap(passage.source, passage.result);
+        if (passage.kind == PassageKind::SourceOnly)
+            passage.kind = PassageKind::ResultOnly;
+        else if (passage.kind == PassageKind::ResultOnly)
+            passage.kind = PassageKind::SourceOnly;
+    }
+    return passages;
+}
+
+// Where a result range came from in the source, through inverted passages:
+// text the source holds unchanged, or one position for an empty range.
+std::optional<ByteRange> origin(const std::vector<Passage> &passages, ByteRange range, const LinePairing &pairing)
+{
+    const auto before = project(passages, range, InsertionAffinity::Before, &pairing);
+    if (before.state != AnchorState::Mapped || before.changed) return std::nullopt;
+    if (range.begin == range.end && project(passages, range, InsertionAffinity::After, &pairing).range != before.range)
+        return std::nullopt;
+    return before.range;
+}
+
 // Hand-edited ranges after `edit` replaced its range with `inserted` bytes.
 // The replaced text leaves them, and a hand edit adds the text it wrote.
 std::vector<ByteRange> editedRanges(const std::vector<ByteRange> &ranges, ByteRange edit, std::size_t inserted,
@@ -441,6 +466,21 @@ void CorrespondenceMap::settle(SourceSide side, const std::vector<ByteRange> &dr
         anchor.result = range;
         anchor.manualOverlap = projected.changed && range->begin != range->end;
     }
+}
+
+std::vector<std::optional<ByteRange>> CorrespondenceMap::located(SourceSide side, const std::vector<ByteRange> &dropped,
+                                                                 const std::vector<ByteRange> &ranges) const
+{
+    std::vector<std::optional<ByteRange>> result(ranges.size());
+    const auto *source = this->source(side);
+    if (!source || ranges.empty()) return result;
+    const KeptView kept(text_, dropped);
+    const auto passages = inverted(algorithm_->compare(*source, kept.text()));
+    const auto viewLines = lineStarts(kept.text());
+    const LinePairing pairing{viewLines, sourceLines_->at(side)};
+    for (std::size_t i = 0; i < ranges.size(); ++i)
+        if (const auto range = kept.viewed(ranges[i])) result[i] = origin(passages, *range, pairing);
+    return result;
 }
 
 CorrespondenceMap CorrespondenceMap::atRevision(RevisionId revision) const

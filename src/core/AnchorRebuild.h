@@ -37,9 +37,28 @@ public:
             from = cut.end;
         }
         keep(text, from, text.size());
+        dropped_ = std::move(dropped);
     }
 
     [[nodiscard]] const std::string &text() const noexcept { return view_; }
+
+    // A range of the original text in the shorter one. The range must not
+    // hold dropped text. An empty position where dropped ranges meet is where
+    // they were removed.
+    [[nodiscard]] std::optional<ByteRange> viewed(ByteRange range) const noexcept
+    {
+        std::size_t removed = 0;
+        for (const auto &cut : dropped_) {
+            if (cut.begin == cut.end) continue;
+            if (cut.end <= range.begin)
+                removed += cut.end - cut.begin;
+            else if (cut.begin < range.end)
+                return std::nullopt;
+            else
+                break;
+        }
+        return ByteRange{range.begin - removed, range.end - removed};
+    }
 
     // A range of the shorter text in the original one. Nonempty text lies
     // inside one piece. An empty position next to dropped text could be on
@@ -70,6 +89,7 @@ private:
 
     std::size_t size_;
     std::vector<std::pair<std::size_t, ByteRange>> pieces_;
+    std::vector<ByteRange> dropped_;
     std::string view_;
 };
 

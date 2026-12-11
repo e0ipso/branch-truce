@@ -39,6 +39,17 @@ int startup_routes::openEditAndCrash(const QString &root)
 }
 
 namespace {
+// The default alignment under the identity version 4 wrote into journals. Its choice IDs come only
+// from passages, so the current version refuses its journals.
+class VersionFourCorrespondence final : public CorrespondenceAlgorithm {
+public:
+    [[nodiscard]] std::vector<Passage> compare(std::string_view source, std::string_view result) const override
+    {
+        return ExactLineCorrespondence{}.compare(source, result);
+    }
+    [[nodiscard]] std::string_view identity() const noexcept override { return "exact-line/4"; }
+};
+
 void addRecoveryRestartCases(test_support::Suite &suite)
 {
     suite.run("a window killed while it holds the session lock leaves its edit for the next start", [] {
@@ -144,8 +155,9 @@ void addRecoveryRestartCases(test_support::Suite &suite)
             fileRole(*controller.files(), restored, SessionModel::RecoveryStateRole).value<FileStates::RecoveryState>()
             == FileStates::RecoveryState::Restored);
     });
-    for (const auto &condition : {QString("stale"), QString("corrupt"), QString("missing-payload"),
-                                  QString("corrupt-payload"), QString("schema"), QString("locked")}) {
+    for (const auto &condition :
+         {QString("stale"), QString("corrupt"), QString("missing-payload"), QString("corrupt-payload"),
+          QString("schema"), QString("locked"), QString("version-4-alignment")}) {
         suite.run(
             "unadopted " + condition.toStdString() + " store keeps diagnostics and every live file editable", [=] {
                 Repository repo;
@@ -154,7 +166,10 @@ void addRecoveryRestartCases(test_support::Suite &suite)
                 QString abandoned;
                 const QByteArray oldDraft = "old acknowledged unsaved work\n";
                 {
-                    Application controller{test_support::windowConfig()};
+                    auto config = test_support::windowConfig();
+                    if (condition == "version-4-alignment")
+                        config.correspondence = std::make_shared<const VersionFourCorrespondence>();
+                    Application controller{config};
                     openController(controller, repo);
                     const auto &selected = openedFile(controller);
                     auto edited = selected.current().draft;
@@ -179,6 +194,8 @@ void addRecoveryRestartCases(test_support::Suite &suite)
                     test_support::rewriteLastRecoveryState(abandoned,
                                                            [](QJsonObject &state) { state.insert("schema", 99); });
                     diagnostic = "schema";
+                } else if (condition == "version-4-alignment") {
+                    diagnostic = "another correspondence algorithm";
                 } else if (condition == "corrupt") {
                     QFile journal(abandoned + "/journal");
                     CHECK(journal.open(QIODevice::Append) && journal.write("corrupt complete frame\n") > 0);

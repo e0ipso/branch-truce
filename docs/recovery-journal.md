@@ -63,9 +63,11 @@ record. A keystroke therefore stores the typed bytes, not the whole file. The
 launch record's earlier text is empty, so it stores its whole text.
 
 The launch record also names, in `alignment`, the identity of the
-correspondence algorithm the session aligned with (`exact-line/4` for the default; a journal that names `exact-line/3` is refused). Choice and decision IDs come
-from that algorithm's passages, so replay refuses a journal whose launch record
-names another algorithm.
+correspondence algorithm the session aligned with. The default is
+`exact-line/5`. Choice and decision IDs come from that algorithm's passages, so
+replay refuses a journal whose launch record names another algorithm. A journal
+that names `exact-line/3` or `exact-line/4` is refused. Version 5 exists because
+choice IDs now also come from the conflict marker blocks of the launch result.
 
 The checkpoint, written, reviewed and staged revisions are named by their IDs;
 replay rebuilds them from the transitions. The review records whether undecided

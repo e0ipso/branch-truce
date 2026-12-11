@@ -133,11 +133,14 @@ limit is enforced, because a lower limit would make some pairs that version 3
 aligns into one `Ambiguous` passage. A map with three sources, or a
 recomputation, can run that many compares.
 
-The algorithm identity is `exact-line/4`. Version 3 used the banded
+The algorithm identity is `exact-line/5`. Version 5 also takes choice IDs from
+the conflict marker blocks of the launch result, so a journal from version 4
+can name choices that version 5 does not make. Version 3 used the banded
 Hirschberg alone, so a pair over its cost was one `Ambiguous` passage. Version 4
-adds Myers, so some of those pairs now align. Version 2 returned one
-`Ambiguous` passage for every pair over the product limit. Journals written by
-version 3 or earlier are refused rather than replayed with different passages.
+added Myers, so some of those pairs now align. Version 2 returned one
+`Ambiguous` passage for every pair over the product limit. Journals that name
+`exact-line/4`, `exact-line/3` or an earlier version are refused rather than
+replayed with different choices.
 
 Metadata has independent limits of 65536 entries and a conservative 16 MiB byte
 estimate. Choice construction preflights each differing passage's line picks
