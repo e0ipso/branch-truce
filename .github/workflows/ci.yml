@@ -299,6 +299,9 @@ jobs:
     timeout-minutes: 360
     permissions:
       contents: read
+    # Only publishing runs get the Apple signing and notarization secrets. The
+    # environment allows only main, so pull requests build without it.
+    environment: ${{ needs.select.outputs.publish == 'true' && 'macos-signing' || '' }}
     env:
       VERSION: ${{ needs.select.outputs.version }}
       REVISION: ${{ needs.select.outputs.revision }}
@@ -341,20 +344,27 @@ jobs:
           path: ~/Library/Logs/DiagnosticReports/
           if-no-files-found: ignore
           retention-days: 7
-      # Without every Apple secret the image is not signed or notarized, and
-      # make-dmg.sh logs that.
+      # A publishing run must sign, notarize and staple the image, so a missing
+      # Apple value fails the release instead of uploading an unsigned image.
+      # Other runs make an unsigned image, and make-dmg.sh logs that. The
+      # identity and team ID are public in every signed app, so they are
+      # environment variables; the rest are secrets.
       - name: Make and check the disk image
         id: dmg
         env:
-          APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+          PUBLISH: ${{ needs.select.outputs.publish }}
+          APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
         run: |
+          bt_release_signing=()
+          [ "$PUBLISH" != true ] || bt_release_signing=(--require-signing)
           bt_release_dmg="$(packaging/macos/make-dmg.sh --app "$RUNNER_TEMP/build/src/app/Branch Truce.app" \
-            --craft-root "$RUNNER_TEMP/craft/macos-clang-arm64" --out-dir "$RUNNER_TEMP/dmg" --version "$VERSION")"
+            --craft-root "$RUNNER_TEMP/craft/macos-clang-arm64" --out-dir "$RUNNER_TEMP/dmg" --version "$VERSION" \
+            ${bt_release_signing[@]+"${bt_release_signing[@]}"})"
           echo "file=$bt_release_dmg" >> "$GITHUB_OUTPUT"
 
       # Runs that publish nothing, such as pull requests, keep the image for

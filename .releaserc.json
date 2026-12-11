@@ -111,7 +111,7 @@
           },
           {
             "path": "dist/kde/branch-truce-*-arm64.dmg",
-            "label": "Branch Truce for macOS (Apple Silicon, unsigned)"
+            "label": "Branch Truce for macOS (Apple Silicon)"
           }
         ],
         "successComment": false,

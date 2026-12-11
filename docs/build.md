@@ -243,7 +243,7 @@ Frameworks. Craft is pinned in
 packaging/macos/craft.sh --root <dir>
 packaging/macos/ci-build.sh --craft-root <dir>/macos-clang-arm64 --build-dir <build> [--version <semver>]
 packaging/macos/make-dmg.sh --app "<build>/src/app/Branch Truce.app" \
-  --craft-root <dir>/macos-clang-arm64 --out-dir <out> [--version <semver>]
+  --craft-root <dir>/macos-clang-arm64 --out-dir <out> [--version <semver>] [--require-signing]
 ```
 
 - `craft.sh` makes the Craft root.
@@ -251,8 +251,33 @@ packaging/macos/make-dmg.sh --app "<build>/src/app/Branch Truce.app" \
 - `make-dmg.sh` runs `macdeployqt`, checks the bundle against
   [runtime-modules.txt](../packaging/runtime-modules.txt) plus `libKirigami` and
   `libKF6SyntaxHighlighting`, and writes `branch-truce-<version>-arm64.dmg`.
-  It signs and notarizes the image only when all six `APPLE_*` secrets are set.
-  Without them it prints `Signing skipped`.
+  It signs, notarizes and staples the image only when all six `APPLE_*` values
+  are set, then checks it with `codesign --verify`, `spctl --assess` and
+  `xcrun stapler validate`. Without them it prints `Signing skipped`, or fails
+  when `--require-signing` is given.
+
+### macOS signing
+
+Runs that publish a release attach the `macos` job to the `macos-signing`
+GitHub environment and pass `--require-signing`, so a missing value or a failed
+signature fails the release and uploads no image. Pull requests and runs that
+publish nothing do not get the environment and make an unsigned image.
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `APPLE_CERTIFICATE_P12_BASE64` | secret | Base64 of the Developer ID Application certificate and key |
+| `APPLE_CERTIFICATE_PASSWORD` | secret | Password of that `.p12` export |
+| `APPLE_ID` | secret | Apple ID used for notarization |
+| `APPLE_APP_SPECIFIC_PASSWORD` | secret | App-specific password of that Apple ID |
+| `APPLE_SIGNING_IDENTITY` | variable | `Developer ID Application: <name> (<team ID>)` |
+| `APPLE_TEAM_ID` | variable | Apple Developer team ID |
+
+Restrict the environment's deployment branches to `main`, and do not store these
+values as repository secrets. Create the `.p12` value with
+`base64 -w0 certificate.p12` on Linux or `base64 -i certificate.p12` on macOS.
+`make-dmg.sh` imports the certificate into a temporary keychain and deletes that
+keychain when it exits. For a local signed image, export the same six values
+before you run it.
 
 On macOS the app uses the Fusion style and Breeze icons. Craft has no
 `org.kde.desktop` style. [breeze-icons.sh](../packaging/macos/breeze-icons.sh)

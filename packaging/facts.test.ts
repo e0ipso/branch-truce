@@ -46,7 +46,7 @@ test('the release assets are the formats of formats.tsv plus the macOS image, an
   assert.deepEqual(github[1].assets, [...FORMATS.map((format) => ({
     path: `dist/kde/${format.filename!.replace('{version}', '*')}`,
     label: format.label,
-  })), { path: 'dist/kde/branch-truce-*-arm64.dmg', label: 'Branch Truce for macOS (Apple Silicon, unsigned)' }]);
+  })), { path: 'dist/kde/branch-truce-*-arm64.dmg', label: 'Branch Truce for macOS (Apple Silicon)' }]);
   const workflow = require('js-yaml').load(read('.github/workflows/ci.yml'));
   assert.equal(workflow.jobs.kde.strategy.matrix, '${{ fromJSON(needs.select.outputs.matrix) }}');
   assert.deepEqual(JSON.parse(formatsScript('matrix')).include,
