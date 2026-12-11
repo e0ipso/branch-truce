@@ -101,33 +101,63 @@ const ResultAnchor *targetOf(const EditingCommand &command, ByteRange range)
     return found == command.targets.end() ? nullptr : &*found;
 }
 
-// Only marker lines already owned by the result can trigger automatic cleanup.
-// A choice may insert marker-looking source text while passages are provisional.
-MarkerScan retainedMarkers(MarkerScan scan, std::string_view text, const std::vector<const ResultEdit *> &edits)
+// How one edit moves the result text after its range.
+struct EditShift {
+    ByteRange range;
+    std::size_t inserted = 0;
+    std::size_t removedLines = 0;
+    std::size_t insertedLines = 0;
+};
+
+// The shifts of `edits`, last range first, which change `text`.
+std::vector<EditShift> editShifts(std::string_view text, const std::vector<const ResultEdit *> &edits)
 {
-    scan.orphans.clear();
-    for (const auto *edit : edits) {
-        const auto removed = edit->range.end - edit->range.begin;
-        const auto inserted = edit->replacement.size();
-        const auto before = slice(text, edit->range);
-        const auto removedLines = static_cast<std::size_t>(std::count(before.begin(), before.end(), '\n'));
-        const auto insertedLines =
-            static_cast<std::size_t>(std::count(edit->replacement.begin(), edit->replacement.end(), '\n'));
-        const auto keep = [&](MarkerLine &line) {
-            if (edit->range.end <= line.bytes.begin) {
-                line.bytes = {line.bytes.begin - removed + inserted, line.bytes.end - removed + inserted};
-                line.line = line.line - removedLines + insertedLines;
-                return true;
-            }
-            return edit->range.begin >= line.bytes.end;
-        };
-        auto retained = scan.blocks.begin();
-        for (auto block : scan.blocks)
-            if (keep(block.begin) && (!block.base || keep(*block.base)) && keep(block.separator) && keep(block.end))
-                *retained++ = block;
-        scan.blocks.erase(retained, scan.blocks.end());
+    const auto newlines = [](std::string_view part) {
+        return static_cast<std::size_t>(std::count(part.begin(), part.end(), '\n'));
+    };
+    std::vector<EditShift> shifts;
+    shifts.reserve(edits.size());
+    for (const auto *edit : edits)
+        shifts.push_back(
+            {edit->range, edit->replacement.size(), newlines(slice(text, edit->range)), newlines(edit->replacement)});
+    return shifts;
+}
+
+// Moves `line` past the shifts. False when one of them touches it.
+bool moved(MarkerLine &line, const std::vector<EditShift> &shifts)
+{
+    for (const auto &shift : shifts) {
+        if (shift.range.end <= line.bytes.begin) {
+            const auto removed = shift.range.end - shift.range.begin;
+            line.bytes = {line.bytes.begin - removed + shift.inserted, line.bytes.end - removed + shift.inserted};
+            line.line = line.line - shift.removedLines + shift.insertedLines;
+        } else if (shift.range.begin < line.bytes.end) {
+            return false;
+        }
     }
-    return scan;
+    return true;
+}
+
+// The marker sections a command was planned with, their blocks moved by the
+// command's edits. A choice can leave a scope empty at the edge of its
+// region, where its place no longer shows that its section lies in the
+// block, so the cleanup keeps the planned ties. Only marker lines the result
+// already held can trigger the cleanup: a choice may insert marker-looking
+// source text while passages are provisional. A block with a marker line
+// that an edit touched is left out.
+std::vector<MarkerSection> retainedSections(std::vector<MarkerSection> planned, std::string_view text,
+                                            const std::vector<const ResultEdit *> &edits)
+{
+    const auto shifts = editShifts(text, edits);
+    std::vector<MarkerSection> retained;
+    retained.reserve(planned.size());
+    for (auto &section : planned) {
+        auto &block = section.block;
+        if (moved(block.begin, shifts) && (!block.base || moved(*block.base, shifts)) && moved(block.separator, shifts)
+            && moved(block.end, shifts))
+            retained.push_back(std::move(section));
+    }
+    return retained;
 }
 
 // The launch result's marker scan, counted against the frames of its complete
@@ -1041,9 +1071,8 @@ Transition FileSession::validateEdit(const EditingCommand &command, const Result
 Transition FileSession::cleanupMarkers(const EditingCommand &command, const std::vector<const ResultEdit *> &edits,
                                        Draft &draft, CorrespondenceMap &updated, MetadataBudget &work) const
 {
-    const auto markers = planner();
-    const auto scan = retainedMarkers(this->markers(), current().draft.text, edits);
-    const auto cleanup = markers.edits(draft, updated, command.decisions, markers.sections(draft.text, updated, &scan));
+    const auto sections = retainedSections(markerSections(), current().draft.text, edits);
+    const auto cleanup = planner().edits(draft, updated, command.decisions, sections);
     if (!work.take(cleanup.size(), correspondence()->anchorCount() + draft.text.size()))
         return Transition::TextTooLarge;
     for (const auto &edit : cleanup) {

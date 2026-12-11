@@ -54,12 +54,17 @@ BlockSides blockSides(const MarkerRange &block, std::string_view text, const Cor
 }
 
 // The launch result as one side's text: each block keeps only that side's
-// region, without a line ending Git added at the end of the text.
+// region, without a line ending Git added at the end of the text. An orphan
+// marker line outside the blocks is no side's text, so it goes as a block's
+// marker lines go. An orphan line inside a block makes Git's separator
+// uncertain, so that block goes completely and keeps no region.
 struct SideView {
-    // Everything else in each block: its marker lines, base text and other region.
+    // Everything else: the marker lines, base text and other region of each
+    // block, the orphan lines, and each block that holds an orphan line.
     std::vector<ByteRange> dropped;
-    // The region each block keeps, in block order.
-    std::vector<ByteRange> regions;
+    // The region each block keeps, in block order. Empty for a block that
+    // holds an orphan line.
+    std::vector<std::optional<ByteRange>> regions;
     // Whether a region left out a line ending Git added.
     bool ended = false;
 };
@@ -67,18 +72,31 @@ struct SideView {
 SideView sideView(const MarkerScan &scan, SourceSide side, std::string_view text, const CorrespondenceMap &mapping)
 {
     SideView view;
-    view.dropped.reserve(scan.blocks.size() * 2);
+    view.dropped.reserve(scan.blocks.size() * 2 + scan.orphans.size());
     view.regions.reserve(scan.blocks.size());
+    // Both lists are in text order, and no block holds another.
+    auto orphan = scan.orphans.begin();
     for (const auto &block : scan.blocks) {
+        const ByteRange extent{block.begin.bytes.begin, block.end.bytes.end};
+        for (; orphan != scan.orphans.end() && orphan->bytes.end <= extent.begin; ++orphan)
+            view.dropped.push_back(orphan->bytes);
+        const auto inside = orphan;
+        while (orphan != scan.orphans.end() && orphan->bytes.begin < extent.end) ++orphan;
+        if (orphan != inside) {
+            view.dropped.push_back(extent);
+            view.regions.emplace_back();
+            continue;
+        }
         auto kept = sideRegion(block, side);
         if (addedEnding(block, side, text, mapping)) {
             --kept.end;
             view.ended = true;
         }
-        view.dropped.push_back({block.begin.bytes.begin, kept.begin});
-        view.dropped.push_back({kept.end, block.end.bytes.end});
-        view.regions.push_back(kept);
+        view.dropped.push_back({extent.begin, kept.begin});
+        view.dropped.push_back({kept.end, extent.end});
+        view.regions.emplace_back(kept);
     }
+    for (; orphan != scan.orphans.end(); ++orphan) view.dropped.push_back(orphan->bytes);
     return view;
 }
 
@@ -492,7 +510,7 @@ void settleLaunchAnchors(CorrespondenceMap &mapping, std::string_view text, std:
 {
     const auto scanned = scan ? MarkerScan{} : resultMarkers(text, markerSize, &mapping);
     const auto &markers = scan ? *scan : scanned;
-    if (markers.blocks.empty() || !markers.orphans.empty()) return;
+    if (markers.blocks.empty()) return;
     for (const auto side : {SourceSide::Stage2, SourceSide::Stage3}) {
         const auto view = sideView(markers, side, text, mapping);
         // Without Git's added line ending, the side's last line can equal its
@@ -503,7 +521,7 @@ void settleLaunchAnchors(CorrespondenceMap &mapping, std::string_view text, std:
 
 void placeLaunchAnchors(CorrespondenceMap &mapping, const MarkerScan &scan, const std::set<std::string> &ids)
 {
-    if (scan.blocks.empty() || !scan.orphans.empty()) return;
+    if (scan.blocks.empty()) return;
     for (const auto side : {SourceSide::Stage2, SourceSide::Stage3})
         mapping.place(side, sideView(scan, side, mapping.text(), mapping).dropped, ids);
 }
@@ -511,10 +529,20 @@ void placeLaunchAnchors(CorrespondenceMap &mapping, const MarkerScan &scan, cons
 std::vector<std::optional<ByteRange>> launchRegionSources(const CorrespondenceMap &mapping, const MarkerScan &scan,
                                                           SourceSide side)
 {
-    if (side == SourceSide::Earlier || !scan.orphans.empty())
-        return std::vector<std::optional<ByteRange>>(scan.blocks.size());
+    std::vector<std::optional<ByteRange>> result(scan.blocks.size());
+    if (side == SourceSide::Earlier) return result;
     const auto view = sideView(scan, side, mapping.text(), mapping);
-    return mapping.located(side, view.dropped, view.regions);
+    std::vector<ByteRange> regions;
+    std::vector<std::size_t> blocks;
+    for (std::size_t block = 0; block < view.regions.size(); ++block) {
+        const auto &region = view.regions[block];
+        if (!region) continue;
+        regions.push_back(*region);
+        blocks.push_back(block);
+    }
+    const auto located = mapping.located(side, view.dropped, regions);
+    for (std::size_t i = 0; i < blocks.size(); ++i) result[blocks[i]] = located[i];
+    return result;
 }
 
 std::vector<MarkerSection> MarkerPlanner::sections(std::string_view text, const CorrespondenceMap &mapping,

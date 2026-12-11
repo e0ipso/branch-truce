@@ -103,14 +103,36 @@ void aRegionWhoseTextRepeatsInItsSourceHasNoRange()
     // Text the source does not hold unchanged is not located either.
     CHECK(
         !firstRegionSource("x\nr\nx\n", "T\n", "<<<<<<< ours\nr\nq\n=======\nT\n>>>>>>> theirs\n", SourceSide::Stage2));
-    // Nor is any region while orphan marker lines stay unexplained.
-    const auto orphaned = "=======\n" + launch;
-    const auto mapping = launchMap("r\n", "T\n", orphaned);
-    const auto scan = resultMarkers(orphaned, kDefaultConflictMarkerSize, &mapping);
-    CHECK(scan.blocks.size() == 1 && !scan.orphans.empty());
-    CHECK(launchRegionSources(mapping, scan, SourceSide::Stage2) == std::vector<std::optional<ByteRange>>(1));
     // A scan without blocks gives no ranges at all.
+    const auto mapping = launchMap("r\n", "T\n", launch);
     CHECK(launchRegionSources(mapping, MarkerScan{}, SourceSide::Stage2).empty());
+}
+
+void anOrphanMarkerLineHidesOnlyTheBlockItIsIn()
+{
+    // An orphan line outside the block is not text of either side. Each side's
+    // view drops it as it drops the block's marker lines.
+    const std::string block = "<<<<<<< ours\nr\n=======\nT\n>>>>>>> theirs\n";
+    for (const auto &orphaned : {"=======\n" + block, block + "=======\n", block + ">>>>>>> theirs\n"}) {
+        SCOPE(test_support::quoted(orphaned));
+        const auto mapping = launchMap("r\n", "T\n", orphaned);
+        const auto scan = resultMarkers(orphaned, kDefaultConflictMarkerSize, &mapping);
+        CHECK(scan.blocks.size() == 1 && scan.orphans.size() == 1);
+        for (const auto side : {SourceSide::Stage2, SourceSide::Stage3})
+            CHECK(launchRegionSources(mapping, scan, side) == std::vector<std::optional<ByteRange>>{ByteRange{0, 2}});
+    }
+    // A second separator line in the first block makes its regions uncertain:
+    // either separator line could be Git's. That block gets no range on
+    // either side, and the second block is still found.
+    const std::string doubted = "a\n<<<<<<< ours\nL1\n=======\nR1\n=======\nR2\n>>>>>>> theirs\nm\n"
+                                "<<<<<<< ours\nL2\n=======\nR3\n>>>>>>> theirs\nz\n";
+    const auto mapping = launchMap("a\nL1\nm\nL2\nz\n", "a\nR1\nR2\nm\nR3\nz\n", doubted);
+    const auto scan = resultMarkers(doubted, kDefaultConflictMarkerSize, &mapping);
+    CHECK(scan.blocks.size() == 2 && scan.orphans.size() == 1);
+    CHECK(launchRegionSources(mapping, scan, SourceSide::Stage2)
+          == std::vector<std::optional<ByteRange>>{std::nullopt, ByteRange{7, 10}});
+    CHECK(launchRegionSources(mapping, scan, SourceSide::Stage3)
+          == std::vector<std::optional<ByteRange>>{std::nullopt, ByteRange{10, 13}});
 }
 
 // The result range of the anchor `id` when it is mapped, or nothing.
@@ -348,6 +370,7 @@ int main()
     suite.run("an empty region is found only at one position", anEmptyRegionIsFoundOnlyAtOnePosition);
     suite.run("a region whose text repeats or differs in its source has no range",
               aRegionWhoseTextRepeatsInItsSourceHasNoRange);
+    suite.run("an orphan marker line hides only the block it is in", anOrphanMarkerLineHidesOnlyTheBlockItIsIn);
     suite.run("launch anchors settle in the region Git copied them into",
               launchAnchorsSettleInTheRegionGitCopiedThemInto);
     return suite.report();

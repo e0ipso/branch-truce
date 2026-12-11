@@ -140,7 +140,8 @@ struct Counts {
     std::size_t unlocated = 0;
     std::size_t emptyRegions = 0;
     std::size_t applied = 0;
-    std::size_t knownDefect = 0;
+    std::size_t edits = 0;
+    std::size_t editsAtBlockEnd = 0;
 };
 
 std::string sourceText(const FileSession &file, SourceSide side, ByteRange range)
@@ -148,28 +149,54 @@ std::string sourceText(const FileSession &file, SourceSide side, ByteRange range
     return capturedSide(file, side).worktree.utf8.substr(range.begin, range.end - range.begin);
 }
 
+// The result text between a block's marker lines that holds `side`'s text.
+ByteRange sideRegion(const MarkerRange &block, SourceSide side)
+{
+    if (side == SourceSide::Stage3) return {block.separator.bytes.end, block.end.bytes.begin};
+    return {block.begin.bytes.end, block.base ? block.base->bytes.begin : block.separator.bytes.begin};
+}
+
+// Edit on a section scope through the scoped choice path. It places the
+// cursor on the scope's result text, in the block's region of that side. A
+// deletion scope has no text, and its place can be the end of the block,
+// after the end marker line. Edit changes neither the draft nor the history.
+void checkEdit(const FileSession &file, const MarkerRange &block, const ChoiceTarget &scope, Counts &counts)
+{
+    SCOPE(std::string("edit from the ") + name(scope.source.side));
+    auto copy = file;
+    const auto preview = previewChoice(copy, copy.current().id, scope.source.contributionId, ChoiceAction::Edit);
+    CHECK(preview.state == Transition::Applied && preview.note == ChoiceNote::Edit);
+    const auto located = test_support::engaged(preview.affectedRange);
+    CHECK(located == test_support::engaged(anchor(file, scope.source.contributionId).result));
+    const ByteRange end{block.end.bytes.end, block.end.bytes.end};
+    const bool deletion = scope.source.range.begin == scope.source.range.end;
+    CHECK(contains(sideRegion(block, scope.source.side), located) || (deletion && located == end));
+    if (located == end) ++counts.editsAtBlockEnd;
+    CHECK(applyChoice(copy, preview) == Transition::NoChange);
+    CHECK(copy.current().id == file.current().id && copy.current().draft == file.current().draft);
+    ++counts.edits;
+}
+
 // Previews Use left, Use right and Both in both orders on a section of a
 // launch block. Each must succeed. A block that holds only this section
 // loses its markers when a copy of the session applies the choice, and, when
 // the section's scopes are the block's two regions, the result holds the
-// chosen region text in place of the block.
-void checkChoices(const FileSession &file, ConflictStyle style, const MarkerRange &block, const std::string &section,
-                  bool alone, Counts &counts)
+// chosen region text in place of the block. Edit works on both scopes.
+void checkChoices(const FileSession &file, const MarkerRange &block, const std::string &section, bool alone,
+                  Counts &counts)
 {
     const auto *left = file.catalogue().section(section, SourceSide::Stage2);
     const auto *right = file.catalogue().section(section, SourceSide::Stage3);
     CHECK(left != nullptr && right != nullptr);
-    for (const auto *scope : {left, right})
+    for (const auto *scope : {left, right}) {
         CHECK(anchor(file, scope->source.contributionId).state == AnchorState::Mapped);
+        checkEdit(file, block, *scope, counts);
+    }
     const auto ours = sourceText(file, SourceSide::Stage2, left->source.range);
     const auto theirs = sourceText(file, SourceSide::Stage3, right->source.range);
     const auto &launch = file.current().draft.text;
-    const auto ourRegion =
-        launch.substr(block.begin.bytes.end,
-                      (block.base ? block.base->bytes.begin : block.separator.bytes.begin) - block.begin.bytes.end);
-    const auto theirRegion =
-        launch.substr(block.separator.bytes.end, block.end.bytes.begin - block.separator.bytes.end);
-    const bool filled = ours == ourRegion && theirs == theirRegion;
+    const bool filled = ours == slice(launch, sideRegion(block, SourceSide::Stage2))
+        && theirs == slice(launch, sideRegion(block, SourceSide::Stage3));
     const std::tuple<const ChoiceTarget *, ChoiceAction, std::string> choices[] = {
         {left, ChoiceAction::ResolveUsingSide, ours},
         {right, ChoiceAction::ResolveUsingSide, theirs},
@@ -184,19 +211,9 @@ void checkChoices(const FileSession &file, ConflictStyle style, const MarkerRang
         const bool combined = action != ChoiceAction::ResolveUsingSide;
         CHECK_EQ(preview.state, combined ? Transition::ConfirmationRequired : Transition::Applied);
         if (!alone) continue;
+        CHECK(preview.markers == MarkerEffect::Removed);
         CHECK(applyChoice(copy, preview, true) == Transition::Applied);
         ++counts.applied;
-        // Known defect. It also occurs in the release before block sections.
-        // In diff3 style, Both on a section that does not fill its block's
-        // regions, because both sides share lines around it, puts the two
-        // texts in the ours region and keeps the markers. Only a section from
-        // the app's own comparison of the sides can be tied that way. A
-        // section made from a block's regions fills them.
-        const bool markersKept = copy.markers().blocks.size() == file.markers().blocks.size();
-        if (style == ConflictStyle::Diff3 && combined && !filled && markersKept) {
-            ++counts.knownDefect;
-            continue;
-        }
         CHECK_EQ(copy.markers().blocks.size(), file.markers().blocks.size() - 1);
         CHECK_EQ(copy.markers().orphans.size(), file.markers().orphans.size());
         if (filled)
@@ -240,7 +257,7 @@ void checkMerge(const Versions &versions, ConflictStyle style, Counts &counts)
         ++counts.tied;
         for (const auto &section : held->sections) {
             SCOPE("section " + section);
-            checkChoices(file, style, block, section, held->sections.size() == 1, counts);
+            checkChoices(file, block, section, held->sections.size() == 1, counts);
         }
     }
 }
@@ -269,8 +286,8 @@ void everyLocatedBlockOffersWorkingChoices()
     std::cout << "seed " << kSeed << ": " << counts.merges << " merges, " << counts.conflicted << " conflicted, "
               << counts.blocks << " blocks, " << counts.tied << " tied, " << counts.unlocated
               << " without a unique source range, " << counts.emptyRegions << " with two empty regions, "
-              << counts.applied << " choices applied, " << counts.knownDefect
-              << " of them Both in a diff3 block with shared lines, " << elapsed.count() << " ms\n";
+              << counts.applied << " choices applied, " << counts.edits << " edits located, " << counts.editsAtBlockEnd
+              << " of them deletions at the block's end, " << elapsed.count() << " ms\n";
     // Too few conflicts would leave the sweep proving little.
     CHECK_GE(counts.tied, std::size_t{100});
 }

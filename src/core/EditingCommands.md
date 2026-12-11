@@ -31,7 +31,10 @@ derived one instead. Its left scope is the range of the left source that Git
 copied into the ours region, and its right scope is the range of the right
 source that Git copied into the theirs region. Each range is found by
 comparing the source with the launch result in which every block keeps only that
-region, and it counts only when it is unique. The derived section uses the
+region, and it counts only when it is unique. That view leaves out orphan
+marker lines. A block that holds an orphan line gets no derived section, and
+an orphan line elsewhere does not stop the other blocks from getting one. The
+derived section uses the
 same IDs as any other section, so line picks and decisions work unchanged. A
 candidate section whose scope clashes with a derived scope is superseded: it
 leaves the catalogue, gets no decision and keeps no anchor. A block with
@@ -81,7 +84,10 @@ decides the last open contribution of a marker section and each of its
 sections has an accepted contribution, the same history entry deletes the
 block's marker lines, its base text and the text of its ignored contributions.
 Of the shared lines Git copied into both sides, one copy goes. One undo brings
-back the markers, text and decisions together. The markers stay while any
+back the markers, text and decisions together. The cleanup uses the sections
+that the command was planned with. A combination can leave the theirs scope
+empty at the edge of its region, where the edited text alone no longer shows
+the tie. The markers stay while any
 contribution of the block is undecided, and when both sides of any section are
 ignored. Deleting text cannot reorder
 it, so it works only while the left text kept comes before the right text

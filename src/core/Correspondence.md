@@ -39,14 +39,15 @@ smaller part of a changed line needs manual editing rather than a substring
 search.
 
 One structural fact narrows ambiguity at launch. Git copies a side's
-conflicting lines into that side's region only, so when the launch result's
-marker lines form complete blocks with none left over, `settle` aligns each
-side's source again with the result minus every block's marker lines, base
-text and other side region. A line that the other region or the base also
-holds then has one copy to match. An ambiguous anchor is mapped where every
-optimal alignment of that text agrees and its range lies inside one stretch of
-kept text. An empty anchor at the edge of removed text stays ambiguous, and so
-does everything when a marker line is left over. Git ends a side's last line
+conflicting lines into that side's region only, so when the launch result has
+complete blocks, `settle` aligns each side's source again with the result minus
+every block's marker lines, base text and other side region. A line that the
+other region or the base also holds then has one copy to match. An ambiguous
+anchor is mapped where every optimal alignment of that text agrees and its
+range lies inside one stretch of kept text. An empty anchor at the edge of
+removed text stays ambiguous. An orphan marker line is no side's text, so it is
+removed too. An orphan line inside a block makes Git's separator uncertain, so
+that whole block is removed and its text maps no anchor. Git ends a side's last line
 before it writes the next marker line, so in a block at the end of the result,
 a side whose source has no final newline has a line ending in its region that
 its source lacks. `settle` removes that line ending too. A mapped anchor whose
@@ -180,7 +181,8 @@ repeated IDs. `edited` and `rebuilt` consume an unpublished map; callers copy
 an immutable map explicitly, then move the candidate through its edits. Source
 alignment runs only for the final candidate. Marker cleanup uses only original
 result-owned marker lines that survive those edits, so inserted source text
-cannot acquire marker ownership from provisional passages. Final alignment or
+cannot acquire marker ownership from provisional passages. It also keeps the
+marker sections the command was planned with. Final alignment or
 allocation failure leaves history and publication unchanged.
 
 `SourceAnchor` carries the caller's stable contribution ID, immutable source
