@@ -1,3 +1,9 @@
+## [1.10.0](https://github.com/e0ipso/branch-truce/compare/v1.9.0...v1.10.0) (2026-12-11)
+
+### Features
+
+* **macos:** sign and notarize release disk images ([#33](https://github.com/e0ipso/branch-truce/issues/33)) ([b2f8f50](https://github.com/e0ipso/branch-truce/commit/b2f8f504c3cee681069a21e4becd9cb1cb4629da))
+
 ## [1.9.0](https://github.com/e0ipso/branch-truce/compare/v1.8.0...v1.9.0) (2026-12-10)
 
 ### Features
