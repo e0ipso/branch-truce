@@ -42,6 +42,14 @@ def verify_line_cue(state, pane, line, kind, fill=True):
             f'{pane}:{line} background differs from {kind}, fill={fill}: {backgrounds}')
 
 
+def verify_no_cue(state, pane, line):
+    details = state['renderedDetails']
+    cues = [row for row in details if row.get('line') == line
+            and (pane + 'GutterMarkerSlot' in row.get('ancestors', []) and row.get('kind')
+                 or pane + 'BackgroundsLines' in row.get('ancestors', []))]
+    require(not cues, f'{pane}:{line} merged cleanly and must carry no glyph or fill: {cues}')
+
+
 def verify_text(state, expected, commits):
     require(state['path'] == 'src/net/retry.cpp', 'Wrong text file selected')
     verify_prominent_actions(state)
@@ -50,9 +58,10 @@ def verify_text(state, expected, commits):
         for kind in ('Accept', 'Ignore', 'Menu'):
             require(not any(row['name'] == f'choice{kind}-{scope}' and row.get('onScreen', True)
                             for row in state['items']), f'Decided range retains {kind} chrome: {scope}')
-    for pane, line, kind, fill in [('stage3', 4, 'added', True), ('result', 4, 'added', True),
-                                   ('stage2', 16, 'changed', True), ('result', 22, 'changed', True),
-                                   ('stage2', 19, 'accepted', True), ('result', 25, 'accepted', True),
+    # Git merged these lines cleanly, so they carry no cue; only conflicts and their decisions do.
+    for pane, line in [('stage3', 4), ('result', 4), ('stage2', 16), ('result', 22)]:
+        verify_no_cue(state, pane, line)
+    for pane, line, kind, fill in [('stage2', 19, 'accepted', True), ('result', 25, 'accepted', True),
                                    ('stage3', 20, 'ignored', False)]:
         verify_line_cue(state, pane, line, kind, fill)
     require(int(state['progress']['conflicts']) == 1, 'Expected one actual conflict region')
