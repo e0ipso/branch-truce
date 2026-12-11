@@ -501,6 +501,13 @@ void settleLaunchAnchors(CorrespondenceMap &mapping, std::string_view text, std:
     }
 }
 
+void placeLaunchAnchors(CorrespondenceMap &mapping, const MarkerScan &scan, const std::set<std::string> &ids)
+{
+    if (scan.blocks.empty() || !scan.orphans.empty()) return;
+    for (const auto side : {SourceSide::Stage2, SourceSide::Stage3})
+        mapping.place(side, sideView(scan, side, mapping.text(), mapping).dropped, ids);
+}
+
 std::vector<std::optional<ByteRange>> launchRegionSources(const CorrespondenceMap &mapping, const MarkerScan &scan,
                                                           SourceSide side)
 {
@@ -508,14 +515,6 @@ std::vector<std::optional<ByteRange>> launchRegionSources(const CorrespondenceMa
         return std::vector<std::optional<ByteRange>>(scan.blocks.size());
     const auto view = sideView(scan, side, mapping.text(), mapping);
     return mapping.located(side, view.dropped, view.regions);
-}
-
-std::optional<ByteRange> launchRegionSource(const CorrespondenceMap &mapping, const MarkerScan &scan,
-                                            const MarkerRange &block, SourceSide side)
-{
-    const auto found = std::find(scan.blocks.begin(), scan.blocks.end(), block);
-    if (found == scan.blocks.end()) return std::nullopt;
-    return launchRegionSources(mapping, scan, side)[static_cast<std::size_t>(found - scan.blocks.begin())];
 }
 
 std::vector<MarkerSection> MarkerPlanner::sections(std::string_view text, const CorrespondenceMap &mapping,

@@ -29,12 +29,15 @@ public:
     {
         std::sort(dropped.begin(), dropped.end(), [](const auto &a, const auto &b) { return a.begin < b.begin; });
         std::size_t from = 0;
+        bool afterCut = false;
         for (const auto &cut : dropped) {
             if (cut.begin < from || cut.end < cut.begin || text.size() < cut.end || !validByteRange(text, cut))
                 throw std::invalid_argument("Dropped result ranges must be disjoint");
             if (cut.begin == cut.end) continue;
+            if (afterCut && cut.begin == from) meetings_.emplace_back(view_.size(), from);
             keep(text, from, cut.begin);
             from = cut.end;
+            afterCut = true;
         }
         keep(text, from, text.size());
         dropped_ = std::move(dropped);
@@ -62,17 +65,26 @@ public:
 
     // A range of the shorter text in the original one. Nonempty text lies
     // inside one piece. An empty position next to dropped text could be on
-    // either side of it, so it has no place.
-    [[nodiscard]] std::optional<ByteRange> place(ByteRange range) const
+    // either side of it, so it has no place. With `meetings`, an empty
+    // position where exactly one pair of dropped ranges meets is that point:
+    // the empty text the caller kept between them.
+    [[nodiscard]] std::optional<ByteRange> place(ByteRange range, bool meetings = false) const
     {
         std::vector<std::size_t> found;
-        if (range.begin == 0 && (pieces_.empty() || pieces_.front().second.begin != 0)) found.push_back(0);
-        if (range.begin == view_.size() && (pieces_.empty() || pieces_.back().second.end != size_))
+        const bool empty = range.begin == range.end;
+        if (meetings && empty) {
+            for (const auto &[at, point] : meetings_)
+                if (at == range.begin) found.push_back(point);
+            if (found.size() > 1) return std::nullopt;
+            if (found.size() == 1) return ByteRange{found.front(), found.front()};
+        }
+        // Dropped text at either end of the text has an edge no piece holds.
+        if (empty && range.begin == 0 && (pieces_.empty() || pieces_.front().second.begin != 0)) found.push_back(0);
+        if (empty && range.begin == view_.size() && (pieces_.empty() || pieces_.back().second.end != size_))
             found.push_back(size_);
         for (const auto &[at, piece] : pieces_) {
             const auto end = at + piece.end - piece.begin;
-            if (range.begin == range.end ? at <= range.begin && range.begin <= end
-                                         : at <= range.begin && range.end <= end)
+            if (empty ? at <= range.begin && range.begin <= end : at <= range.begin && range.end <= end)
                 found.push_back(piece.begin + range.begin - at);
         }
         if (found.size() != 1) return std::nullopt;
@@ -89,6 +101,9 @@ private:
 
     std::size_t size_;
     std::vector<std::pair<std::size_t, ByteRange>> pieces_;
+    // Where a dropped range starts at the end of another: the position in the
+    // shorter text, then the offset in the text.
+    std::vector<std::pair<std::size_t, std::size_t>> meetings_;
     std::vector<ByteRange> dropped_;
     std::string view_;
 };

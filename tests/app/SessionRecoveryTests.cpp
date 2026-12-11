@@ -108,24 +108,6 @@ void addChoiceRecoveryCases(test_support::Suite &suite)
                 });
         }
     }
-    suite.run("an edit inside a change one side alone made replays with its recorded anchor", [] {
-        QTemporaryDir directory;
-        CHECK(directory.isValid());
-        SessionStore store(directory.path() + "/recovery");
-        CHECK(store.appendFile(test_support::batchFile()));
-        // The result holds the earlier version. Its "base left" line is the earlier
-        // range of a change only the left side made, so typing inside it flags that
-        // change's recorded anchor as hand edited. Records name such anchors, and a
-        // replay must still find them.
-        const auto at = store.file("choices")->current().draft.text.find("base left") + 4;
-        CHECK(awaitAligned(store, store.editResult("choices", 1, {{at, at}, " typed"})) == Transition::Applied);
-        const auto edited = store.file("choices")->current();
-        const auto flagged = edited.correspondence->handEditedAnchors();
-        CHECK(flagged.contains("non-conflicting/1/7/17/earlier"));
-        const auto replay = replayedFile(store.recoveryDirectory());
-        CHECK(replay.current().draft == edited.draft);
-        CHECK(replay.correspondence() && replay.correspondence()->handEditedAnchors() == flagged);
-    });
     for (const auto side : {SourceSide::Stage2, SourceSide::Stage3}) {
         suite.run("whole-file replacement undo and redo recover text and decisions: " + nameOf(side), [=] {
             QTemporaryDir directory;

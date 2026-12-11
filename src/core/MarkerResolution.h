@@ -84,20 +84,23 @@ struct SectionPlacement {
 void settleLaunchAnchors(CorrespondenceMap &mapping, std::string_view text, std::size_t markerSize,
                          const MarkerScan *scan = nullptr);
 
-// Where Git copied a launch block's region of `side` from: the bytes of that
-// side's source the region holds, without a line ending Git added at the end
-// of the text. Git copies a side's conflicting text into that side's region
-// only, so the source is compared with the launch result in which every block
-// keeps only that region, as settleLaunchAnchors does. A region gets a range
-// only where that comparison maps all of it to unchanged source text, and an
-// empty region only where it has one source position. Repeated text, a
-// region that differs from its source, orphan marker lines in `scan`, a block
-// that is not in `scan` and the earlier version give no range. `scan` is
+// Places the anchors that `ids` names in the same side views, whatever their
+// state (see CorrespondenceMap::place), and leaves every other anchor as it
+// is. `scan` is resultMarkers() of mapping.text(), the launch result. A scan
+// with orphan marker lines places none.
+void placeLaunchAnchors(CorrespondenceMap &mapping, const MarkerScan &scan, const std::set<std::string> &ids);
+
+// Where Git copied each launch block's region of `side` from, in block order:
+// the bytes of that side's source the region holds, without a line ending Git
+// added at the end of the text. Git copies a side's conflicting text into that
+// side's region only, so one comparison sets the source against the launch
+// result in which every block keeps only that region, as settleLaunchAnchors
+// does. A region gets a range only where that comparison maps all of it to
+// unchanged source text, and an empty region only where it has one source
+// position. Repeated text, a region that differs from its source, orphan
+// marker lines in `scan` and the earlier version give no range. `scan` is
 // resultMarkers() of mapping.text(), the launch result. Throws only
 // std::bad_alloc.
-[[nodiscard]] std::optional<ByteRange> launchRegionSource(const CorrespondenceMap &mapping, const MarkerScan &scan,
-                                                          const MarkerRange &block, SourceSide side);
-// The same for every block of `scan`, in block order, with one comparison.
 [[nodiscard]] std::vector<std::optional<ByteRange>> launchRegionSources(const CorrespondenceMap &mapping,
                                                                         const MarkerScan &scan, SourceSide side);
 

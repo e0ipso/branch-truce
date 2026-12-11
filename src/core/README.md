@@ -24,8 +24,7 @@ Each unit depends only on the ones listed before it.
 - `ConflictMarkers`: recognizes marker lines of a given marker size and
   assembles blocks.
 - `ChoiceCatalogue`: the source scopes of Git's conflicts a user can accept or
-  ignore, indexed by contribution and section, and the recorded change scopes
-  that a launch binds only so that recovery records naming them still restore.
+  ignore, indexed by contribution and section.
 - `MarkerResolution`: places candidate sections inside or outside the launch
   marker blocks, ties marker blocks to choice sections and plans the edits
   that resolve them.

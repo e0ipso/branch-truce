@@ -419,9 +419,7 @@ bool CorrespondenceMap::bind(const SourceAnchor &source)
         || anchors_.contains(source.contributionId))
         return false;
     auto budget = anchorBudget_;
-    if (!budget.take(1,
-                     sizeof(ResultAnchor) + 4 * sizeof(void *) + 2 * source.contributionId.size()
-                         + sources_->path.size() + sources_->provenance.sessionId.size() + captured->objectId.size())
+    if (!budget.take(1, anchorBytes(source.contributionId, *captured))
         || (!resultLines_ && lineCount(text_) > kMaxIndexedLines))
         throw std::length_error("Anchor metadata limit");
     if (!resultLines_) resultLines_ = std::make_shared<const std::vector<std::size_t>>(lineStarts(text_));
@@ -439,29 +437,63 @@ bool CorrespondenceMap::bind(const SourceAnchor &source)
     return true;
 }
 
+void CorrespondenceMap::unbind(const std::string &id) noexcept
+{
+    const auto found = anchors_.find(id);
+    if (found == anchors_.end()) return;
+    // A bound anchor's source was captured, and the captures never change.
+    if (const auto &captured = sources_->source(found->second.source.side)) {
+        anchorBudget_.entries += 1;
+        anchorBudget_.bytes += anchorBytes(id, *captured);
+    }
+    anchors_.erase(found);
+}
+
+std::size_t CorrespondenceMap::anchorBytes(const std::string &id, const SourceSnapshot &captured) const noexcept
+{
+    return sizeof(ResultAnchor) + 4 * sizeof(void *) + 2 * id.size() + sources_->path.size()
+        + sources_->provenance.sessionId.size() + captured.objectId.size();
+}
+
 void CorrespondenceMap::settle(SourceSide side, const std::vector<ByteRange> &dropped, bool exact)
+{
+    settleAnchors(side, dropped, exact, nullptr);
+}
+
+void CorrespondenceMap::place(SourceSide side, const std::vector<ByteRange> &dropped, const std::set<std::string> &ids)
+{
+    settleAnchors(side, dropped, false, &ids);
+}
+
+void CorrespondenceMap::settleAnchors(SourceSide side, const std::vector<ByteRange> &dropped, bool exact,
+                                      const std::set<std::string> *ids)
 {
     const auto *source = this->source(side);
     // Launch text that differs from its source, never a hand edit.
     const auto changed = [&](const ResultAnchor &anchor) {
         return exact && anchor.state == AnchorState::Mapped && anchor.manualOverlap && !anchor.handEdited;
     };
-    const auto unsettled = [&](const ResultAnchor &anchor) {
-        return anchor.source.side == side && (anchor.state == AnchorState::Ambiguous || changed(anchor));
+    const auto unsettled = [&](const std::string &id, const ResultAnchor &anchor) {
+        if (anchor.source.side != side) return false;
+        if (ids) return ids->contains(id);
+        return anchor.state == AnchorState::Ambiguous || changed(anchor);
     };
-    if (!source
-        || std::none_of(anchors_.begin(), anchors_.end(), [&](const auto &entry) { return unsettled(entry.second); }))
+    if (!source || std::none_of(anchors_.begin(), anchors_.end(), [&](const auto &entry) {
+            return unsettled(entry.first, entry.second);
+        }))
         return;
     const KeptView kept(text_, dropped);
     const auto passages = algorithm_->compare(*source, kept.text());
     const auto viewLines = lineStarts(kept.text());
     const LinePairing pairing{sourceLines_->at(side), viewLines};
-    for (auto &entry : anchors_) {
-        auto &anchor = entry.second;
-        if (!unsettled(anchor)) continue;
+    for (auto &[id, anchor] : anchors_) {
+        if (!unsettled(id, anchor)) continue;
         const auto projected = project(passages, anchor.source.range, anchor.source.affinity, &pairing);
-        const auto range = projected.range ? kept.place(*projected.range) : std::nullopt;
-        if (projected.state != AnchorState::Mapped || !range || (changed(anchor) && projected.changed)) continue;
+        const auto range = projected.range ? kept.place(*projected.range, ids != nullptr) : std::nullopt;
+        // A mapped anchor moves only to text that holds its source unchanged.
+        if (projected.state != AnchorState::Mapped || !range
+            || (anchor.state == AnchorState::Mapped && projected.changed))
+            continue;
         anchor.state = AnchorState::Mapped;
         anchor.result = range;
         anchor.manualOverlap = projected.changed && range->begin != range->end;

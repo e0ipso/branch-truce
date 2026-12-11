@@ -324,8 +324,8 @@ void theSessionAlignsWithTheAlgorithmItIsGiven()
     const auto algorithm = std::make_shared<CountingAlgorithm>();
     auto file = diff3Session(algorithm);
     CHECK(file.support() == Support::Supported && file.correspondence() && !file.choices().empty());
-    // Three sources against the result, the two sides, and each side against the earlier version.
-    CHECK(algorithm->calls >= 6);
+    // Three sources against the result, then the two sides against each other.
+    CHECK(algorithm->calls >= 4);
     const auto opened = algorithm->calls.load();
     CHECK(file.editResult(1, {{0, 0}, "typed\n"}) == Transition::Applied);
     CHECK(algorithm->calls > opened);
@@ -377,9 +377,9 @@ void multiEditAndMarkerCleanupCommandsAlignOnlyTheirFinalText()
 
 void aFailedOpeningLeavesNothingHalfBuilt()
 {
-    // Calls 1 to 3 align the sources, 4 builds the choices and 5 fails while
-    // comparing the earlier version with a side for the recorded change scopes.
-    auto file = diff3Session(std::make_shared<CountingAlgorithm>(5));
+    // Calls 1 to 3 align the sources, and 4 fails while comparing the two
+    // sides to build the choices.
+    auto file = diff3Session(std::make_shared<CountingAlgorithm>(4));
     CHECK(file.support() == Support::Unreadable && !file.correspondence());
     CHECK(file.loadFailure() == LoadFailure{LoadFailureReason::OutOfMemory});
     CHECK(file.choices().empty());
@@ -1368,7 +1368,8 @@ std::string scopeText(const FileSession &file, const ChoiceTarget &target)
 
 // Every choice scope and launch decision belongs to the conflict on the line
 // after the header. The change only one side made, which Git merged, has no
-// choice target, decision or count.
+// choice target, decision, count or anchor. Each choice scope has one anchor
+// and no other anchor stays bound.
 void expectOnlyTheFirstLineConflicts(const FileSession &file)
 {
     CHECK(!file.choices().empty());
@@ -1385,6 +1386,10 @@ void expectOnlyTheFirstLineConflicts(const FileSession &file)
     }
     CHECK(recorded == decisions);
     CHECK(file.conflictCount() == 1 && file.facts().undecided == decisions.size());
+    CHECK(file.correspondence()->anchorCount() == file.choices().size());
+    for (const auto &candidate : choiceTargets(*file.snapshots(), *file.algorithm()))
+        if (!file.catalogue().find(candidate.source.contributionId))
+            CHECK(file.correspondence()->anchor(candidate.source.contributionId) == nullptr);
 }
 
 // Both sides change the first line, so Git leaves it in conflict. Only the
@@ -1428,36 +1433,6 @@ void withoutAnEarlierVersionEverySectionConflicts()
     CHECK(texts == std::set<std::string>{"left first\n", "right first\n", "same later\n", "right later\n"});
     CHECK(file.conflictCount() == 2);
 }
-
-// A recovery record saved when every section was a choice keeps decisions for
-// the sections Git merged. Replay restores them all, and only the conflict's
-// undecided decisions count.
-void aDraftRecordedBeforeConflictOnlyChoicesRestoresItsDecisions()
-{
-    const std::string result = "header\nleft first\nbridge\nright later\ntail\n";
-    // The same sides without the earlier version give every section a decision,
-    // as every session recorded before choices were limited to conflicts.
-    const auto older = test_support::diff3File(kMergeLeft, kMergeRight, kMergeEarlier, result, false);
-    auto file = test_support::diff3File(kMergeLeft, kMergeRight, kMergeEarlier, result);
-    auto recorded = older.current().draft;
-    for (const auto &[id, decision] : file.current().draft.decisions) CHECK(recorded.decisions.contains(id));
-    CHECK(recorded.decisions.size() > file.current().draft.decisions.size());
-    // The record accepted the right side of the line Git merged.
-    for (const auto &target : older.choices())
-        if (target.source.side == SourceSide::Stage3 && scopeText(older, target) == "right later\n")
-            for (const auto &id : target.decisions) recorded.decisions[id] = Decision{DecisionValue::Accepted, {}};
-    CHECK(test_support::replay(file, recorded) == Transition::Applied);
-    CHECK(file.current().draft == recorded);
-    CHECK(file.conflictCount() == 1 && file.conflicts().stray == 0);
-    CHECK(choose(file, SourceSide::Stage2, ChoiceAction::ResolveUsingSide) == Transition::Applied);
-    CHECK(file.conflictCount() == 0 && file.facts().undecided == 0);
-    // Resolving the conflict leaves the decisions recorded for the merged line as they were.
-    for (const auto &[id, decision] : recorded.decisions)
-        if (std::none_of(file.choices().begin(), file.choices().end(), [&](const auto &target) {
-                return std::find(target.decisions.begin(), target.decisions.end(), id) != target.decisions.end();
-            }))
-            CHECK(file.current().draft.decisions.at(id) == decision);
-}
 }
 
 int main()
@@ -1471,8 +1446,6 @@ int main()
     suite.run("only the sections Git left in conflict are choices", onlyTheSectionsGitLeftInConflictAreChoices);
     suite.run("a markerless result falls back to the earlier version", aMarkerlessResultFallsBackToTheEarlierVersion);
     suite.run("without an earlier version every section conflicts", withoutAnEarlierVersionEverySectionConflicts);
-    suite.run("a draft recorded before conflict-only choices restores its decisions",
-              aDraftRecordedBeforeConflictOnlyChoicesRestoresItsDecisions);
     suite.run("discarding after loading a large file restores its launch text",
               discardAfterLoadingALargeFileRestoresItsLaunchText);
     suite.run("whole drafts and edits keep UTF-8 text with LF line endings", wholeDraftsKeepTheTextInvariant);

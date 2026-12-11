@@ -28,22 +28,20 @@ struct ChoiceTarget {
 [[nodiscard]] std::vector<ChoiceTarget>
 choiceTargets(const FileSnapshots &snapshots, const CorrespondenceAlgorithm &compare, MetadataBudget budget = {});
 
+// The targets of one section whose left scope is `left`, a range of the left
+// side, and whose right scope is `right`, a range of the right side. Each
+// side's section scope comes first and its line picks follow it, left side
+// first. The IDs are the ones choiceTargets() gives a section of the same
+// ranges. Without both sides captured there are none. The ranges must lie on
+// character boundaries of their sides.
+[[nodiscard]] std::vector<ChoiceTarget> sectionTargets(const FileSnapshots &snapshots, ByteRange left, ByteRange right);
+
 // The sections of `targets` where both sides differ from the earlier version,
 // which a merge cannot take from one side. Without an earlier capture (add/add)
 // every section. `compare` aligns the earlier version with each side.
 [[nodiscard]] std::set<std::string> baseConflicts(const FileSnapshots &snapshots,
                                                   const std::vector<ChoiceTarget> &targets,
                                                   const CorrespondenceAlgorithm &compare);
-
-// The scopes of each exact change one side made against an available earlier
-// capture that no change of the other side competes with: the earlier range,
-// then the side's range. Nothing chooses or decides them. Kept only for
-// recovery: the removed non-conflicting batches applied these changes, and an
-// edit inside one flags its anchor as hand edited, so recovery records name
-// these anchor IDs. A launch binds them so that such records still restore.
-// `compare` aligns the earlier version with each side.
-[[nodiscard]] std::vector<SourceAnchor> recordedChangeScopes(const FileSnapshots &snapshots,
-                                                             const CorrespondenceAlgorithm &compare);
 
 // The targets of one file, indexed once so lookups by contribution or by
 // section do not scan the whole list.

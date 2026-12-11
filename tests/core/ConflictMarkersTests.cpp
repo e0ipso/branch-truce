@@ -42,7 +42,7 @@ std::optional<ByteRange> firstRegionSource(const std::string &left, const std::s
     const auto mapping = launchMap(left, right, launch);
     const auto scan = resultMarkers(launch, kDefaultConflictMarkerSize, &mapping);
     CHECK(scan.blocks.size() == 1 && scan.orphans.empty());
-    return launchRegionSource(mapping, scan, scan.blocks.front(), side);
+    return launchRegionSources(mapping, scan, side).front();
 }
 
 void eachSideRegionIsFoundWhereGitCopiedItFrom()
@@ -65,9 +65,9 @@ void eachSideRegionIsFoundWhereGitCopiedItFrom()
     const auto mapping = launchMap("a\nL1\nm\nL2\nz\n", "a\nR1\nm\nR2\nz\n", many);
     const auto scan = resultMarkers(many, kDefaultConflictMarkerSize, &mapping);
     CHECK(scan.blocks.size() == 2);
-    CHECK(launchRegionSource(mapping, scan, scan.blocks[1], SourceSide::Stage2) == ByteRange{7, 10});
-    CHECK(launchRegionSource(mapping, scan, scan.blocks[1], SourceSide::Stage3) == ByteRange{7, 10});
     CHECK(launchRegionSources(mapping, scan, SourceSide::Stage2)
+          == std::vector<std::optional<ByteRange>>{ByteRange{2, 5}, ByteRange{7, 10}});
+    CHECK(launchRegionSources(mapping, scan, SourceSide::Stage3)
           == std::vector<std::optional<ByteRange>>{ByteRange{2, 5}, ByteRange{7, 10}});
 }
 
@@ -108,8 +108,42 @@ void aRegionWhoseTextRepeatsInItsSourceHasNoRange()
     const auto mapping = launchMap("r\n", "T\n", orphaned);
     const auto scan = resultMarkers(orphaned, kDefaultConflictMarkerSize, &mapping);
     CHECK(scan.blocks.size() == 1 && !scan.orphans.empty());
-    CHECK(!launchRegionSource(mapping, scan, scan.blocks.front(), SourceSide::Stage2));
-    CHECK(!launchRegionSource(mapping, MarkerScan{}, scan.blocks.front(), SourceSide::Stage2));
+    CHECK(launchRegionSources(mapping, scan, SourceSide::Stage2) == std::vector<std::optional<ByteRange>>(1));
+    // A scan without blocks gives no ranges at all.
+    CHECK(launchRegionSources(mapping, MarkerScan{}, SourceSide::Stage2).empty());
+}
+
+// The result range of the anchor `id` when it is mapped, or nothing.
+std::optional<ByteRange> mappedResult(const CorrespondenceMap &mapping, const std::string &id)
+{
+    const auto *anchor = mapping.anchor(id);
+    if (!anchor || anchor->state != AnchorState::Mapped) return std::nullopt;
+    return anchor->result;
+}
+
+void launchAnchorsSettleInTheRegionGitCopiedThemInto()
+{
+    // The block starts the text and both regions hold "x", so the whole
+    // result leaves the left "x" ambiguous. The left side's view starts with
+    // its region, after the dropped begin marker line.
+    const std::string first = "<<<<<<< ours\nx\n=======\nx\nw\n>>>>>>> theirs\ny\n";
+    auto settled = launchMap("x\ny\n", "x\nw\ny\n", first);
+    CHECK(settled.bind({"x", SourceSide::Stage2, {0, 2}}) && settled.anchor("x")->state == AnchorState::Ambiguous);
+    const auto scan = resultMarkers(first, kDefaultConflictMarkerSize, &settled);
+    settleLaunchAnchors(settled, first, kDefaultConflictMarkerSize, &scan);
+    CHECK(mappedResult(settled, "x") == ByteRange{13, 15});
+    // The whole result maps the left "a" and "x" into the right region, where
+    // the two lines follow each other, so settling leaves the left "x" there.
+    // Placing moves only the anchors it names into the left region.
+    const std::string apart = "<<<<<<< ours\nx\n=======\na\nx\n>>>>>>> theirs\n";
+    auto placed = launchMap("a\nx\n", "a\nx\n", apart);
+    CHECK(placed.bind({"named", SourceSide::Stage2, {2, 4}}) && placed.bind({"other", SourceSide::Stage2, {2, 4}}));
+    CHECK(mappedResult(placed, "named") == ByteRange{25, 27} && mappedResult(placed, "other") == ByteRange{25, 27});
+    const auto blocks = resultMarkers(apart, kDefaultConflictMarkerSize, &placed);
+    settleLaunchAnchors(placed, apart, kDefaultConflictMarkerSize, &blocks);
+    CHECK(mappedResult(placed, "named") == ByteRange{25, 27});
+    placeLaunchAnchors(placed, blocks, {"named"});
+    CHECK(mappedResult(placed, "named") == ByteRange{13, 15} && mappedResult(placed, "other") == ByteRange{25, 27});
 }
 
 void markerSizeFollowsGitsReadingOfTheAttribute()
@@ -314,5 +348,7 @@ int main()
     suite.run("an empty region is found only at one position", anEmptyRegionIsFoundOnlyAtOnePosition);
     suite.run("a region whose text repeats or differs in its source has no range",
               aRegionWhoseTextRepeatsInItsSourceHasNoRange);
+    suite.run("launch anchors settle in the region Git copied them into",
+              launchAnchorsSettleInTheRegionGitCopiedThemInto);
     return suite.report();
 }
