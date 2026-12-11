@@ -26,7 +26,7 @@ Preserve the repository file's existing content when opening a result, including
 
 Let the user compare the result with either original source throughout review. Provide the common earlier version on demand when available, and explain when it is unavailable. Let the user show and hide it without losing the result or choices. Do not consume permanent reading space with it unless the user chooses to view it.
 
-Show corresponding passages with enough surrounding text to judge them. Distinguish additions, removals, modifications, and competing changes using more than color. Use word-level highlighting without suggesting a separate acceptance control for every highlighted word. Keep original context accessible when correspondence is uncertain.
+Show corresponding passages with enough surrounding text to judge them. Mark only conflicts and the user's own edits; text Git merged cleanly carries no highlight. Distinguish competing changes, removals within a conflict and hand edits using more than color. Use word-level highlighting without suggesting a separate acceptance control for every highlighted word. Keep original context accessible when correspondence is uncertain.
 
 Provide search within sources and result with a clear scope, line wrapping, and controls to reveal spaces and tabs. Keep whitespace-only changes discoverable. Make these reading controls preserve the text and resolution decisions.
 

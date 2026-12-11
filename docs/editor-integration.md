@@ -62,7 +62,11 @@ text replacement is used for spacing. Text padding and gutter insets also leave
 the stored bytes unchanged.
 
 Only Git's conflicts are choices; a range Git merged cleanly has no row,
-control or cue. Each unresolved conflict shows Use left, Use right, Both (a menu
+control or cue. Every complete conflict-marker block of the launch result is one
+conflict with its own section. A block that no candidate section fills gets a
+section derived from the source text Git copied into its two regions (see
+`src/core/EditingCommands.md`), so each block has all four actions and counts
+once. Each unresolved conflict shows Use left, Use right, Both (a menu
 with Left first and Right first) and Edit on its first Result row:
 `ConflictActionRows` places `ConflictActions` at the trailing edge of the text
 in view on the folded marker row, on the opening marker line while the markers
@@ -88,8 +92,8 @@ Undo is the shared history undo. It shows only while the newest history entry
 changed that conflict's decisions, which `SelectedFile` finds by comparing the
 current decisions with those of the entry undo would restore.
 
-Source panes carry no choice buttons and reserve no column. `ChoiceLane` holds
-one `ChoiceMenu` per source range, and the source editor's right-click, hold,
+Source panes reserve no column. `ChoiceLane` holds
+one `SourceConflictActions` per source range and one `ChoiceMenu` per source range, and the source editor's right-click, hold,
 Menu and Shift+F10 routes open the menu of the range under the line. An empty
 range (a deletion) has no line: a pointer within a small distance of its rule,
 where the line backgrounds and connector bands draw it, opens its menu, and the
@@ -102,22 +106,37 @@ Accept and Ignore for each line of the range, then the conflict's actions.
 Decided ranges keep their menu. The number gutter keeps one state glyph; full
 decisions remain inspectable there. Both source lanes sit in one
 `scopedChoices` item laid over the panes. Hiding the choices hides the range
-menus and the Result actions without changing the panes' widths or heights.
+menus, the hover actions and the Result actions without changing the panes'
+widths or heights.
 
-Diff colours come from the selected file's `passages` and `regions`. Each line
-gets one kind: added, changed, conflict, or manual when a hand-edited result
+`SourceConflictActions` shows "Use this side" and "Both" (a menu with Left
+first and Right first) on the first row of an unresolved conflict's range, at
+the pane edge that faces the result. It reads the hovered row from the source
+text's existing hover observer, so hover still reaches the text, and it shows
+while the pointer is on the range or on the actions, or while an action has
+focus. Enablement comes from `ComparisonPresentation::conflicts` for the range's
+section (`useLeft`, `useRight`, `both`), and `open` is true while a side is
+undecided. A resolved conflict and a range Git merged cleanly show nothing. The
+actions emit the `chosen` signal of the range menu, which goes to
+`window.choose` and the one choice path. They show their icons only when their
+text does not fit. Line Accept and Ignore stay in the range menu.
+
+Diff colours come from the selected file's `passages` and `regions`. Only conflicts and hand edits
+are marked. A line gets one kind: conflict, or manual when a hand-edited result
 region covers it. Remaining result marker blocks and stray marker lines retain
 their warning kind. Only sections Git left in conflict have choices, so their
 undecided ranges take the conflict kind in the panes and connector bands. Ranges
-Git merged have no choice and keep their added or changed kind. Accepted/ignored styling is
+Git merged cleanly have no kind: no background, glyph, connector band or word
+highlight, and hovering such a line highlights nothing. The earlier-version
+pane holds no conflicts and has no marks. Accepted/ignored styling is
 projected separately, with precise line decisions taking precedence over a
 section's state and manual edits and marker warnings retaining their precedence.
-Where the compared text has lines this pane
-lacks, the line boundary gets a gap rule. A
+Where the other side of a conflict has lines this pane
+lacks, the line boundary gets a gap rule; a range Git merged cleanly gets none. A
 `LineBackgrounds` layer under each TextArea paints them with the
 `Kirigami.Theme` roles in `docs/ui-design.md`, spanning whole blocks so wrapped
 lines stay covered. It never sets character formats. The `markerSlot` shows the
-matching glyph (`+`, `~`, `!`, `m`, and `−` for a gap). Correspondence with the
+matching glyph (`!`, `m`, and `−` for the gap at the empty end of a conflict). Correspondence with the
 left, right or both captured sources and the full decision description are in
 the number/glyph tooltip and accessible description, without extra columns.
 The same layer highlights the lines of the
@@ -135,7 +154,9 @@ choice sections it encloses, so its marker lines are still the ones Git wrote.
 expected text. While both endpoints match, it hides every block after the
 opening line through the closing line with `QTextBlock::setVisible`. The opening
 line stays in the layout as a single non-wrapping row, covered by `FoldedRows`
-with the label "Unresolved conflict" in DemiBold and `negativeTextColor`, or,
+with the label "Unresolved conflict" in DemiBold and `negativeTextColor`
+(elided to the width the row's actions leave, and the actions go icon-only
+before they reach the full label), or,
 when a line choice decided one side of a conflict in the block, a label that
 names the decided side and the open side; the conflict's actions sit on the
 same row. The gutter keeps the opening line's number and `!` glyph

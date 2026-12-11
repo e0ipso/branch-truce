@@ -149,7 +149,9 @@ capture identity lengths per entry for choices, indexes, decision identifiers
 and anchors. It reserves every candidate section, including those Git merged.
 A launch binds every candidate to find the sections Git left in conflict, then
 unbinds the anchors no choice needs, so a section Git merged keeps no anchor,
-choice or decision. Anchor binding separately charges its actual identity
+choice or decision. A section derived from a marker block binds only the anchors
+that no candidate bound with the same ID, and a candidate it supersedes is
+unbound with its decisions. Anchor binding separately charges its actual identity
 lengths before copying them, and unbinding gives them back. Initial and replacement decision maps are bounded by
 entry count and aggregate identifier bytes before copying; initialization
 reserves the generated IDs before copying the initial map. Line indexes and

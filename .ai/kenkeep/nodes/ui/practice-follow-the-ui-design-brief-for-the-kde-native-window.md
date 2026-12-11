@@ -26,7 +26,7 @@ The code panes get most of the window. Every other control sits in a toolbar, me
 
 Mark resolved is always available, as PRD.md requires. While source choices remain undecided it opens a confirmation that names how many instead of being disabled; once none remain it acts at once. Save and Mark resolved are the only actions that end work on a file.
 
-Colour roles follow Kirigami's theme: a removed range gets only a `disabledTextColor` tint with no background, and the negative roles (`negativeBackgroundColor`, `negativeTextColor`) are reserved for conflicts, so red marks only ranges that need a decision.
+Colour roles follow Kirigami's theme: the empty end of a conflict gets only a `disabledTextColor` tint with no background, and the negative roles (`negativeBackgroundColor`, `negativeTextColor`) are reserved for conflicts, so red marks only ranges that need a decision. Ranges Git merged cleanly get no role, glyph, connector band or word highlight; the theme has no roles for additions or modifications. Only conflicts, marker blocks and hand edits are marked.
 
 <!-- kk:related:start -->
 # Related

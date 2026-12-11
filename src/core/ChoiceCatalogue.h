@@ -24,12 +24,16 @@ struct ChoiceTarget {
 // Stable, immutable source scopes. A section groups the differing passages
 // between the two captured sides; its line decisions are shared with line
 // picks. `compare` aligns the left side with the right side. These are the
-// candidates: a session keeps only the sections Git left in conflict.
+// candidates: a session keeps only the sections Git left in conflict. A launch
+// marker block that no candidate fills gets a derived section, and a candidate
+// whose scope clashes with the derived one is superseded.
 [[nodiscard]] std::vector<ChoiceTarget>
 choiceTargets(const FileSnapshots &snapshots, const CorrespondenceAlgorithm &compare, MetadataBudget budget = {});
 
 // The targets of one section whose left scope is `left`, a range of the left
-// side, and whose right scope is `right`, a range of the right side. Each
+// side, and whose right scope is `right`, a range of the right side. A launch
+// derives the section of a marker block this way, from the source ranges that
+// Git copied into the block's ours and theirs regions. Each
 // side's section scope comes first and its line picks follow it, left side
 // first. The IDs are the ones choiceTargets() gives a section of the same
 // ranges. Without both sides captured there are none. The ranges must lie on
