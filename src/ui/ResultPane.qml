@@ -179,6 +179,7 @@ ColumnLayout {
                 }
             }
             FoldedRows {
+                id: resultFolds
                 objectName: "resultFoldedRows"
                 width: Math.max(resultEditor.width, resultViewport.width)
                 height: resultGutter.height
@@ -187,6 +188,7 @@ ColumnLayout {
                 conflicts: resultPane.conflicts
                 leftName: resultPane.leftName
                 rightName: resultPane.rightName
+                actionRows: resultActions
             }
             ResolvedBands {
                 objectName: "resultResolvedBands"
@@ -214,6 +216,7 @@ ColumnLayout {
                 actions: resultPane.offerChoices ? resultPane.conflicts : ({})
                 choosing: resultPane.choosing
                 trailingInset: resultBar.visible ? resultBar.width : 0
+                labelWidth: resultFolds.labelMinimum
                 onChosen: (target, action) => resultPane.choiceChosen(target, action)
                 onFocused: (target, active) => resultPane.choiceFocused(target, active)
             }

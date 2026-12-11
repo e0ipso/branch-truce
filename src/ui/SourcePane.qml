@@ -1,6 +1,6 @@
 // One captured source as a read-only pane: its identity header above the text, with line
-// numbers, diff colours and whitespace markers. Its range choices are in its context menu
-// (ChoiceLane); source panes never reserve a column or show choice buttons.
+// numbers, diff colours and whitespace markers. ChoiceLane holds its range context menus and
+// the conflict actions that show over the hovered range; the pane reserves no column for them.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -29,6 +29,12 @@ ColumnLayout {
     property alias editor: sourceText
     property alias viewport: sourceViewport
     property alias blocks: sourceBlocks
+    // The hovered line, or -1, and the pointer's document y in the text, from the text's
+    // own hover observer. Overlays read these instead of adding a hover handler of their own.
+    readonly property int hoveredLine: textHover.line
+    readonly property real hoveredY: textHover.documentY
+    // The width the vertical scroll bar takes at the trailing edge of the viewport, or 0.
+    readonly property real verticalScrollBarWidth: sourceBar.visible ? sourceBar.width : 0
     property EditActions edits: null
     // A comparison pane overrides this method to offer its source-range menu. request is
     // {y}, a pointer's document y in the text, or {position}, the keyboard cursor's position.
@@ -112,10 +118,12 @@ ColumnLayout {
             }
             HoverHandler {
                 id: textHover
+                property int line: -1
+                property real documentY: 0
                 function updateLine(): void {
-                    const y = point.position.y + sourceViewport.contentY - sourceText.y - sourceText.topPadding
-                    const line = hovered ? Math.floor(sourceBlocks.lineAtY(y)) : -1
-                    sourcePane.lineHovered(line, y)
+                    documentY = point.position.y + sourceViewport.contentY - sourceText.y - sourceText.topPadding
+                    line = hovered ? Math.floor(sourceBlocks.lineAtY(documentY)) : -1
+                    sourcePane.lineHovered(line, documentY)
                 }
                 onHoveredChanged: updateLine()
                 onPointChanged: if (hovered) updateLine()
