@@ -110,9 +110,13 @@ menus, the hover actions and the Result actions without changing the panes'
 widths or heights.
 
 `SourceConflictActions` shows "Use this side" and "Both" (a menu with Left
-first and Right first) on the first row of an unresolved conflict's range, at
-the pane edge that faces the result. It reads the hovered row from the source
-text's existing hover observer, so hover still reaches the text, and it shows
+first and Right first) at the pane edge that faces the result. They sit on the
+first row of an unresolved conflict's range that is wholly in view. That is the
+range's first row until the pane scrolls it out of view. Then `ChoiceLane`
+moves the actions to the first row of the range that the view still holds. It
+reads the hovered row from the source text's existing hover observer, so hover
+still reaches the text. The observer maps the pointer's scene position into
+the text, so the hovered row stays right in a scrolled pane. The actions show
 while the pointer is on the range or on the actions, or while an action has
 focus. Enablement comes from `ComparisonPresentation::conflicts` for the range's
 section (`useLeft`, `useRight`, `both`), and `open` is true while a side is
@@ -127,7 +131,11 @@ region covers it. Remaining result marker blocks and stray marker lines retain
 their warning kind. Only sections Git left in conflict have choices, so their
 undecided ranges take the conflict kind in the panes and connector bands. Ranges
 Git merged cleanly have no kind: no background, glyph, connector band or word
-highlight, and hovering such a line highlights nothing. The earlier-version
+highlight, and hovering such a line highlights nothing. A passage can hold
+clean lines beside a conflict, so `PaneMarks::conflictPart` clips it before it
+gets a band or a gap. In a marker block the part keeps the block's result lines
+and the side's lines that map into the block. Elsewhere it keeps the lines that
+have a state and the result lines of their conflict. The earlier-version
 pane holds no conflicts and has no marks. Accepted/ignored styling is
 projected separately, with precise line decisions taking precedence over a
 section's state and manual edits and marker warnings retaining their precedence.
@@ -164,14 +172,15 @@ on `negativeBackgroundColor`; the next number skips the rest of the block.
 Block formatting refreshes layout without editing text. The buffer, positions
 and line numbers stay the document's, so Save, recovery and Mark resolved see
 the same text either way. Each side's passages inside the folded block share
-one conflict band ending on its row. The cursor skips both the row and its
-hidden lines: a key steps over them, a move by lines keeps its column, and a
-selection set by code ends on its anchor's side. A hand edit that changes a
-marker line's text or joins it to a neighbour unties its block from its
-sections, so the block's lines show; undo restores the text and the fold with
-it. Show conflict markers in the file toolbar's overflow menu shows every raw
-block, and Find or Go to line on a folded line turns it on. Each region also
-carries `markersRemain`, true while a block that encloses its section remains.
+one conflict band from the side's conflict lines to the block's row. The cursor
+skips both the row and its hidden lines: a key steps over them, a move by lines
+keeps its column, and a selection set by code ends on its anchor's side. A hand
+edit that changes a marker line's text or joins it to a neighbour unties its
+block from its sections, so the block's lines show; undo restores the text and
+the fold with it. Show conflict markers in the file toolbar's overflow menu
+shows every raw block, and Find or Go to line on a folded line turns it on.
+Each region also carries `markersRemain`, true while a block that encloses its
+section remains.
 
 The panes highlight syntax with KF6 SyntaxHighlighting. The controller gives
 the documents of the left, right, earlier and result panes one `PaneHighlighter`

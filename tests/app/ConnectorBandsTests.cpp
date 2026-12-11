@@ -140,5 +140,51 @@ int main(int argc, char **argv)
         CHECK(lines.value("gaps").toMap().keys() == (QStringList{"13", "8"}));
         CHECK(lines.value("lines").toMap().keys() == (QStringList{"10", "5"}));
     });
+    suite.run("a band joins only its conflict's source lines to its marker block or its result lines", [] {
+        // The right side of a diff3 merge: Git wrote the block on result lines 4-13 and merged
+        // lines 1-3 cleanly. The side's conflict is its lines 4-5, which Git copied to result
+        // lines 11-12. The ambiguous passage pairs the clean line 3 with result lines 3-10, so it
+        // meets the block but holds no line of the conflict.
+        branch_truce::ConnectorBands bands;
+        bands.setSide("stage3");
+        const auto right = [](QVariantMap passage) {
+            passage.insert("side", "stage3");
+            return passage;
+        };
+        const QVariantList passages{right(passage("equal", 1, 3, 1, 3)), right(passage("ambiguous", 3, 4, 3, 11)),
+                                    right(passage("equal", 4, 6, 11, 13)), right(passage("result-only", 6, 6, 13, 14)),
+                                    right(passage("equal", 6, 7, 14, 15))};
+        const auto scope = [](const char *side, const char *state, int sourceBegin, int sourceEnd, int resultBegin,
+                              int resultEnd) {
+            auto c = contribution(state, sourceBegin, sourceEnd);
+            c.side = side;
+            c.section = "conflict";
+            c.mapped = true;
+            c.resultLineBegin = resultBegin;
+            c.resultLineEnd = resultEnd;
+            return c;
+        };
+        const QList<branch_truce::ComparisonContribution> open{scope("stage3", "undecided", 4, 6, 11, 13)};
+        const QVariantList blocks{QVariantMap{{"resultLineBegin", 4}, {"resultLineEnd", 14}}};
+        bands.setPassages(passages);
+        bands.setContributions(open);
+        bands.setMarkerBlocks(blocks);
+        CHECK_EQ(bandLines(bands), (QStringList{"conflict 4-6>11-13", "conflict 6-6>13-14"}));
+        const branch_truce::PaneMarks marks;
+        const auto shown = marks.marks("stage3", passages, open, {}, blocks, {});
+        CHECK_EQ(shown.value("gaps").toMap().keys(), QStringList{"6"});
+        CHECK_EQ(shown.value("lines").toMap().keys(), (QStringList{"4", "5"}));
+        // Folded, the passages that meet the block's row share one band from the conflict's lines.
+        bands.setFold(QVariantMap{{"rows", QVariantMap{{"4", QVariantMap{{"last", 13}}}}}});
+        CHECK_EQ(bandLines(bands), QStringList{"conflict 4-6>4-14"});
+        // Use left replaces the block with the left lines, now result lines 4-5. The right side's
+        // ignored lines join them; its passage still holds the clean line 3 on both sides.
+        bands.setFold({});
+        bands.setMarkerBlocks({});
+        bands.setPassages({right(passage("equal", 1, 3, 1, 3)), right(passage("ambiguous", 3, 6, 3, 6)),
+                           right(passage("equal", 6, 7, 6, 7))});
+        bands.setContributions({scope("stage3", "ignored", 4, 6, 6, 6), scope("stage2", "accepted", 3, 5, 4, 6)});
+        CHECK_EQ(bandLines(bands), QStringList{"ignored 4-6>4-6"});
+    });
     return suite.report();
 }

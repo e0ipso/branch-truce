@@ -110,8 +110,7 @@ void ConnectorBands::appendBand(const QVariantMap &passage, const QVariantMap &r
                                 const PaneMarks::SideStates &states, QVariantList &all, QMap<int, int> &folded) const
 {
     if (string(passage, "side") != side_) return;
-    const auto passageKind = string(passage, "kind");
-    const int sb = number(passage, "sourceLineBegin"), se = number(passage, "sourceLineEnd");
+    const bool equal = string(passage, "kind") == QLatin1String("equal");
     const int rb = number(passage, "resultLineBegin"), re = number(passage, "resultLineEnd");
     int row = 0, stop = 0;
     for (auto it = rows.cbegin(); it != rows.cend(); ++it) {
@@ -122,37 +121,41 @@ void ConnectorBands::appendBand(const QVariantMap &passage, const QVariantMap &r
             break;
         }
     }
-    if (row > 0 && (passageKind != QLatin1String("equal") || (rb > row && re <= stop))) {
-        if (folded.contains(row)) {
-            const int i = folded.value(row);
-            auto band = all.at(i).toMap();
-            band[QStringLiteral("sourceBegin")] = std::min(number(band, "sourceBegin"), sb);
-            band[QStringLiteral("sourceEnd")] = std::max(number(band, "sourceEnd"), se);
-            band[QStringLiteral("resultBegin")] = std::min(number(band, "resultBegin"), rb);
-            band[QStringLiteral("resultEnd")] = std::max(number(band, "resultEnd"), re);
-            all[i] = band;
-        } else {
-            folded[row] = static_cast<int>(all.size());
-            all.append(QVariantMap{{"kind", "conflict"},
-                                   {"sourceBegin", sb},
-                                   {"sourceEnd", se},
-                                   {"resultBegin", std::min(row, rb)},
-                                   {"resultEnd", std::max(stop, re)}});
-        }
+    const bool inRow = row > 0 && (!equal || (rb > row && re <= stop));
+    if (!inRow && equal) return;
+    // A range Git merged cleanly carries no conflict, so it gets no band. The part leaves out
+    // the clean lines that the passage holds beside its conflict.
+    const auto part = PaneMarks::conflictPart(passage, states, markerBlocks_);
+    if (part.kind.isEmpty()) return;
+    if (!inRow) {
+        all.append(QVariantMap{{"kind", part.kind},
+                               {"sourceBegin", part.sourceBegin},
+                               {"sourceEnd", part.sourceEnd},
+                               {"resultBegin", part.resultBegin},
+                               {"resultEnd", part.resultEnd}});
         return;
     }
-    if (passageKind == QLatin1String("equal")) return;
-    // A range Git merged cleanly carries no conflict, so it gets no band.
-    const auto kind = PaneMarks::conflictKind(passage, states, markerBlocks_);
-    if (kind.isEmpty()) return;
-    all.append(
-        QVariantMap{{"kind", kind}, {"sourceBegin", sb}, {"sourceEnd", se}, {"resultBegin", rb}, {"resultEnd", re}});
+    // The passages in a folded block share one band, which ends on the block's one row.
+    if (folded.contains(row)) {
+        const int i = folded.value(row);
+        auto band = all.at(i).toMap();
+        band[QStringLiteral("sourceBegin")] = std::min(number(band, "sourceBegin"), part.sourceBegin);
+        band[QStringLiteral("sourceEnd")] = std::max(number(band, "sourceEnd"), part.sourceEnd);
+        all[i] = band;
+        return;
+    }
+    folded[row] = static_cast<int>(all.size());
+    all.append(QVariantMap{{"kind", "conflict"},
+                           {"sourceBegin", part.sourceBegin},
+                           {"sourceEnd", part.sourceEnd},
+                           {"resultBegin", row},
+                           {"resultEnd", stop}});
 }
 
 QVariantList ConnectorBands::projectBands() const
 {
     // Only the passages of Git's conflicts get bands. Git's merged ranges have no contribution.
-    const auto states = PaneMarks::sideStates(side_, contributions_);
+    const auto states = PaneMarks::sideStates(side_, contributions_, markerBlocks_);
     const auto rows = fold_.value(QStringLiteral("rows")).toMap();
     QMap<int, int> folded;
     QVariantList all;

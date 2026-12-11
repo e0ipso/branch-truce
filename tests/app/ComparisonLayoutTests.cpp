@@ -362,6 +362,60 @@ void addSourceChoiceLayoutCases(Group &scenes)
                   [&] { return fixture.text() == "title\ntitle\n\nintro edited\n\nadded\nintro\nnext\n"; });
         CHECK(fixture.file().conflictCount() == 0);
     });
+    scenes.run("a long conflict scrolled past its first row shows its hover actions on its first row in view", [] {
+        // The left side replaces one line with 60, so its conflict is left lines 2-61: more
+        // rows than the pane shows.
+        std::string lines;
+        for (int line = 1; line <= 60; ++line) lines += "left " + std::to_string(line) + "\n";
+        const auto left = "head\n" + lines + "tail\n";
+        Application controller(test_support::windowConfig());
+        Fixture fixture(controller,
+                        test_support::diff3File(left, "head\nright\ntail\n", "head\nold\ntail\n",
+                                                test_support::ConflictStyle::Diff3));
+        settlePanes(fixture);
+        CHECK(fixture.file().conflictCount() == 1);
+        const auto section = fixture.file().markerSections().front().sections.front();
+        const auto id = QString::fromStdString(
+            fixture.file().catalogue().section(section, SourceSide::Stage2)->source.contributionId);
+        const QStringList actions{"sourceBoth-" + id, "sourceUseSide-" + id};
+        auto *gutter = fixture.item("stage2Gutter");
+        auto *viewport = fixture.item("stage2Viewport");
+        // The top or the first row's height of a line's gutter row, in the pane's content.
+        const auto row = [&](int line, const char *field) {
+            return qmlValue(
+                       gutter,
+                       QStringLiteral("rows.find(row => row.number === %1).%2").arg(line).arg(QLatin1String(field)))
+                .toReal();
+        };
+        // The top of the viewport cuts line 12 in half, so line 13 is the conflict's first row
+        // wholly in view, and its first row, line 2, is far above.
+        CHECK(viewport->setProperty("contentY", row(12, "top") + row(12, "height") / 2));
+        settleFor("the conflict's first row scrolled out of view",
+                  [&] { return gutter->mapToScene(QPointF(0, row(3, "top"))).y() < sceneBounds(viewport).top(); });
+        // Hovering any of its pink lines in view shows the actions on line 13, at the same
+        // place for each line, so the pointer can reach them.
+        const auto button = [&](const QString &name) { return fixture.item(name.toUtf8().constData()); };
+        for (const int hovered : {21, 24}) {
+            hoverSourceLine(fixture, "stage2", hovered);
+            CHECK_EQ(revealedSourceActions(fixture), actions);
+            for (const auto &name : actions) {
+                auto *action = button(name);
+                CHECK(action->isEnabled());
+                const auto bounds = sceneBounds(action);
+                CHECK_LT(std::abs(bounds.top() - gutter->mapToScene(QPointF(0, row(13, "top"))).y()), 0.5);
+                CHECK(bounds.top() >= sceneBounds(viewport).top() && bounds.bottom() <= sceneBounds(viewport).bottom());
+            }
+        }
+        // Use this side goes through the choice preview and resolves the conflict with the left side.
+        test_support::hoverAndClickItem(fixture.window, button("sourceUseSide-" + id));
+        auto *dialog = fixture.object("replacementDialog");
+        settleFor("the left side previewed or applied",
+                  [&] { return dialog->property("visible").toBool() || fixture.file().conflictCount() == 0; });
+        if (dialog->property("visible").toBool()) CHECK(QMetaObject::invokeMethod(dialog, "confirm"));
+        fixture.settleCommand();
+        settleFor("the left side applied", [&] { return fixture.text() == QString::fromStdString(left); });
+        CHECK(fixture.file().conflictCount() == 0);
+    });
     scenes.run("pane headers do not rearrange recursively", [] {
         const test_support::WarningCapture rearranges(
             [](const QString &message) { return message.contains(QStringLiteral("Detected recursive rearrange")); });

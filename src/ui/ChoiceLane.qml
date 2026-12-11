@@ -2,10 +2,10 @@
 // pane's text viewport and reserves none of its width. The source text's context-menu
 // gestures open the menu of the range under the request. While the pointer is on the range of
 // an unresolved conflict, that conflict's "Use this side" and "Both" show on the range's first
-// row (SourceConflictActions). An empty range (a deletion) has no line of its own; its hit zone
-// is the thin rule at its line boundary, where LineBackgrounds and the connector bands draw it:
-// between the lines around the removed text, or after the last line at the end of the file.
-// The next line does not reach it.
+// row in view (SourceConflictActions). An empty range (a deletion) has no line of its own; its
+// hit zone is the thin rule at its line boundary, where LineBackgrounds and the connector bands
+// draw it: between the lines around the removed text, or after the last line at the end of the
+// file. The next line does not reach it.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -113,6 +113,32 @@ Item {
     function lineTop(line: int, revision: int, contentY: real): real {
         return pane.editor.y + pane.editor.topPadding + pane.blocks.yAtLine(line) - contentY
     }
+    // The y in the lane of the first visual row of lines [line, end) that is wholly in view,
+    // or -1 when none is. It is the range's first row unless the pane has scrolled that row
+    // out of view; then it is the row nearest the top of the view. Wrapped lines have several
+    // rows. revision is layoutRevision, so a binding follows relayouts.
+    function firstRowInView(line: int, end: int, revision: int, contentY: real, height: real): real {
+        const first = lineTop(line, revision, contentY)
+        if (first >= 0 && first + rowHeight <= height)
+            return first
+        if (first >= height || lineTop(end, revision, contentY) <= 0)
+            return -1
+        // A document y plus offset is a y in the lane.
+        const offset = first - pane.blocks.yAtLine(line)
+        const shown = pane.blocks.between(-offset, height - offset)
+        for (let i = 0; i < shown.length; ++i) {
+            const block = shown[i]
+            if (block.number < line || block.number >= end || block.rowHeight <= 0)
+                continue
+            // The block's first row whose top is in view. The small allowance keeps a row
+            // whose top is exactly at the top of the view.
+            const above = Math.max(0, Math.ceil((-offset - block.top) / block.rowHeight - 0.001))
+            const top = offset + block.top + above * block.rowHeight
+            if (above * block.rowHeight < block.height && top + rowHeight <= height)
+                return top
+        }
+        return -1
+    }
     Repeater {
         id: menus
         model: lane.rowModel
@@ -131,11 +157,14 @@ Item {
         delegate: SourceConflictActions {
             id: actions
             required property int index
-            // The top of the range's first row in the lane. An empty range has no row; its
-            // actions sit centred on its boundary rule.
-            readonly property real rowTop: lane.lineTop(actions.modelData.line, lane.layoutRevision,
-                lane.pane.viewport.contentY)
-                - (actions.modelData.line === actions.modelData.end ? lane.rowHeight / 2 : 0)
+            readonly property bool emptyRange: actions.modelData.line === actions.modelData.end
+            // The top in the lane of the range's first row in view, or -1. An empty range has
+            // no row; its actions sit centred on its boundary rule.
+            readonly property real rowTop: emptyRange
+                ? lane.lineTop(actions.modelData.line, lane.layoutRevision, lane.pane.viewport.contentY)
+                    - lane.rowHeight / 2
+                : lane.firstRowInView(actions.modelData.line, actions.modelData.end, lane.layoutRevision,
+                    lane.pane.viewport.contentY, lane.height)
             presentation: lane.presentation
             rowHeight: lane.rowHeight
             choosing: lane.choosing

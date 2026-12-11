@@ -1,9 +1,9 @@
 // The actions of one unresolved conflict over its range in a source pane: "Use this side"
 // and "Both", a menu with "Left first" and "Right first". They sit on the range's first row
-// at the pane edge that faces the result. They show while the pointer is on the range or on
-// them, or while one of them has focus. Each action sends chosen(target, action), the one
-// path that every conflict action takes. A resolved conflict shows no actions. Line Accept
-// and Ignore stay in the range's context menu.
+// in view, at the pane edge that faces the result. They show while the pointer is on the
+// range or on them, or while one of them has focus. Each action sends chosen(target, action),
+// the one path that every conflict action takes. A resolved conflict shows no actions. Line
+// Accept and Ignore stay in the range's context menu.
 pragma ComponentBehavior: Bound
 
 import QtQuick

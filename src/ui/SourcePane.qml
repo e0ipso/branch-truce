@@ -116,12 +116,15 @@ ColumnLayout {
                 id: sourceBar
                 objectName: sourcePane.paneName + "VerticalScrollBar"
             }
+            // A handler declared in a Flickable reports positions in its content, so the pointer's
+            // scene position is mapped into the text instead. That position stays right while
+            // the text scrolls under a pointer that does not move.
             HoverHandler {
                 id: textHover
                 property int line: -1
                 property real documentY: 0
                 function updateLine(): void {
-                    documentY = point.position.y + sourceViewport.contentY - sourceText.y - sourceText.topPadding
+                    documentY = sourceText.mapFromItem(null, point.scenePosition).y - sourceText.topPadding
                     line = hovered ? Math.floor(sourceBlocks.lineAtY(documentY)) : -1
                     sourcePane.lineHovered(line, documentY)
                 }

@@ -22,8 +22,6 @@ using test_support::commandResult;
 using namespace comparison_scene;
 
 namespace {
-QRectF sceneBounds(QQuickItem *item) { return item->mapRectToScene(item->boundingRect()); }
-
 QMap<int, QRectF> visibleMarks(QQuickItem *layer, QQuickItem *viewport)
 {
     QMap<int, QRectF> marks;

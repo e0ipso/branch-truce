@@ -346,6 +346,58 @@ void addConnectorMarkCases(Group &scenes)
             expectBands(fixture, "after undoing redo", "stage3", right);
         }
     });
+    scenes.run("a conflict's bands join only its own lines to its marker block, never the clean lines beside them", [] {
+        // Git writes the block on result lines 4-13 and merges lines 1-3 above it cleanly. The
+        // conflict is left lines 3-4 and right lines 4-5. The right side's correspondence
+        // passage for its clean blank line 3 reaches the block: it pairs that line with result
+        // lines 3-10. No band may cover right line 3 or result line 3.
+        Application controller(test_support::windowConfig());
+        Fixture fixture(controller,
+                        test_support::diff3File("title\n\nintro edited\n\nnext\n",
+                                                "title\ntitle\n\nadded\nintro\nnext\n", "title\n\nintro\n\nnext\n",
+                                                test_support::ConflictStyle::Diff3));
+        settlePanes(fixture);
+        // Folded, each side has one band from its conflict lines to the block's one row.
+        const auto expectFolded = [&](const std::string &when) {
+            const auto expect = [&](const std::string &side, const std::string &band) {
+                test_support::waitUntil([&] { return bandLines(fixture, side) == std::vector<std::string>{band}; },
+                                        [&] {
+                                            std::string drawn;
+                                            for (const auto &line : bandLines(fixture, side)) drawn += " " + line;
+                                            return when + ", the " + side + " handle draws" + drawn + ", not " + band;
+                                        });
+            };
+            expect("stage2", "conflict 3-5>4-14");
+            expect("stage3", "conflict 4-6>4-14");
+        };
+        expectFolded("at launch");
+        // With the markers shown, each passage of the conflict has its own band. The right
+        // side's blank line 3 has none, and no band reaches result line 3.
+        auto *toggle = fixture.object("showConflictMarkers");
+        CHECK(QMetaObject::invokeMethod(toggle, "trigger"));
+        expectBands(fixture, "with the markers shown", "stage2",
+                    {"conflict 3-3>4-5", "conflict 3-4>5-6", "conflict 4-5>6-14"});
+        expectBands(fixture, "with the markers shown", "stage3", {"conflict 4-6>11-13", "conflict 6-6>13-14"});
+        CHECK(QMetaObject::invokeMethod(toggle, "trigger"));
+        expectFolded("with the markers folded again");
+        // Use left removes the block. The left side's accepted lines and the right side's
+        // ignored lines both join the left text on result lines 4-5. The right side's passage
+        // still holds its blank line 3 and result line 3, and the bands still leave them out.
+        const auto section = fixture.file().markerSections().front().sections.front();
+        const auto left = fixture.file().catalogue().section(section, SourceSide::Stage2)->source.contributionId;
+        const auto file = [&] { return QString::number(fixture.file().current().id); };
+        CHECK(test_support::previewResult(
+            controller,
+            controller.choices()->previewChoice("choices", file(), QString::fromStdString(left),
+                                                ChoicePreviewFlow::Action::ResolveUsingSide)));
+        CHECK(commandResult(controller, controller.choices()->applyChoice(true)));
+        fixture.settleCommand();
+        CHECK(fixture.text() == "title\ntitle\n\nintro edited\n\nnext\n");
+        expectBands(fixture, "after Use left", "stage2", {"accepted 3-5>4-6"});
+        expectBands(fixture, "after Use left", "stage3", {"ignored 4-6>4-6"});
+        CHECK(commandResult(controller, controller.commands()->undo("choices", file())));
+        expectFolded("after undo");
+    });
     scenes.run("hover raises counterpart backgrounds and connector bands", [] {
         Application controller(test_support::windowConfig());
         Fixture fixture(controller);

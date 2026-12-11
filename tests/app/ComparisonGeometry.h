@@ -24,6 +24,9 @@ inline QRectF sceneRectangle(QQuickItem *editor, int position)
     return {editor->mapToScene(rect.topLeft()), rect.size()};
 }
 
+// An item's bounds in scene coordinates.
+inline QRectF sceneBounds(QQuickItem *item) { return item->mapRectToScene(item->boundingRect()); }
+
 // The line numbers a pane's gutter shows, each with its scene y.
 inline QMap<int, qreal> gutterNumbers(QQuickItem *gutter)
 {
