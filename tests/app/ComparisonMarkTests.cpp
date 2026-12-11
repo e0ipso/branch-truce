@@ -63,9 +63,7 @@ void addGutterMarkCases(Group &scenes)
         Fixture fixture(controller,
                         test_support::choiceFile("header\nleft first\nshared\ntail\n",
                                                  "header\nright first\nshared\nright extra\ntail\n"));
-        const QMap<QString, QString> glyphs{{"added", "+"},
-                                            {"changed", "~"},
-                                            {"conflict", "!"},
+        const QMap<QString, QString> glyphs{{"conflict", "!"},
                                             {"manual", "m"},
                                             {"accepted", QString(QChar(0x2713))},
                                             {"ignored", QString(QChar(0x00d7))},
@@ -101,7 +99,8 @@ void addGutterMarkCases(Group &scenes)
         }
         CHECK(gapGlyphs + describedGaps > 0);
         // Taking the left side decides every region, and typing in an accepted line marks it manual.
-        // The edited region shows its passage colours again; the right's extra line stays ignored.
+        // A source pane does not mark a hand edit, so the edited region's source lines lose their
+        // colour; the right's extra line stays ignored.
         const auto revision = [&] { return QString::number(fixture.file().current().id); };
         CHECK(test_support::previewResult(
             controller,
@@ -109,11 +108,11 @@ void addGutterMarkCases(Group &scenes)
         CHECK(commandResult(controller, controller.choices()->applyWholeFile()));
         const auto at = static_cast<int>(fixture.text().indexOf("left first"));
         CHECK(commandResult(controller, controller.commands()->editResult("choices", revision(), at, at + 4, "LEFT")));
-        expect("stage2", {"changed"});
+        expect("stage2", {});
         expect("result", {"manual", "removed"});
         // the right's extra line is ignored. Its glyph stays, its text
         // takes the disabled colour, and it gets no background fill.
-        expect("stage3", {"changed"});
+        expect("stage3", {});
         const auto ignoredTinted = [&] {
             const auto stage3 = paintedMarks(fixture, "stage3");
             const auto ignored = stage3.glyphs.keys(QStringLiteral("ignored"));
@@ -194,7 +193,7 @@ void addPassageStyleCases(Group &scenes)
     {
         // The batch fixture's result is the common earlier version. Git merged the
         // left change on line 2 and the right change on line 4, so they have no
-        // choice and keep their passage style; line 6 is the only Git conflict.
+        // choice and no mark; line 6 is the only Git conflict.
         // The result's letters name the sources each line equals; line 6 equals neither.
         const QMap<int, QString> launchLetters{{1, "B"}, {2, "R"}, {3, "B"}, {4, "L"}, {5, "B"}, {7, "B"}};
         auto leftLetters = launchLetters;
@@ -216,19 +215,18 @@ void addPassageStyleCases(Group &scenes)
         };
         const std::array<Choice, 3> choices{{
             {"accept", ChoicePreviewFlow::Action::Accept, "accepted", "undecided", true,
-             regionMarks("changed", {}, "accepted"), regionMarks("changed", "changed", "conflict", leftLetters),
-             regionMarks({}, "changed", "conflict")},
-            {"ignore", ChoicePreviewFlow::Action::Ignore, "ignored", "undecided", false,
-             regionMarks("changed", {}, "ignored"), regionMarks("changed", "changed", "conflict", launchLetters),
-             regionMarks({}, "changed", "conflict")},
+             regionMarks({}, {}, "accepted"), regionMarks({}, {}, "conflict", leftLetters),
+             regionMarks({}, {}, "conflict")},
+            {"ignore", ChoicePreviewFlow::Action::Ignore, "ignored", "undecided", false, regionMarks({}, {}, "ignored"),
+             regionMarks({}, {}, "conflict", launchLetters), regionMarks({}, {}, "conflict")},
             {"resolve", ChoicePreviewFlow::Action::ResolveUsingSide, "accepted", "ignored", true,
-             regionMarks("changed", {}, "accepted"), regionMarks("changed", "changed", "accepted", leftLetters),
-             regionMarks({}, "changed", "ignored")},
+             regionMarks({}, {}, "accepted"), regionMarks({}, {}, "accepted", leftLetters),
+             regionMarks({}, {}, "ignored")},
         }};
         for (const auto &choice : choices) {
             // regionMarks gives an ignored line a tinted text and no background,
-            // so undo also checks that the tint goes. Each check of lines 2 and 4
-            // expects only their passage style: no choice glyph or decided state.
+            // so undo also checks that the tint goes. Each check expects lines 2
+            // and 4 unmarked: no colour, glyph or decided state.
             scenes.run(
                 "a scoped " + choice.name.toStdString()
                     + " on the conflict repaints all three panes and provenance, and undo and redo restore them",
@@ -236,10 +234,9 @@ void addPassageStyleCases(Group &scenes)
                     Application controller(test_support::windowConfig());
                     Fixture fixture(controller);
                     settlePanes(fixture);
-                    expectMarks(fixture, "at launch", "stage2", regionMarks("changed", {}, "conflict"));
-                    expectMarks(fixture, "at launch", "result",
-                                regionMarks("changed", "changed", "conflict", launchLetters));
-                    expectMarks(fixture, "at launch", "stage3", regionMarks({}, "changed", "conflict"));
+                    expectMarks(fixture, "at launch", "stage2", regionMarks({}, {}, "conflict"));
+                    expectMarks(fixture, "at launch", "result", regionMarks({}, {}, "conflict", launchLetters));
+                    expectMarks(fixture, "at launch", "stage3", regionMarks({}, {}, "conflict"));
                     const auto before = fixture.text();
                     const auto &target =
                         test_support::choiceTarget(fixture.file(), SourceSide::Stage2, ChoiceScope::Section);
@@ -281,10 +278,9 @@ void addPassageStyleCases(Group &scenes)
                     CHECK(commandResult(controller, controller.commands()->undo("choices", revision())));
                     CHECK(fixture.text() == before);
                     const auto undone = "after undoing " + choice.name.toStdString();
-                    expectMarks(fixture, undone, "stage2", regionMarks("changed", {}, "conflict"));
-                    expectMarks(fixture, undone, "result",
-                                regionMarks("changed", "changed", "conflict", launchLetters));
-                    expectMarks(fixture, undone, "stage3", regionMarks({}, "changed", "conflict"));
+                    expectMarks(fixture, undone, "stage2", regionMarks({}, {}, "conflict"));
+                    expectMarks(fixture, undone, "result", regionMarks({}, {}, "conflict", launchLetters));
+                    expectMarks(fixture, undone, "stage3", regionMarks({}, {}, "conflict"));
                     // Redo brings the choice back on the conflict alone.
                     CHECK(commandResult(controller, controller.commands()->redo("choices", revision())));
                     const auto redone = "after redoing " + choice.name.toStdString();
@@ -298,21 +294,21 @@ void addPassageStyleCases(Group &scenes)
 
 void addConnectorMarkCases(Group &scenes)
 {
-    scenes.run("each non-equal passage gets a band from its source lines to its result lines", [] {
+    scenes.run("only a conflict's passages get a band from their source lines to their result lines", [] {
         // In the batch fixture the left source differs from the result on lines 2
         // and 6 and the right source on lines 4 and 6. Git merged lines 2 and 4,
-        // which keep their passage bands; line 6 is an undecided Git conflict.
+        // which get no band; line 6 is an undecided Git conflict.
         Application controller(test_support::windowConfig());
         Fixture fixture(controller);
         settlePanes(fixture);
-        const std::vector<std::string> left{"changed 2-3>2-3", "conflict 6-7>6-7"};
-        const std::vector<std::string> right{"changed 4-5>4-5", "conflict 6-7>6-7"};
+        const std::vector<std::string> left{"conflict 6-7>6-7"};
+        const std::vector<std::string> right{"conflict 6-7>6-7"};
         expectBands(fixture, "at launch", "stage2", left);
         expectBands(fixture, "at launch", "stage3", right);
         // A scoped choice on the left section of the line 6 conflict redraws that
         // band in its decided state, and undo and redo restore each look. The
         // right section stays undecided, so its band keeps the conflict role, and
-        // the bands on lines 2 and 4 keep their passage style throughout.
+        // lines 2 and 4 get no band throughout.
         struct Choice {
             QString name;
             ChoicePreviewFlow::Action action;
@@ -320,8 +316,8 @@ void addConnectorMarkCases(Group &scenes)
             std::vector<std::string> right;
         };
         const std::array<Choice, 2> choices{{
-            {"accept", ChoicePreviewFlow::Action::Accept, {"changed 2-3>2-3", "accepted 6-7>6-7"}, right},
-            {"ignore", ChoicePreviewFlow::Action::Ignore, {"changed 2-3>2-3", "ignored 6-7>6-7"}, right},
+            {"accept", ChoicePreviewFlow::Action::Accept, {"accepted 6-7>6-7"}, right},
+            {"ignore", ChoicePreviewFlow::Action::Ignore, {"ignored 6-7>6-7"}, right},
         }};
         for (const auto &choice : choices) {
             // The conflict's left section is the only left section choice.
@@ -418,7 +414,8 @@ void addConnectorMarkCases(Group &scenes)
         // source, which fills the split, and leaves the result as it was.
         auto *right = fixture.item("stage3Viewport");
         const auto bandsBefore = bandLines(fixture, "stage2");
-        CHECK(bandsBefore == (std::vector<std::string>{"changed 2-3>2-3", "conflict 6-7>6-7"}));
+        // Git merged line 2 cleanly, so the conflict on line 6 has the only band.
+        CHECK(bandsBefore == (std::vector<std::string>{"conflict 6-7>6-7"}));
         const auto leftWidth = left->width();
         const auto resultWidth = result->width();
         const auto rightWidth = right->width();

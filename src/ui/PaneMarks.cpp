@@ -55,8 +55,6 @@ int PaneMarks::rank(const QString &kind)
     if (kind == QLatin1String("conflict")) return 5;
     if (kind == QLatin1String("manual")) return 4;
     if (kind == QLatin1String("accepted") || kind == QLatin1String("ignored")) return 3;
-    if (kind == QLatin1String("changed")) return 2;
-    if (kind == QLatin1String("added")) return 1;
     return 0;
 }
 namespace {
@@ -81,53 +79,50 @@ QList<ComparisonContribution> PaneMarks::stylingRegions(const QList<ComparisonCo
     }
     return styled;
 }
-QVariantList PaneMarks::decoratedPassages(const QVariantList &passages)
+PaneMarks::SideStates PaneMarks::sideStates(const QString &side, const QList<ComparisonContribution> &contributions)
 {
-    // A source can already match an automatically merged result. Its equal
-    // correspondence still carries the result's change against the earlier
-    // version. Keep that change separate from source-decision state.
-    QMap<int, QString> resultKinds;
-    for (const auto &value : passages) {
-        const auto p = value.toMap();
-        if (string(p, "side") != QLatin1String("earlier")) continue;
-        const auto kind = string(p, "kind");
-        if (kind == QLatin1String("equal") || kind == QLatin1String("source-only")) continue;
-        const auto decoration =
-            kind == QLatin1String("result-only") ? QStringLiteral("added") : QStringLiteral("changed");
-        for (int line = number(p, "resultLineBegin"); line < number(p, "resultLineEnd"); ++line)
-            resultKinds.insert(line, decoration);
+    SideStates states;
+    const auto decide = [](QMap<int, QString> &byLine, int line, const QString &kind) {
+        if (!byLine.contains(line) || rank(byLine.value(line)) < rank(kind)) byLine.insert(line, kind);
+    };
+    // Contributions exist only for sections Git left in conflict, so an undecided one is a conflict.
+    for (const auto &region : stylingRegions(contributions)) {
+        if (region.side != side) continue;
+        const auto kind = region.state == QLatin1String("undecided") ? QStringLiteral("conflict") : region.state;
+        const int begin = region.sourceLineBegin, end = region.sourceLineEnd;
+        if (begin == end) decide(states.boundaries, begin, kind);
+        for (int line = begin; line < end; ++line) decide(states.lines, line, kind);
     }
-    QVariantList decorated;
-    for (const auto &value : passages) {
-        const auto p = value.toMap();
-        const int begin = number(p, "resultLineBegin"), end = number(p, "resultLineEnd");
-        if (string(p, "side") == QLatin1String("earlier") || string(p, "kind") != QLatin1String("equal") || begin >= end
-            || resultKinds.isEmpty()) {
-            decorated.append(value);
-            continue;
-        }
-        int first = begin;
-        while (first < end) {
-            const auto kind = resultKinds.value(first, QStringLiteral("equal"));
-            int stop = first + 1;
-            while (stop < end && resultKinds.value(stop, QStringLiteral("equal")) == kind) ++stop;
-            // These are line-only decoration ranges, never editing targets.
-            decorated.append(
-                QVariantMap{{QStringLiteral("side"), p.value(QStringLiteral("side"))},
-                            {QStringLiteral("kind"), kind},
-                            {QStringLiteral("comparisonKind"), QStringLiteral("equal")},
-                            {QStringLiteral("sourceLineBegin"), number(p, "sourceLineBegin") + first - begin},
-                            {QStringLiteral("sourceLineEnd"), number(p, "sourceLineBegin") + stop - begin},
-                            {QStringLiteral("resultLineBegin"), first},
-                            {QStringLiteral("resultLineEnd"), stop}});
-            first = stop;
-        }
+    return states;
+}
+bool PaneMarks::meets(int begin, int end, int first, int stop)
+{
+    return begin < end ? begin < stop && first < end : begin > first && begin < stop;
+}
+QString PaneMarks::conflictKind(const QVariantMap &passage, const SideStates &states, const QVariantList &markerBlocks)
+{
+    const int rb = number(passage, "resultLineBegin"), re = number(passage, "resultLineEnd");
+    for (const auto &value : markerBlocks) {
+        const auto block = value.toMap();
+        if (meets(rb, re, number(block, "resultLineBegin"), number(block, "resultLineEnd")))
+            return QStringLiteral("conflict");
     }
-    return decorated;
+    const int sb = number(passage, "sourceLineBegin"), se = number(passage, "sourceLineEnd");
+    const auto &byLine = sb == se ? states.boundaries : states.lines;
+    QString kind;
+    for (int line = sb; line < std::max(se, sb + 1); ++line)
+        if (byLine.contains(line) && rank(byLine.value(line)) > rank(kind)) kind = byLine.value(line);
+    return kind;
 }
 namespace {
 struct MarkedLines {
-    explicit MarkedLines(const QString &selected) : pane(selected), result(selected == QLatin1String("result")) {}
+    MarkedLines(const QString &selected, const QList<ComparisonContribution> &contributions,
+                const QVariantList &markerBlocks)
+        : pane(selected), result(selected == QLatin1String("result")), blocks(markerBlocks)
+    {
+        for (const auto &side : {QStringLiteral("stage2"), QStringLiteral("stage3")})
+            if (result || side == pane) sides.insert(side, PaneMarks::sideStates(side, contributions));
+    }
     void mark(int first, int end, const QString &kind)
     {
         for (int line = first; line < end; ++line) {
@@ -136,26 +131,26 @@ struct MarkedLines {
                 lines.insert(key, kind);
         }
     }
+    // Passages put no mark on a line. In the result, an equal passage records which
+    // sources a line matches, for inspection. A passage whose range is empty in this
+    // pane leaves a gap only when it carries a conflict. Those passages also get a
+    // connector band.
     void passage(const QVariantMap &p)
     {
         const auto side = string(p, "side"), kind = string(p, "kind");
-        if (result ? side == QLatin1String("earlier") : side != pane) return;
-        const int first = number(p, result ? "resultLineBegin" : "sourceLineBegin");
-        const int end = number(p, result ? "resultLineEnd" : "sourceLineEnd");
-        if (p.value(QStringLiteral("comparisonKind"), kind).toString() == QLatin1String("equal")) {
-            if (result)
-                for (int line = first; line < end; ++line) from[line] |= side == QLatin1String("stage2") ? 1U : 2U;
-            if (kind != QLatin1String("equal")) mark(first, end, kind);
-        } else if (kind == QLatin1String(result ? "source-only" : "result-only"))
-            gaps.insert(QString::number(first), true);
-        else
-            mark(first, end,
-                 kind == QLatin1String("changed") || kind == QLatin1String("ambiguous") ? QStringLiteral("changed")
-                                                                                        : QStringLiteral("added"));
+        const auto states = sides.constFind(side);
+        if (states == sides.cend()) return;
+        if (result && kind == QLatin1String("equal")) {
+            for (int line = number(p, "resultLineBegin"); line < number(p, "resultLineEnd"); ++line)
+                from[line] |= side == QLatin1String("stage2") ? 1U : 2U;
+        } else if (kind == QLatin1String(result ? "source-only" : "result-only")
+                   && !PaneMarks::conflictKind(p, *states, blocks).isEmpty()) {
+            gaps.insert(QString::number(number(p, result ? "resultLineBegin" : "sourceLineBegin")), true);
+        }
     }
     // Every contribution belongs to a section Git left in conflict, so an
-    // undecided one needs a decision. Git's merged ranges have none and keep
-    // their passage style.
+    // undecided one needs a decision. Git's merged ranges have none, so they
+    // carry no mark.
     void contribution(const ComparisonContribution &r)
     {
         const auto state = r.state;
@@ -202,6 +197,9 @@ struct MarkedLines {
     }
     const QString &pane;
     bool result;
+    const QVariantList &blocks;
+    // The contribution states of each source side whose passages this pane reads.
+    QMap<QString, PaneMarks::SideStates> sides;
     QVariantMap lines, gaps;
     QMap<int, unsigned> from;
 };
@@ -210,8 +208,8 @@ QVariantMap PaneMarks::marks(const QString &pane, const QVariantList &passages,
                              const QList<ComparisonContribution> &contributions, const QVariantList &edited,
                              const QVariantList &blocks, const QVariantList &orphans) const
 {
-    MarkedLines projection(pane);
-    for (const auto &value : decoratedPassages(passages)) projection.passage(value.toMap());
+    MarkedLines projection(pane, contributions, blocks);
+    for (const auto &value : passages) projection.passage(value.toMap());
     for (const auto &region : stylingRegions(contributions)) projection.contribution(region);
     if (projection.result) projection.resultMarks(edited, blocks, orphans);
     return projection.data();

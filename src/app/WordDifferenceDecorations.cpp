@@ -179,13 +179,14 @@ QList<QTextLayout::FormatRange> WordDifferenceDecorations::formats(const Pane &p
     for (const auto &[start, length] : (ranges ? *ranges : none).ranges) {
         const auto block = pane.document->findBlock(start);
         const auto kind = lines.value(QString::number(block.blockNumber() + 1)).toString();
-        // The same role the line background takes for its kind.
-        const auto role = kind == QLatin1String("added") || kind == QLatin1String("accepted")
-            ? QStringLiteral("positive")
+        // The same role the line background takes for its kind. A line without a mark,
+        // such as one that Git merged cleanly, gets no word ranges.
+        const auto role = kind == QLatin1String("accepted")                         ? QStringLiteral("positive")
             : kind == QLatin1String("conflict") || kind == QLatin1String("markers") ? QStringLiteral("negative")
             : kind == QLatin1String("manual")                                       ? QStringLiteral("neutral")
             : kind == QLatin1String("ignored")                                      ? QStringLiteral("disabled")
-                                                                                    : QStringLiteral("active");
+                                                                                    : QString();
+        if (role.isEmpty()) continue;
         QTextLayout::FormatRange range;
         range.start = start;
         range.length = length;

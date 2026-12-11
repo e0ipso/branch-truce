@@ -1,5 +1,6 @@
 // Computes connector passages and their visible geometry for a pair of panes.
 #pragma once
+#include "PaneMarks.h"
 #include "TextBlocks.h"
 #include "app/ComparisonPresentation.h"
 #include <QMap>
@@ -99,8 +100,8 @@ private:
     QVariantList projectBands() const;
     QVariantMap bandOnLine(int line, bool result, bool emptyRanges) const;
     QVariantList projectPassages(const QMap<int, QString> &lines) const;
-    void appendBand(const QVariantMap &passage, const QVariantMap &rows, const QMap<int, QString> &lines,
-                    const QMap<int, QString> &boundaries, QVariantList &all, QMap<int, int> &folded) const;
+    void appendBand(const QVariantMap &passage, const QVariantMap &rows, const PaneMarks::SideStates &states,
+                    QVariantList &all, QMap<int, int> &folded) const;
     qreal bandEdge(bool source, int begin, int end, bool bottom) const;
     qsizetype shownIndex(const QVariantList &all, bool below) const;
     bool currentBand(int begin, int end) const;

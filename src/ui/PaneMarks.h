@@ -2,6 +2,7 @@
 #pragma once
 #include "TextBlocks.h"
 #include "app/ComparisonPresentation.h"
+#include <QMap>
 #include <QObject>
 #include <QVariant>
 #include <QtQmlIntegration/qqmlintegration.h>
@@ -31,8 +32,20 @@ public:
     MARKS_READ(sections)
 #undef MARKS_READ
     static int rank(const QString &kind);
-    static QVariantList decoratedPassages(const QVariantList &passages);
     static QList<ComparisonContribution> stylingRegions(const QList<ComparisonContribution> &contributions);
+    // The states that the contributions of one side give its source lines. An empty
+    // range gives its state to its boundary line instead.
+    struct SideStates {
+        QMap<int, QString> lines, boundaries;
+    };
+    static SideStates sideStates(const QString &side, const QList<ComparisonContribution> &contributions);
+    // Whether result lines [begin, end) meet the lines [first, stop). An empty range
+    // meets them only strictly inside.
+    static bool meets(int begin, int end, int first, int stop);
+    // The kind of a non-equal passage of one side: "conflict" where it meets a marker
+    // block, otherwise the highest-ranked state on its source lines, or on its boundary
+    // when its source range is empty. A passage Git merged cleanly has no kind.
+    static QString conflictKind(const QVariantMap &passage, const SideStates &states, const QVariantList &markerBlocks);
     Q_INVOKABLE QVariantMap marks(const QString &pane, const QVariantList &passages,
                                   const QList<ComparisonContribution> &contributions, const QVariantList &edited,
                                   const QVariantList &blocks, const QVariantList &orphans) const;

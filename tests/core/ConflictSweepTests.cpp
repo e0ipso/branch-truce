@@ -222,12 +222,14 @@ void checkMerge(const Versions &versions, ConflictStyle style, Counts &counts)
     for (std::size_t index = 0; index < scan.blocks.size(); ++index) {
         SCOPE("block " + std::to_string(index) + " of " + test_support::quoted(merged));
         ++counts.blocks;
-        if (!ours[index] || !theirs[index]) {
+        const std::optional<ByteRange> left = ours[index];
+        const std::optional<ByteRange> right = theirs[index];
+        if (!left || !right) {
             ++counts.unlocated;
             continue;
         }
         // Launch derives no section for a block whose two regions are empty.
-        if (ours[index]->begin == ours[index]->end && theirs[index]->begin == theirs[index]->end) {
+        if (left->begin == left->end && right->begin == right->end) {
             ++counts.emptyRegions;
             continue;
         }
@@ -246,7 +248,8 @@ void checkMerge(const Versions &versions, ConflictStyle style, Counts &counts)
 void everyLocatedBlockOffersWorkingChoices()
 {
     const auto started = std::chrono::steady_clock::now();
-    std::mt19937 random(kSeed);
+    // A fixed seed makes every failing merge reproducible.
+    std::mt19937 random(kSeed); // NOLINT(bugprone-random-generator-seed)
     Counts counts;
     for (const auto &[label, input] : {std::pair{"code", kCode}, std::pair{"prose", kProse}}) {
         const auto versions = generated(input, random);

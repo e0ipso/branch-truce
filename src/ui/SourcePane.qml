@@ -163,7 +163,6 @@ ColumnLayout {
                     pane: sourcePane.paneName,
                     lines: sourcePane.marks.lines,
                     positive: Kirigami.Theme.positiveTextColor,
-                    active: Kirigami.Theme.activeTextColor,
                     negative: Kirigami.Theme.negativeTextColor,
                     neutral: Kirigami.Theme.neutralTextColor,
                     disabled: Kirigami.Theme.disabledTextColor
