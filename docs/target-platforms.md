@@ -63,8 +63,9 @@ The `macos` job in `.github/workflows/ci.yml` builds it on GitHub's `macos-lates
 runner with KDE Craft, runs CTest and the bundle check, and attaches the image to
 the GitHub release. The deployment target of Craft sets the minimum system version
 (`LSMinimumSystemVersion` 13.3). The bundle is `Branch Truce.app`, with identifier
-`com.canpicasoft.branch-truce`. The image is unsigned unless all six `APPLE_*`
-secrets are set. See [build.md](build.md#build-on-macos) for the build and
+`com.canpicasoft.branch-truce`. Release images are signed, notarized and stapled
+with the values of the `macos-signing` environment
+([build.md](build.md#macos-signing)); pull request images are unsigned. See [build.md](build.md#build-on-macos) for the build and
 [README](../README.md#macos) for the first start.
 
 Validation status: CI has built and tested the macOS arm64 app (79 CTest suites and

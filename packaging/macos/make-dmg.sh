@@ -3,6 +3,7 @@
 # and prints the path of the image.
 #
 #   make-dmg.sh --app <Branch Truce.app> --craft-root <dir> --out-dir <dir> [--version <semver>]
+#               [--require-signing]
 #
 #   --app         The bundle that the CMake build makes in <build>/src/app. It is changed in place.
 #   --craft-root  The KDE Craft root: the Qt prefix with bin/macdeployqt and the QML modules of
@@ -12,6 +13,9 @@
 #                 bundle, which CMake sets to the version it resolved. With it, the two must be the
 #                 same. The image is <out-dir>/branch-truce-<version>-arm64.dmg, the name that
 #                 packaging/ci/semantic-release.js expects.
+#   --require-signing
+#                 Fail before any work when an Apple value is not set. Release builds use it, so a
+#                 release never gets an unsigned image.
 #
 # 1. macdeployqt copies the Qt and KDE Frameworks libraries, plugins and the QML modules that
 #    src/ui/*.qml imports into the bundle. The KDE Frameworks QML modules are outside the Qt QML
@@ -21,11 +25,11 @@
 #    the Linux-only ones (the org.kde.desktop style and the Wayland shell plugin), and the
 #    KSyntaxHighlighting and Kirigami libraries. It prints each missing item.
 # 3. hdiutil makes a compressed (UDZO) image of the bundle and an /Applications link.
-# 4. sign_and_notarize signs the bundle and the image with a Developer ID, notarizes the image
-#    and staples the ticket, but only when APPLE_CERTIFICATE_P12 (base64 of the .p12),
-#    APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_TEAM_ID and
-#    APPLE_APP_PASSWORD are all set. Otherwise it prints that signing is skipped. It never
-#    prints these values.
+# 4. sign_and_notarize signs the bundle and the image with a Developer ID, notarizes the image,
+#    staples the ticket and checks the result with codesign, spctl and stapler, but only when
+#    APPLE_CERTIFICATE_P12_BASE64 (base64 of the .p12), APPLE_CERTIFICATE_PASSWORD,
+#    APPLE_SIGNING_IDENTITY, APPLE_ID, APPLE_TEAM_ID and APPLE_APP_SPECIFIC_PASSWORD are all set.
+#    Otherwise it prints that signing is skipped. It never prints these values.
 #
 # Progress goes to standard error; standard output has only the path of the image.
 #
@@ -37,9 +41,9 @@ set -euo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 packaging=$(dirname -- "$here")
 repo=$(dirname -- "$packaging")
-apple_secrets="APPLE_CERTIFICATE_P12 APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_TEAM_ID APPLE_APP_PASSWORD"
+apple_secrets="APPLE_CERTIFICATE_P12_BASE64 APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_ID APPLE_TEAM_ID APPLE_APP_SPECIFIC_PASSWORD"
 
-usage() { echo "usage: $0 --app <Branch Truce.app> --craft-root <dir> --out-dir <dir> [--version <semver>]"; }
+usage() { echo "usage: $0 --app <Branch Truce.app> --craft-root <dir> --out-dir <dir> [--version <semver>] [--require-signing]"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 pass() { echo "ok: $*" >&2; }
 # rows FILE: the non-comment, non-blank lines of FILE.
@@ -125,12 +129,22 @@ make_dmg() {
     pass "made $dmg"
 }
 
-# signing_enabled: succeeds when every Apple secret is set and not empty.
-signing_enabled() {
+# missing_secrets: prints the name of each Apple value that is not set or is empty.
+missing_secrets() {
     local name
     for name in $apple_secrets; do
-        [ -n "${!name-}" ] || return 1
+        [ -n "${!name-}" ] || echo "$name"
     done
+}
+
+# signing_enabled: succeeds when every Apple value is set and not empty.
+signing_enabled() { [ -z "$(missing_secrets)" ]; }
+
+# require_signing: fails and names each Apple value that is not set.
+require_signing() {
+    local missing
+    missing=$(missing_secrets)
+    [ -z "$missing" ] || fail "signing is required, but these values are not set: ${missing//$'\n'/ }"
 }
 
 # sign_and_notarize APP DMG: when every Apple secret is set, imports the certificate into a
@@ -154,12 +168,12 @@ sign_and_notarize() {
     security create-keychain -p "$password" "$keychain" || fail "cannot create the signing keychain"
     security set-keychain-settings -lut 21600 "$keychain"
     security unlock-keychain -p "$password" "$keychain" || fail "cannot unlock the signing keychain"
-    printf '%s' "$APPLE_CERTIFICATE_P12" | base64 --decode > "$work/certificate.p12" \
-        || fail "APPLE_CERTIFICATE_P12 is not base64"
+    (umask 077 && printf '%s' "$APPLE_CERTIFICATE_P12_BASE64" | base64 --decode > "$work/certificate.p12") \
+        || fail "APPLE_CERTIFICATE_P12_BASE64 is not base64"
     security import "$work/certificate.p12" -k "$keychain" -f pkcs12 -P "$APPLE_CERTIFICATE_PASSWORD" \
         -T /usr/bin/codesign >/dev/null || fail "cannot import the signing certificate"
     rm -f -- "$work/certificate.p12"
-    security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null \
+    security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null \
         || fail "cannot allow codesign to use the signing key"
     security list-keychains -d user -s "$keychain" ${saved_keychains[@]+"${saved_keychains[@]}"} \
         || fail "cannot add the signing keychain to the search list"
@@ -172,8 +186,12 @@ sign_and_notarize() {
     codesign --force --timestamp --keychain "$keychain" --sign "$APPLE_SIGNING_IDENTITY" "$dmg" >&2 \
         || fail "cannot sign $dmg"
     xcrun notarytool submit "$dmg" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
-        --password "$APPLE_APP_PASSWORD" --wait >&2 || fail "notarization of $dmg failed"
+        --password "$APPLE_APP_SPECIFIC_PASSWORD" --wait >&2 || fail "notarization of $dmg failed"
     xcrun stapler staple "$dmg" >&2 || fail "cannot staple the notarization ticket to $dmg"
+    codesign --verify --strict --verbose=2 "$dmg" >&2 || fail "the signature of $dmg does not verify"
+    spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg" >&2 \
+        || fail "Gatekeeper rejects $dmg"
+    xcrun stapler validate "$dmg" >&2 || fail "the notarization ticket of $dmg does not validate"
     pass "signed, notarized and stapled $dmg"
 }
 
@@ -210,7 +228,7 @@ resolve_version() {
 }
 
 main() {
-    local app='' version='' craft='' out=''
+    local app='' version='' craft='' out='' require=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --app|--version|--craft-root|--out-dir)
@@ -219,6 +237,7 @@ main() {
                     --app) app=$2 ;; --version) version=$2 ;; --craft-root) craft=$2 ;; --out-dir) out=$2 ;;
                 esac
                 shift 2 ;;
+            --require-signing) require=1; shift ;;
             -h|--help) usage; exit 0 ;;
             *) usage >&2; exit 2 ;;
         esac
@@ -226,6 +245,7 @@ main() {
     if [ -z "$app" ] || [ -z "$craft" ] || [ -z "$out" ] || [ ! -d "$app" ] || [ ! -d "$craft" ]; then
         usage >&2; exit 2
     fi
+    [ "$require" -eq 0 ] || require_signing
     version=$(resolve_version "$app" "$version")
 
     trap cleanup EXIT

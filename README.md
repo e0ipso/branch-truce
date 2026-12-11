@@ -72,11 +72,7 @@ Dated offscreen container results cover native package installation, smoke launc
 
 Download `branch-truce-<version>-arm64.dmg` from the [latest release](https://github.com/e0ipso/branch-truce/releases/latest). It needs macOS 13.3 or later on Apple silicon. Open the image and drag Branch Truce to `/Applications`.
 
-The app is not signed, so macOS blocks it the first time. On macOS 13 and 14, right-click `Branch Truce.app` and choose Open. On macOS 15 and later, try to open it once, then open System Settings → Privacy & Security and choose Open Anyway. On any version you can instead remove the quarantine attribute:
-
-```sh
-xattr -d com.apple.quarantine "/Applications/Branch Truce.app"
-```
+Release images are signed with a Developer ID, notarized by Apple and stapled, so macOS opens the app after its usual confirmation for downloaded apps. Images from releases before signing started are unsigned: to open one of those, right-click `Branch Truce.app` and choose Open (macOS 13 and 14), or choose Open Anyway in System Settings → Privacy & Security (macOS 15 and later).
 
 CI builds and tests the macOS app. The user reports that the `.dmg` works on an Apple silicon Mac (2026-12-08); see [target platforms](docs/target-platforms.md#macos-arm64). To use it with Git, follow [Use Branch Truce on macOS](docs/mergetool.md#use-it-on-macos).
 
