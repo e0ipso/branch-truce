@@ -345,7 +345,42 @@ void addFoldRenderingCases(Group &scenes)
             expectLook(fixture, "with the markers folded again", folded);
             checkUnchanged(fixture, *controller.selectedFile(), before);
         });
-    scenes.run("unmapped recognized markers fold without offering unsafe choices", [] {
+    scenes.run("a Git block beside a clean merge folds and offers working Result actions", [] {
+        // Git writes the block on lines 4-13 and merges the line above it
+        // cleanly. The block's own section maps on both sides.
+        Application controller(test_support::windowConfig());
+        Fixture fixture(controller,
+                        test_support::diff3File("title\n\nintro edited\n\nnext\n",
+                                                "title\ntitle\n\nadded\nintro\nnext\n", "title\n\nintro\n\nnext\n",
+                                                test_support::ConflictStyle::Diff3));
+        settlePanes(fixture);
+        CHECK(fixture.file().markers().blocks.size() == 1 && fixture.file().markerSections().size() == 1);
+        CHECK(fixture.file().conflictCount() == 1);
+        const auto section = fixture.file().markerSections().front().sections.front();
+        const auto blocks = controller.selectedFile()->comparison()->markerBlocks();
+        CHECK(blocks.size() == 1 && blocks.front().toMap().value("folded").toBool());
+        CHECK(blocks.front().toMap().value("sections").toStringList() == QStringList{QString::fromStdString(section)});
+        settle([&] { return foldedLines(fixture) == numbers(5, 14); });
+        CHECK(foldParts(fixture.item("resultFoldedRows")).keys() == QList<int>({4}));
+        CHECK(fixture.item("resultConflictRow-4")->property("text").toString() == "Unresolved conflict");
+        const auto left = fixture.file().catalogue().section(section, SourceSide::Stage2)->source.contributionId;
+        const auto right = fixture.file().catalogue().section(section, SourceSide::Stage3)->source.contributionId;
+        for (const auto &name :
+             {"resultUseLeft-" + left, "resultUseRight-" + right, "resultBoth-" + left, "resultEdit-" + left}) {
+            auto *action = fixture.item(name.c_str());
+            CHECK(action->isVisible() && action->isEnabled());
+        }
+        // Use right applies at once: it replaces no hand edit.
+        clickItem(fixture, waitForLayout(fixture, QString::fromStdString("resultUseRight-" + right)));
+        fixture.settleCommand();
+        settle([&] { return fixture.text() == "title\ntitle\n\nadded\nintro\nnext\n"; });
+        CHECK(foldedLines(fixture).isEmpty() && fixture.file().conflictCount() == 0);
+    });
+    // Without the earlier version, the heading underline in the diff3 base
+    // region reads as Git's separator and Git's own separator as an orphan
+    // marker line. The block's regions then match no source text, so it gets
+    // no section and offers no choice.
+    scenes.run("a block beside an orphan marker line folds without offering unsafe choices", [] {
         Application controller(test_support::windowConfig());
         Fixture fixture(controller, test_support::underlinedBaseFile(false));
         settlePanes(fixture);
