@@ -58,6 +58,7 @@ ColumnLayout {
     signal scrolled(bool byUser)
     signal editorCompleted()
     PaneHeader {
+        pane: sourcePane.paneName
         Layout.fillWidth: true
         titleName: sourcePane.paneName + "Label"
         title: sourcePane.title

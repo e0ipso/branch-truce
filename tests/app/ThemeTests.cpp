@@ -3,7 +3,7 @@
 // scrolling cost once the panes are highlighted.
 //
 //   branch_truce_theme_tests icons <icon list>   every collected icon.name resolves
-//   branch_truce_theme_tests roles <scheme>      the sidebar and panes paint the scheme's View background
+//   branch_truce_theme_tests roles <scheme>      alternate sidebar and normal pane backgrounds
 //   branch_truce_theme_tests cues                every coloured line has a gutter glyph
 //   branch_truce_theme_tests cost                typing and scrolling stay inside their limits
 //
@@ -261,12 +261,14 @@ int checkRoles(const QString &scheme, const QString &other)
     const auto frame = scene.window->grabWindow();
     std::cout << "scheme " << scheme.toStdString() << ": View background " << describe(*view) << ", "
               << other.toStdString() << " " << describe(*otherView) << '\n';
-    suite.run("the sidebar paints the View background", [&] {
+    suite.run("the sidebar paints the alternate View background", [&] {
+        const auto sidebar = schemeColour(path, QStringLiteral("Colors:View"), QStringLiteral("BackgroundAlternate"));
+        CHECK(sidebar);
         auto *list = scene.item(QStringLiteral("fileList"));
         CHECK(list->property("contentHeight").toDouble() + 16 < list->height());
         const auto shown = sampleBelowContent(frame, list);
         std::cout << "sidebar " << describe(shown) << '\n';
-        CHECK(near(shown, *view));
+        CHECK(near(shown, *sidebar));
     });
     for (const auto *pane : {"stage2", "result", "stage3", "earlier"}) {
         suite.run(std::string("the ") + pane + " pane paints the View background", [&] {

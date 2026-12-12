@@ -212,7 +212,9 @@ RowLayout {
         // its own minimum so KeepVisible actions cannot disappear into overflow.
         // maximumContentWidth excludes the overflow button. Always-hidden
         // commands still need that button beside the complete visible actions.
-        readonly property real nativeWidth: maximumContentWidth + Layout.minimumWidth + Kirigami.Units.smallSpacing
+        // A fractional shortfall sends the last action into overflow. Reserve
+        // a whole pixel for the final fraction before the layout rounds down.
+        readonly property real nativeWidth: Math.ceil(maximumContentWidth + Layout.minimumWidth + Kirigami.Units.smallSpacing)
         Layout.preferredWidth: nativeWidth
         // The path gets spare width; actions keep their native width and can overflow.
         Layout.maximumWidth: nativeWidth
@@ -220,9 +222,6 @@ RowLayout {
         Layout.minimumHeight: implicitHeight + Kirigami.Units.mediumSpacing
         actions: {
             return [
-                fileToolBar.saveAction,
-                fileToolBar.resolveAction,
-                fileToolBar.editSeparator,
                 fileToolBar.discardAction,
                 fileToolBar.discardStagedAction,
                 fileToolBar.edits.undo,
@@ -236,7 +235,10 @@ RowLayout {
                 fileToolBar.wrapLinesAction,
                 fileToolBar.whitespaceViewAction,
                 fileToolBar.earlierViewAction,
-                fileToolBar.markersAction
+                fileToolBar.markersAction,
+                fileToolBar.editSeparator,
+                fileToolBar.saveAction,
+                fileToolBar.resolveAction
             ]
         }
     }

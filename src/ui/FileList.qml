@@ -21,7 +21,7 @@ Rectangle {
     readonly property real listVerticalPadding: Kirigami.Units.smallSpacing + rowSpacing / 2
     Kirigami.Theme.colorSet: Kirigami.Theme.View
     Kirigami.Theme.inherit: false
-    color: Kirigami.Theme.backgroundColor
+    color: Kirigami.Theme.alternateBackgroundColor
     RowLayout {
         id: listHeading
         anchors.top: parent.top
@@ -31,7 +31,14 @@ Rectangle {
         anchors.rightMargin: fileListPane.headerTrailingPadding
         spacing: Kirigami.Units.largeSpacing
         height: Math.max(0, fileListPane.headerHeight - listSeparator.height)
-        Kirigami.Heading { Layout.fillWidth: true; level: 5; type: Kirigami.Heading.Type.Primary; text: qsTr("Conflicted files") }
+        Kirigami.Heading {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            level: 5
+            type: Kirigami.Heading.Type.Primary
+            text: qsTr("Conflicted files")
+            elide: Text.ElideRight
+        }
         Pill { text: String(fileListPane.files.totalFiles) }
     }
     Kirigami.Separator { id: listSeparator; anchors.top: listHeading.bottom; anchors.left: parent.left; anchors.right: parent.right }
@@ -44,8 +51,8 @@ Rectangle {
         anchors.left: parent.left
         anchors.right: parent.right
         // ListView owns delegate x, so place the outer plate inset here.
-        anchors.leftMargin: Kirigami.Units.smallSpacing
-        anchors.rightMargin: Kirigami.Units.smallSpacing
+        anchors.leftMargin: Kirigami.Units.largeSpacing
+        anchors.rightMargin: Kirigami.Units.largeSpacing
         topMargin: fileListPane.listVerticalPadding
         bottomMargin: fileListPane.listVerticalPadding
         spacing: fileListPane.rowSpacing

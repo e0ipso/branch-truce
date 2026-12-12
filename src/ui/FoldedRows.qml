@@ -79,7 +79,8 @@ Item {
                     // Covers the opening marker line, which the buffer keeps.
                     color: Kirigami.Theme.negativeBackgroundColor
                     Accessible.role: Accessible.StaticText
-                    Accessible.name: conflictLabel.text
+                    readonly property string status: foldedRows.rowLabel(slot.line)
+                    Accessible.name: status
                     Accessible.description: {
                         const folded = qsTr("Lines %1 to %2 are folded. Show conflict markers shows them.")
                             .arg(slot.line).arg(slot.fold ? slot.fold.last : slot.line)
@@ -109,9 +110,11 @@ Item {
                                 foldedRows.actionRows.trailingEdge - slot.actionsWidth - x))
                             : implicitWidth
                         anchors.verticalCenter: parent.verticalCenter
-                        text: foldedRows.rowLabel(slot.line)
+                        readonly property string hint: foldedRows.actionRows
+                            ? foldedRows.actionRows.hintAt(slot.index) : ""
+                        text: hint || row.status
                         font.weight: Font.DemiBold
-                        color: Kirigami.Theme.negativeTextColor
+                        color: hint ? Kirigami.Theme.textColor : Kirigami.Theme.negativeTextColor
                     }
                 }
             }

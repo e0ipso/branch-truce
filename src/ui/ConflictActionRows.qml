@@ -17,6 +17,8 @@ Item {
     // The unresolved conflicts by row line, each as ComparisonPresentation::conflicts
     // describes it; see ComparisonPresentation::resultSections.
     property var actions: ({})
+    required property string leftName
+    required property string rightName
     // Whether the file takes choices now: it can be edited and no input is composing.
     property bool choosing: false
     // The width the vertical scroll bar covers at the trailing edge of the view.
@@ -37,6 +39,23 @@ Item {
         void actionRows.slotsMade
         const slot = rows.itemAt(index)
         return slot && slot.visible ? slot.width : 0
+    }
+
+    // Several conflicts may share a fold. A pointer over any of their buttons
+    // takes precedence over keyboard focus elsewhere on that row.
+    function hintAt(index: int): string {
+        void actionRows.slotsMade
+        const slot = rows.itemAt(index) as Loader
+        const row = slot && slot.visible ? slot.item as Row : null
+        if (!row) return ""
+        let focusHint = ""
+        for (const child of row.children) {
+            const group = child as ConflictActions
+            if (!group) continue
+            if (group.pointerHint) return group.pointerHint
+            focusHint = focusHint || group.focusHint
+        }
+        return focusHint
     }
 
     Item {
@@ -77,6 +96,8 @@ Item {
                         delegate: ConflictActions {
                             required property var modelData
                             conflict: modelData
+                            leftName: actionRows.leftName
+                            rightName: actionRows.rightName
                             rowHeight: slot.modelData.height
                             compact: row.wideWidth > actionRows.trailingEdge - actionRows.leadingEdge - slot.labelTaken
                             choosing: actionRows.choosing

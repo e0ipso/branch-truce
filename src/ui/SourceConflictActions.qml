@@ -129,6 +129,7 @@ Row {
     }
     ActionButton {
         id: useSide
+        icon.color: DiffStyle.sideColor(actions.leftSide, actions)
         objectName: "sourceUseSide-" + actions.choice.id
         text: qsTr("Use this side")
         scopeLabel: actions.sideLabel

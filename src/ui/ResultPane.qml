@@ -61,10 +61,11 @@ ColumnLayout {
             resultEditor.cursorPosition = target
     }
     PaneHeader {
+        pane: "result"
         Layout.fillWidth: true
         titleName: "resultLabel"
         title: qsTr("Result")
-        identity: qsTr("Editable")
+        identity: resultEditor.readOnly ? qsTr("Read-only") : qsTr("Editable")
         description: identity
     }
     ContextMenuHost {
@@ -212,6 +213,8 @@ ColumnLayout {
                 width: Math.max(resultEditor.width, resultViewport.width)
                 height: resultGutter.height
                 gutter: resultGutter
+                leftName: resultPane.leftName
+                rightName: resultPane.rightName
                 actions: resultPane.offerChoices ? resultPane.conflicts : ({})
                 choosing: resultPane.choosing
                 trailingInset: resultBar.visible ? resultBar.width : 0

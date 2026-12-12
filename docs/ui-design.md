@@ -2,7 +2,7 @@
 
 This is the reference for how the Branch Truce window looks. [PRD.md](../PRD.md) says what users need and [TECH_SPEC.md](../TECH_SPEC.md) names the screens and components. This file sets the visual hierarchy, the layout, the shared components, and the Breeze icons and `Kirigami.Theme` colour roles each surface uses. Every icon name and colour role below was checked against kf6-breeze-icon-theme 6.24 and the Kirigami 6.24 headers on the development host.
 
-The approved mockups in [ui-mockup/](ui-mockup/README.md) are the target:
+The [approved mockups](ui-mockup/README.md) record the original layout. The current workspace keeps the three reading panes and adds the source cues, stacked identities and action hints described below.
 
 | Mockup | State |
 | --- | --- |
@@ -19,7 +19,7 @@ Each PNG is rendered from the HTML file beside it at 1280x720. Pixel sizes quote
 
 The content is the file list and the three code panes. Everything around them is chrome, and chrome stays quiet so the content reads first.
 
-- The header band (the main toolbar) and the footer use `Kirigami.Theme.colorSet: Kirigami.Theme.Header`. The file toolbar uses the Window set. The file list and the panes use the View set, and the pane headers use the View set's `alternateBackgroundColor`. The connector handles between panes show the Window background.
+- The header band (the main toolbar) and the footer use `Kirigami.Theme.colorSet: Kirigami.Theme.Header`. The file toolbar uses the Window set. The file list and the Result header use the View set’s `alternateBackgroundColor`. The reading panes use the normal View background. Each source header uses a light tint of its branch icon colour. The connector handles between panes show the Window background.
 - Panels are separated by 1 px hairlines, drawn with `Kirigami.Separator` so their colour comes from the theme. A hairline runs below the header band, above the footer, between the sidebar and the work area, below the list header and the file toolbar, below each pane header, and on both sides of each connector handle. Inside a toolbar a vertical `Kirigami.Separator` divides the action groups. The hairline is the one literal size in this brief.
 - Chrome holds names, counts and short status phrases. Sentences belong in notices, placeholders and dialogs.
 - Short state tags, such as a count beside a heading, use a `Pill` (section 4), not a framed button or bare text in brackets.
@@ -29,14 +29,14 @@ The content is the file list and the three code panes. Everything around them is
 Weight and muting carry the hierarchy, not size or colour.
 
 - Titles use `Kirigami.Heading` with `type: Kirigami.Heading.Type.Primary`, which is DemiBold. Titles inside bands (the repository name, "Conflicted files", the pane titles and the selected file name) use `level: 5`, the default font size. Placeholder titles keep the size `Kirigami.PlaceholderMessage` gives them.
-- Secondary text uses `Kirigami.Theme.smallFont` in `Kirigami.Theme.disabledTextColor`: the operation beside the repository name, the directory beside a file name, a file row's status line, a pane's identity, and the footer.
+- The operation under the repository name, the directory beside a file name, file status, source role and footer use `Kirigami.Theme.smallFont`. Use a muted text colour for secondary information and keep the resolved count at full contrast.
 - When one label pair names one thing, the important part carries the weight. The file toolbar shows `src/net/` muted and `retry.cpp` in DemiBold.
 - A status line takes a status colour only when that colour is the fact: `positiveTextColor` for "Resolved", `neutralTextColor` for "Handle outside the app", `negativeTextColor` for the folded "Unresolved conflict" row. Other status text stays muted.
 - No hand-set point sizes, italics or capitals for emphasis.
 
 ### Colours from the theme
 
-Every colour comes from `Kirigami.Theme`, so it follows the colour scheme. Tints of theme colours are allowed: `Qt.alpha(role, a)`, `Kirigami.ColorUtils.tintWithAlpha` and `Kirigami.ColorUtils.linearInterpolation`. Hex values and `Qt.rgba` with literal channels are not. `Qt.darker` and `Qt.lighter` are not either, because they darken a dark scheme further instead of following it. Check every tint in BreezeLight and BreezeDark.
+Use the bundled light or dark pennant against the header background. All other colours come from `Kirigami.Theme` so they follow the colour scheme. Use `Qt.alpha`, `Qt.tint`, `Kirigami.ColorUtils.tintWithAlpha` or `Kirigami.ColorUtils.linearInterpolation` with theme roles. Avoid literal channels and fixed lightening or darkening. Check every tint in BreezeLight and BreezeDark.
 
 ### Narrow windows
 
@@ -44,7 +44,7 @@ When the window narrows, chrome gives way in this order and the panes keep their
 
 1. Toolbar labels collapse to icons. The action's `text` becomes the tooltip. Save and Mark resolved keep their labels longest.
 2. Actions that still do not fit move into their toolbar's overflow menu, which `Kirigami.ActionToolBar` does on its own.
-3. Low-priority status hides, first the footer's file facts, then the footer's progress bar, then the operation beside the repository name, then the directory beside each file name.
+3. Low-priority status hides, first the footer's file facts, then the footer's progress bar, and the operation and directory labels elide as space runs out.
 
 The outside-app count in the footer, the files-resolved count and the conflict count never hide (section 3).
 
@@ -56,11 +56,11 @@ The window is a `Kirigami.ApplicationWindow` holding one `Kirigami.Page`. The ap
 
 ```
 +------------------------------------------------------------------------------+
-| [=] [Open repository...] | repository  operation  [^ (!) 1 conflict left v]  |
-|              << Previous file | >> Next file | (i) Review handoff... | menu  |
+| flag  repository    [Open...] | [=]   [^ (!) 1 left v]  <<  >>  Review  menu |
+|       operation                                                              |
 +--------------+---------------------------------------------------------------+
-| Conflicted   | [icon] dir/name           Save  [Mark resolved...] | undo    |
-| files    (3) |                                    redo | find | overflow     |
+| Conflicted   | [icon] dir/name      undo redo | find, view | Save            |
+| files    (3) |                                 [Mark resolved...] | overflow |
 +--------------+---------------------------------------------------------------+
 | file rows    | notices (only when there is something unusual to say)         |
 |              +-------------------+-+-------------------+-+-------------------+
@@ -68,7 +68,7 @@ The window is a `Kirigami.ApplicationWindow` holding one `Kirigami.Page`. The ap
 |              | (read-only)       |b| (editable)        |b| (read-only)       |
 |              |                   | |                   | |                   |
 +--------------+-------------------+-+-------------------+-+-------------------+
-| 1 of 3 files resolved [===   ]  /!\ 1 file to handle outside the app  facts |
+| 1 of 3 files resolved [===   ]  /!\ 1 file to handle outside the app  facts  |
 +------------------------------------------------------------------------------+
 ```
 
@@ -87,12 +87,12 @@ The minimum targets a 960x540 logical screen at the default font. Strict control
 
 One toolbar row in the Header colour set, using native Qt Quick Controls buttons and a framed conflict group, from left to right:
 
-1. **Sidebar toggle.** `sidebar-expand-left`, icon only, checkable and checked while the file list shows.
+1. **Repository.** The small Branch Truce flag sits beside the repository name and operation. The name is DemiBold, with the full path in its tooltip. The operation has its own line so a long branch name can elide independently.
 2. **Open repository…** (`document-open-folder`, with label), then a separator. It is visible in every state. It collapses to an icon with a tooltip when the window is narrow. It is disabled, with the reason in its tooltip, while the window receives git mergetool launches, a launcher is attached, git mergetool started the window, or session work is running.
-3. **Title.** The repository name as a `Kirigami.Heading`, then the operation in muted `smallFont`, for example "Merging feature/backoff into main". The name, not the path; the full path is in the tooltip.
+3. **Sidebar toggle.** `sidebar-expand-left`, icon only, checkable and checked while the file list shows.
 4. **Conflict stepper.** One framed group: Previous conflict (`arrow-up`, icon only), the count with `vcs-conflicting` ("1 conflict left"), and Next conflict (`arrow-down`, icon only). It steps through the unresolved Git conflicts of the selected file, and clicking the count moves to the next one. Ranges Git merged cleanly are never stops and never count. With none to step through it reads "No conflicts to step through" and its buttons are disabled. It is the selected file's unresolved-conflict count; it lives here and not in a pane header.
-5. **Separator, then file navigation.** Previous file (`go-previous-skip`) and Next file (`go-next-skip`), with labels. They move to the previous and next unfinished file.
-6. **Separator, then Review handoff…** (`documentinfo`, with label). It opens the handoff dialog.
+5. **File navigation.** Previous file (`go-previous-skip`) and Next file (`go-next-skip`) move between unfinished files. In narrow windows these buttons and Review handoff… show icons with tooltips.
+6. **Review handoff…** (`documentinfo`) follows a separator and opens the handoff dialog.
 7. **Application menu** (`application-menu`). It holds the rest of the navigation: previous and next difference, previous and next saved or reviewed file.
 
 ### Sidebar
@@ -108,10 +108,10 @@ A `SplitView` pane to the left of the work area, `Kirigami.Units.gridUnit * 14 +
 A second `Kirigami.ActionToolBar` row for the selected file, in the Window colour set, from left to right:
 
 1. **File.** The file's MIME-type icon (`text-x-c++src`, `image-png` and so on; `unknown` when there is none), then its path: the directory muted, the name in DemiBold.
-2. **Terminal actions.** Save (`document-save`, flat, with label) and Mark resolved… (`dialog-ok-apply`, framed as the primary action, with label).
-3. **Separator, then Undo and Redo** (`edit-undo`, `edit-redo`, icon only).
-4. **Separator, then Find** (`edit-find`, icon only). It opens the search bar.
-5. **Reading controls.** Wrap lines, Show spaces and tabs, and Show earlier version are checkable toolbar actions.
+2. **Undo and Redo** (`edit-undo`, `edit-redo`, icon only).
+3. **Separator, then Find** (`edit-find`, icon only). It opens the search bar.
+4. **Reading controls.** Wrap lines, Show spaces and tabs, and Show earlier version are checkable toolbar actions.
+5. **Save and resolve.** A separator precedes Save (`document-save`, flat) and Mark resolved… (`dialog-ok-apply`, framed as the primary action). Both show labels.
 6. **Overflow menu** (`overflow-menu`). It holds Discard, "Discard draft and use staged result", Copy and Paste, the Source choices menu with its two whole-file entries ("Preview whole file from Left" and "Preview whole file from Right"), and Show conflict markers (`view-visible`).
 
 The reading controls sit in the file toolbar, and Find opens the search bar. Whole-file choices are available only from the Source choices menu; source headers carry no whole-file button. The menu offers no batch for ranges Git merged cleanly, because those ranges are not choices. Each conflict is resolved with its Result actions (section 2, conflict actions and resolved conflicts). Line-level Accept and Ignore are only in the source editors' context menus.
@@ -128,7 +128,9 @@ Three code panes in a `SplitView`: the two read-only sources around the editable
 
 Source headers carry no choice controls. Whole-file replacement lives in the Source choices menu, one entry per source. It opens a whole-file preview that shows the replacement of the selected file's editable draft with that side's complete captured source, including the contributions and manual edits that would be replaced. Confirmation applies the replacement as one undoable edit. Cancel leaves the draft and decisions intact. Save and Mark resolved remain separate actions. The entry is available when the file is editable, input composition permits the action, and the source is available. A captured empty file is available. The entry can still be used after every conflict is resolved. Its text communicates whole-file scope.
 
-When the title and full identity do not fit, the title elides first and keeps its full text in its tooltip; the identity stays complete. The header height never changes.
+The left source uses `linkColor` and the right uses `visitedLinkColor`. The branch icons, arrows pointing into Result and choice arrows share this pairing. Position, arrow direction and text identify each side even in a monochrome theme. Result reports whether the editor is editable or read-only.
+
+The source title and identity elide independently. Narrow headers lose the branch icon first. The role and commit still share a baseline, and tooltips expose the full values.
 
 The current conflict has a thick `highlightColor` edge at the gutter and a light tint in the result and in each contributing source range. Moving the result cursor highlights the conflict at the cursor or the next one in result order, wrapping to the first at the end of the file. Previous conflict and Next conflict highlight the conflict they select. Only Git conflicts get this cue. A present but empty range gets a short rule at its line boundary. The cue follows wrapped rows and scrolls with the text. Line descriptions identify the current conflict. Hovering or focusing a conflict action can highlight its source passages while the current-conflict edge stays visible.
 
@@ -144,9 +146,9 @@ An outside-app file shows a `Kirigami.PlaceholderMessage` in place of the panes,
 
 | Measure | Value | Mockup |
 | --- | --- | --- |
-| Pane header height | Fixed, the same in all three panes: one line plus `Kirigami.Units.mediumSpacing` above and below | 30 px |
+| Pane header height | Two single-line labels with `Kirigami.Units.largeSpacing` above and below, aligned across panes | 30 px |
 | Pane header side margins | `Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing` | 12 px |
-| Pane title-to-identity gap | `Kirigami.Units.largeSpacing` | 8 px |
+| Pane title-to-identity gap | Stacked without extra spacing | 8 px |
 | Text inset below the pane header | `Kirigami.Units.smallSpacing` | 6 px |
 | Line-number column | Right-aligned in muted `smallFont`, as wide as the largest number, `Kirigami.Units.smallSpacing` after it | 34 px |
 | Glyph column | `Kirigami.Units.iconSizes.small` wide, glyph centred | 16 px |
@@ -155,8 +157,6 @@ An outside-app file shows a `Kirigami.PlaceholderMessage` in place of the panes,
 | Items sharing a Result row | Separate conflicts, or a resolved band and open actions, `Kirigami.Units.largeSpacing` apart, the band first | 8 px |
 | Row height | Laid-out `fixedWidthFont` visual row plus one `Kirigami.Units.mediumSpacing` line distance, supplied by `CodeRows` | 20 logical px target for the pinned Hack 9 pt profile |
 | Connector handle | `Kirigami.Units.gridUnit` wide in total, including one theme hairline at each edge | 20 px target |
-
-`PaneHeader` uses the same side inset and title-to-identity gap for sources, result and earlier-version content. The preserved native baseline recorded an 8 logical pixel inset from `largeSpacing` alone against the reference's 12; the composed inset adds `smallSpacing` while retaining the reference's smaller inter-label gap. It follows the calibrated theme fonts and units rather than fixing either margin in pixels. Header height, baseline alignment, plain-text role/hash segmentation and elision keep their existing contracts. Final native captures must measure the actual insets, truncation and any remaining unit difference in both themes after font calibration. The earlier-version header follows this shared contract without an invented PNG target.
 
 `CodeRows` applies the gap once through `TextBlocks` block formatting, including wrapped continuation rows. It replaces the former `smallSpacing` gap rather than adding another spacer. Under the pinned units the change adds half a `smallSpacing` to the historical 18 logical px pitch; final native captures must measure the resulting pitch against the 20 logical px reference. The approved raster is at 1.5x, so raster pixels and comparison-grid cells are not logical row units.
 
@@ -187,6 +187,8 @@ The result buffer keeps the Git marker lines (`<<<<<<<`, `|||||||`, `=======`, `
 
 ### Conflict actions and resolved conflicts
 
+On folded rows with icon-only actions, hovering or tabbing to an action temporarily uses the label space to name the action. The side actions include the source title. A hovered button takes precedence over keyboard focus on the same row. The original conflict status stays available to assistive technology. The action positions and the draft stay unchanged.
+
 Only a Git conflict is a choice: a conflict-marker block in the file Git launched, or, when that file has no markers, a section where both sides differ from the earlier version. Without an earlier version (add/add) every section is a conflict. Ranges Git merged cleanly have no actions, no conflict colour, no stepper stop and no count.
 
 - **Four actions.** Each unresolved conflict shows Use left (`arrow-right`), Use right (`arrow-left`), Both (`merge`, a menu with "Left first" and "Right first") and Edit (`document-edit`) on its first Result row: the folded marker row, the `<<<<<<<` row while Show conflict markers is on, or the first row of the conflict's result range when the launched file has no markers. They are small framed native buttons at the row's trailing edge and take no row of their own. All four go through the one choice path (`window.choose`, then the `ChoicePreviewFlow` preview and apply). Edit places the cursor in the conflict's result range and changes no text. Use left, Use right and Both preview and ask for confirmation when they overlap manual work, and Both always previews its order. A partially decided conflict replaces "Unresolved conflict" with a label that says which side is decided and which side is open. On a folded row the label elides to the space the actions leave, and the actions go icon-only before they reach the full "Unresolved conflict" label.
@@ -206,7 +208,7 @@ The window-fit journey in `tests/acceptance/JourneyAcceptanceTests.cpp` (its `ch
 
 - At 1280x720 every text pane is at least eight lines high, also with the source choices shown. The strict 960x540 window-fit case is temporarily deferred by the owner.
 - At the strict window-fit sizes, every named control is reachable: in view, after scrolling the page, or after opening the menu that holds it.
-- Each pane header is one line high.
+- Each pane title and its identity occupy one line each. All three reading panes start at the same height.
 - At 1280x800 no file row wraps.
 
 The chrome above and below the panes has a fixed allowance:
@@ -217,8 +219,8 @@ The chrome above and below the panes has a fixed allowance:
 | File toolbar and list header | one `Kirigami.ActionToolBar` row | 40 px |
 | Notices | zero when empty; one line each otherwise | none shown |
 | Search bar | zero while closed; one row while open | not shown |
-| Pane header | one line, see pane spacing | 30 px |
-| Footer | one line of `smallFont` with `Kirigami.Units.smallSpacing` above and below | 28 px |
+| Pane header | two lines, see pane spacing | 30 px |
+| Footer | one line of `smallFont` with `Kirigami.Units.mediumSpacing` above and below | 28 px |
 
 In the mockup the bands take 144 px of 720, which leaves room for 28 rows in each pane. Nothing else may take permanent vertical space. A new control goes into an existing toolbar, a menu, a gutter or a dialog. At small window sizes the page may scroll rather than clip, as the journey allows at 960x540. If a layout change needs a different budget, update the journey and this section together.
 
@@ -229,7 +231,7 @@ Each status fact has one surface. Before adding text, find the fact in this tabl
 | Fact | Surface | Form |
 | --- | --- | --- |
 | Repository | Header band title | Name in DemiBold; path in the tooltip |
-| Operation and branches | Header band, beside the title | Muted phrase: "Merging feature/backoff into main" |
+| Operation and branches | Header band, under the title | Muted text such as "Merging feature/backoff into main" |
 | A file's path | File row; the file toolbar for the selected file | Name, then muted directory |
 | A file's state | File row status line | One phrase: "1 conflict left", "Ready to mark resolved", "Resolved", "Handle outside the app" |
 | Unresolved conflicts in the selected file | Conflict stepper | Count as the stepper's label |
@@ -249,7 +251,7 @@ Rules:
 
 - No sentence restates a notice. A label, placeholder or footer never repeats what a visible notice says, and two notices never say the same thing.
 - A fact appears in a second place only as a control's own label or as the selected item's name. The stepper's "1 conflict left" repeats the selected row's status because it is the stepper's label and both count the same unresolved conflicts; the file toolbar repeats the selected row's path because it names what the toolbar acts on.
-- A status is a short phrase, not a sentence, and statuses are never joined with " · ". A middle dot only separates short facts of one kind in muted text: a pane's role and commit, the footer's file facts.
+- Keep each status to one short phrase. A middle dot pairs a role with a commit, separates file facts in the footer or pairs a compact action hint with its source.
 
 ### Outside-app work
 
@@ -266,21 +268,21 @@ Rules:
 
 | Component | Definition | Used by |
 | --- | --- | --- |
-| `PaneHeader` | Fixed-height row in `alternateBackgroundColor` with a hairline below. Title as `Kirigami.Heading` level 5, Primary. Optional one-line identity uses muted `smallFont` for the role and only `fixedWidthFont` for an available commit hash, with a shared baseline. Visible segments are literal `PlainLabel`s; the existing identity locator retains the complete plain text, truncation state and one accessible identity. Elided identities expose the full text and provenance in a tooltip. Side margins and height from the pane spacing table. Its layout never sizes the row from its own children's widths, so the three headers align by construction. Optional trailing controls sit at the far edge and fit the text row's height; `trailingRoom` gives them the width left after the natural title and identity. With trailing controls the title yields width before the identity does. | Left, result and right panes; the earlier-version view |
-| `Pill` | A short state tag: text, an optional icon name, and a tone (neutral, positive, negative, warning, highlight) mapped to `disabledTextColor`, `positiveTextColor`, `negativeTextColor`, `neutralTextColor` and `highlightColor`. Text in the tone colour and `smallFont`. Fill `Qt.alpha(tone, 0.14)`, 1 px border `Qt.alpha(tone, 0.4)`, radius half its height, `Kirigami.Units.smallSpacing` horizontal padding. One line. | List header count; the marker chip in the gutter; any other short state tag. Never a second status on a file row. |
+| `PaneHeader` | A level 5 title above the literal identity. Source roles use the small font and commit hashes use the fixed-width font. The combined identity remains one accessible label with a tooltip for the original text and provenance. The Result title and editor state sit between two inward arrows. | Left, result, right and earlier panes |
+| `Pill` | A single-line count in the small font with a muted rounded background. | List header |
 | `PlainLabel` | A `Label` with `textFormat: Text.PlainText`, one line, eliding at the end (in the middle for paths). While elided it shows the full text in a tooltip after `Kirigami.Units.toolTipDelay`. | Every label that shows repository, path, branch, commit or status text: the header title and operation, file row name, directory and status, the file toolbar path, pane identities, footer text, handoff blockers, preview dialog fields |
 | `PreviewDialog` | A `Kirigami.Dialog` for a change the user confirms after seeing it. A header with the path, a one-line summary and a detail line; a `BeforeAfterPanes` body; a confirm button whose text names its action and a Cancel button. Width, padding and entry spacing in `Kirigami.Units`. | Whole-file, combination and replacement previews |
 | `BeforeAfterPanes` | Two read-only panes side by side, each with a title, in `fixedWidthFont` with the code panes' tab stop. Takes an objectName prefix for its children. | Every before-and-after view in a `PreviewDialog` |
 | `DiffStyle` | A QML singleton that maps each passage kind to its background role, text role, glyph, band tint and accessible description, from the tables in section 6, with one fallback for an unknown kind. | Gutter glyphs, line fills, connector bands, decision glyphs, previews |
 | `CodeRows` | A `TextBlocks` with one native `mediumSpacing` line distance. Exposes actual laid-out visual-row advances and whole-block extents without changing plain text. | Source, result, earlier-version and snapshot preview readers |
-| Row plate | An inset rounded rectangle behind a list row: `Kirigami.Units.smallSpacing` from the list's sides, radius `Kirigami.Units.cornerRadius`, `Kirigami.Units.mediumSpacing` vertical and `Kirigami.Units.largeSpacing` horizontal padding. The list supplies the outer horizontal inset and each row fills those bounds, so ListView layout cannot move the plate back to the sidebar edge. Pointer targets and native focus share the control's bounds. Selected: `highlightColor` with `highlightedTextColor`, secondary text at 0.8 alpha. Hover: a `Qt.alpha(hoverColor, 0.2)` tint. Keyboard focus: a 1 px `focusColor` outline. Never full-bleed. | Sidebar file rows; handoff dialog rows |
-| Footer status | The one-line footer band: Header colour set, hairline above, `smallFont` in `disabledTextColor`. From left: progress text and a progress bar (`Kirigami.Units.gridUnit * 5` wide, `Kirigami.Units.smallSpacing` high, rounded, `highlightColor` over `Qt.alpha(disabledTextColor, 0.25)`), then the outside-app count, then a spacer, then the selected file's facts. No actions. | The session footer |
+| Row plate | The file list gives each row a symmetric `largeSpacing` inset. A tinted background, a leading accent and a heavier file name indicate selection. Status icons and text retain their semantic colours. Keyboard focus adds a theme outline. | Sidebar file rows |
+| Footer status | Resolved count, progress, outstanding outside-app work, navigation position and file facts. The progress bar shows one segment per file up to twelve files, then becomes continuous. Only verified resolutions fill the bar. | Session footer |
 
 ### Kirigami components per surface
 
 | Surface | Component |
 | --- | --- |
-| File row | `SubtitleDelegate` from `org.kde.kirigami.delegates`, on a row plate |
+| File row | `ItemDelegate` with literal path and status labels |
 | Notices | `Kirigami.InlineMessage` with a `Kirigami.MessageType` |
 | Empty, unavailable and outside-app states | `Kirigami.PlaceholderMessage` |
 | Dialogs | `Kirigami.Dialog`, or `Kirigami.PromptDialog` for confirm and cancel; `PreviewDialog` for previews |
@@ -301,6 +303,7 @@ All names are Breeze icon names, used through `Kirigami.Icon` or an action's `ic
 | Meaning | Icon name |
 | --- | --- |
 | Toggle sidebar | `sidebar-expand-left` |
+| Source identity | `vcs-branch` |
 | Previous / next conflict (stepper) | `arrow-up` / `arrow-down` |
 | Previous / next file (unfinished) | `go-previous-skip` / `go-next-skip` |
 | Previous / next difference | `go-previous` / `go-next` |
@@ -346,7 +349,7 @@ An icon alone never carries meaning. Icon-only buttons set `text` (shown as a to
 | Accepted side | `positiveBackgroundColor` | `positiveTextColor` | `positiveTextColor` at 0.4 |
 | Ignored side | none; `disabledTextColor` on the text | `disabledTextColor` | `disabledTextColor` at 0.3 |
 | Conflict markers remain | `negativeBackgroundColor` | `negativeTextColor` | `negativeTextColor` at 0.4 |
-| Selected row | `highlightColor` | `highlightedTextColor` | none |
+| Selected row | `highlightColor` tint and leading accent | `textColor` and status colours | none |
 
 Band tints are `Qt.alpha(role, a)` with the alpha shown. The removed and ignored states tint the text with `disabledTextColor`. The current-conflict tint is independent of the status fill. The negative roles are reserved for Git conflicts, so red marks only ranges that need a decision; a range Git merged cleanly takes no role at all. Only conflicts, marker blocks, stray marker lines and hand edits carry a fill, a glyph, a band or a word highlight, so colour always means "needs a decision" or "edited by you". The earlier-version pane holds no conflicts and carries no marks. Outside the panes, `neutralTextColor` is the warning colour for outside-app work.
 

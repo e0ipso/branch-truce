@@ -1,10 +1,17 @@
 set_source_files_properties(DiffStyle.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
+foreach(_scheme IN ITEMS light dark)
+    set(_flag "${PROJECT_SOURCE_DIR}/assets/branding/svg/for-${_scheme}/branch-truce-small.svg")
+    set_source_files_properties("${_flag}" PROPERTIES QT_RESOURCE_ALIAS "flag-${_scheme}.svg")
+    list(APPEND _flags "${_flag}")
+endforeach()
+
 qt_add_qml_module(branch_truce_ui STATIC
     URI BranchTruce VERSION 1.0
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/BranchTruce"
     IMPORTS BranchTruce.App
     IMPORT_PATH "${PROJECT_BINARY_DIR}/src/app"
+    RESOURCES ${_flags}
     QML_FILES
         CodeRows.qml
         Main.qml
