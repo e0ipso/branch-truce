@@ -17,7 +17,7 @@ Rectangle {
     property string identityHash: ""
     required property string pane
     readonly property bool result: pane === "result"
-    readonly property bool sourcePane: pane === "stage2" || pane === "stage3"
+    readonly property bool isSource: pane === "stage2" || pane === "stage3"
     readonly property color accent: DiffStyle.sideColor(pane === "stage2", header)
     readonly property color secondaryText: Qt.alpha(Kirigami.Theme.textColor, 0.75)
     readonly property real sideInset: Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
@@ -26,7 +26,7 @@ Rectangle {
     // Reserve both native font heights even when the identity has no hash.
     implicitHeight: heading.implicitHeight + Math.max(identityMetrics.height, roleMetrics.height)
         + Kirigami.Units.largeSpacing * 2 + separator.height
-    color: sourcePane ? Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(accent, 0.1))
+    color: isSource ? Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(accent, 0.1))
         : Kirigami.Theme.alternateBackgroundColor
     FontMetrics {
         id: identityMetrics
@@ -86,7 +86,7 @@ Rectangle {
         readonly property string iconName: "vcs-branch"
         source: iconName
         color: header.accent
-        visible: header.sourcePane && header.width >= Kirigami.Units.gridUnit * 12
+        visible: header.isSource && header.width >= Kirigami.Units.gridUnit * 12
         anchors.left: parent.left
         anchors.leftMargin: header.sideInset
         anchors.verticalCenter: parent.verticalCenter
