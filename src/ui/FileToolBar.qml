@@ -220,9 +220,6 @@ RowLayout {
         Layout.minimumHeight: implicitHeight + Kirigami.Units.mediumSpacing
         actions: {
             return [
-                fileToolBar.saveAction,
-                fileToolBar.resolveAction,
-                fileToolBar.editSeparator,
                 fileToolBar.discardAction,
                 fileToolBar.discardStagedAction,
                 fileToolBar.edits.undo,
@@ -236,7 +233,10 @@ RowLayout {
                 fileToolBar.wrapLinesAction,
                 fileToolBar.whitespaceViewAction,
                 fileToolBar.earlierViewAction,
-                fileToolBar.markersAction
+                fileToolBar.markersAction,
+                fileToolBar.editSeparator,
+                fileToolBar.saveAction,
+                fileToolBar.resolveAction
             ]
         }
     }

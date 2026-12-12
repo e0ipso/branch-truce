@@ -17,6 +17,10 @@ QtObject {
     })
     readonly property var fallback: ({role: "neutral", glyph: "?", tint: 0.4,
         description: qsTr("Unknown change"), fill: true})
+    // Source identity is independent of the state of a conflict or decision.
+    function sideColor(left: bool, item: Item): color {
+        return left ? item.Kirigami.Theme.linkColor : item.Kirigami.Theme.visitedLinkColor
+    }
     function entry(kind: string): var {
         return Object.prototype.hasOwnProperty.call(entries, kind) ? entries[kind] : fallback
     }

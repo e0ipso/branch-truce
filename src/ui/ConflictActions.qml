@@ -26,6 +26,24 @@ Row {
     readonly property real iconSize: Math.min(Kirigami.Units.iconSizes.small, rowHeight)
     // Whether the buttons show their icons only.
     property bool compact: false
+    // A compact folded row can name the action in the space beside its icons.
+    // Keep the side explicit even when the branch names match or are elided.
+    property string leftName
+    property string rightName
+    readonly property string pointerHint: hint(true)
+    readonly property string focusHint: hint(false)
+    function hint(pointer: bool): string {
+        if (!compact || !visible) return ""
+        if (pointer ? useLeft.hovered : useLeft.visualFocus)
+            return qsTr("Use left · %1").arg(leftName)
+        if (pointer ? useRight.hovered : useRight.visualFocus)
+            return qsTr("Use right · %1").arg(rightName)
+        if (pointer ? both.hovered : both.visualFocus)
+            return qsTr("Choose order…")
+        if (pointer ? edit.hovered : edit.visualFocus)
+            return qsTr("Edit in Result")
+        return ""
+    }
     // The width of the four buttons with their text and with their icons only. Hidden copies
     // measure both, so compact does not change the widths the owner sets it by.
     readonly property real wideWidth: useLeft.wideWidth + useRight.wideWidth + both.wideWidth
@@ -57,6 +75,7 @@ Row {
         topPadding: 0
         bottomPadding: 0
         flat: false
+        hoverEnabled: true
         focusPolicy: Qt.StrongFocus
         display: actions.compact ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
         readonly property real wideWidth: wide.implicitWidth
@@ -82,6 +101,7 @@ Row {
     }
     ActionButton {
         id: useLeft
+        icon.color: DiffStyle.sideColor(true, actions)
         objectName: "resultUseLeft-" + actions.conflict.left
         text: qsTr("Use left")
         icon.name: "arrow-right"
@@ -90,6 +110,7 @@ Row {
     }
     ActionButton {
         id: useRight
+        icon.color: DiffStyle.sideColor(false, actions)
         objectName: "resultUseRight-" + actions.conflict.right
         text: qsTr("Use right")
         icon.name: "arrow-left"

@@ -312,40 +312,52 @@ Kirigami.ApplicationWindow {
         // The header names the repository and operation; progress stays in the footer.
         titleDelegate: RowLayout {
             id: headerRow
-            // The row takes only the width its items ask for, so the room comes from the page.
-            // The page header keeps a medium spacing at each side.
             readonly property real available: sessionPage.width - 2 * Kirigami.Units.mediumSpacing
-            // What the toggle, the separator, the heading, the session toolbar and the spaces
-            // between all items take. The open button and the operation text share the rest.
-            readonly property real fixedWidth: fileListToggle.implicitWidth + openRepositorySeparator.implicitWidth
-                + Math.max(repositoryHeading.Layout.minimumWidth,
-                    Math.min(repositoryHeading.implicitWidth, repositoryHeading.Layout.maximumWidth))
-                + (sessionToolBar.visible ? sessionToolBar.implicitWidth + spacing : 0)
-                + spacing * 4
-            spacing: Kirigami.Units.smallSpacing
+            readonly property bool compact: available < Kirigami.Units.gridUnit * 60
+            spacing: Kirigami.Units.largeSpacing
             Kirigami.Theme.colorSet: Kirigami.Theme.Header
-            ToolButton {
-                id: fileListToggle
-                objectName: "toggleFileList"
-                text: window.fileListVisible ? qsTr("Hide file list") : qsTr("Show file list")
-                Accessible.name: qsTr("Show file list")
-                Accessible.role: Accessible.CheckBox
-                icon.name: "sidebar-expand-left"
-                display: AbstractButton.IconOnly
-                checkable: true
-                checked: window.fileListVisible
-                onClicked: window.toggleFileList()
+            Image {
+                id: pennant
+                Layout.leftMargin: Kirigami.Units.smallSpacing
+                Layout.preferredHeight: Kirigami.Units.iconSizes.medium
+                Layout.preferredWidth: Layout.preferredHeight
+                sourceSize.width: Kirigami.Units.iconSizes.medium
+                source: Kirigami.Theme.backgroundColor.hslLightness < 0.5 ? "flag-dark.svg" : "flag-light.svg"
+                Accessible.ignored: true
+            }
+            ColumnLayout {
+                id: repository
+                Layout.minimumWidth: Kirigami.Units.gridUnit * 5
+                Layout.maximumWidth: Kirigami.Units.gridUnit * 16
+                spacing: 0
+                PlainLabel {
+                    objectName: "repositoryHeading"
+                    Layout.fillWidth: true
+                    text: window.repositoryName || qsTr("Open conflict session")
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideMiddle
+                    ToolTip.text: window.loader.repositoryRoot
+                    HoverHandler { id: repositoryHover }
+                    ToolTip.visible: repositoryHover.hovered && ToolTip.text.length > 0
+                }
+                PlainLabel {
+                    objectName: "repositorySubtitle"
+                    Layout.fillWidth: true
+                    visible: text.length > 0
+                    text: window.loader.operationDescription
+                    font: Kirigami.Theme.smallFont
+                    color: Qt.alpha(Kirigami.Theme.textColor, 0.72)
+                }
             }
             ToolButton {
                 id: openRepositoryButton
                 objectName: "openRepository"
                 action: openRepositoryAction
                 Accessible.name: qsTr("Open repository…")
-                // The label shows only when it fits beside the other items and the full operation
-                // text. Otherwise the icon stands alone, and then the operation text gives way.
-                readonly property bool compact: headerRow.available - headerRow.fixedWidth
-                    - Math.min(repositorySubtitle.implicitWidth, repositorySubtitle.Layout.maximumWidth)
-                    < labelledOpen.implicitWidth
+                readonly property bool compact: sessionToolBar.visible && (headerRow.compact
+                    || headerRow.available < pennant.implicitWidth + repository.implicitWidth
+                        + labelledOpen.implicitWidth + fileListToggle.implicitWidth
+                        + sessionToolBar.implicitWidth + headerRow.spacing * 7)
                 display: compact ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
                 Layout.minimumWidth: implicitWidth
                 // A disabled button reports no hover, so the handler shows the reason.
@@ -363,36 +375,26 @@ Kirigami.ApplicationWindow {
                 }
             }
             Kirigami.Separator {
-                id: openRepositorySeparator
                 Layout.fillHeight: true
             }
-            PlainLabel {
-                id: repositoryHeading
-                objectName: "repositoryHeading"
-                Layout.minimumWidth: Kirigami.Units.gridUnit * 5
-                Layout.maximumWidth: Kirigami.Units.gridUnit * 12
-                text: window.repositoryName || qsTr("Open conflict session")
-                font.weight: Font.DemiBold
-                elide: Text.ElideMiddle
-                ToolTip.text: window.loader.repositoryRoot
-                HoverHandler { id: repositoryHover }
-                ToolTip.visible: repositoryHover.hovered && ToolTip.text.length > 0
-            }
-            PlainLabel {
-                id: repositorySubtitle
-                objectName: "repositorySubtitle"
-                // It takes the room the open button leaves, and elides or hides when there is none.
-                Layout.preferredWidth: Math.max(0, Math.min(implicitWidth, Layout.maximumWidth,
-                    headerRow.available - headerRow.fixedWidth - openRepositoryButton.implicitWidth))
-                Layout.maximumWidth: Kirigami.Units.gridUnit * 12
-                Layout.minimumWidth: 0
-                text: window.loader.operationDescription
-                font: Kirigami.Theme.smallFont
-                color: Kirigami.Theme.disabledTextColor
-                elide: Text.ElideRight
+            ToolButton {
+                id: fileListToggle
+                objectName: "toggleFileList"
+                text: window.fileListVisible ? qsTr("Hide file list") : qsTr("Show file list")
+                Accessible.name: qsTr("Show file list")
+                Accessible.role: Accessible.CheckBox
+                icon.name: "sidebar-expand-left"
+                display: AbstractButton.IconOnly
+                ToolTip.text: text
+                ToolTip.visible: hovered
+                ToolTip.delay: Kirigami.Units.toolTipDelay
+                checkable: true
+                checked: window.fileListVisible
+                onClicked: window.toggleFileList()
             }
             MainToolBar {
                 id: sessionToolBar
+                compact: headerRow.compact
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 visible: !window.loader.opening && window.files.totalFiles > 0
@@ -533,6 +535,8 @@ Kirigami.ApplicationWindow {
                         spacing: 0
                         FileToolBar {
                             id: fileToolBar
+                            Layout.leftMargin: Kirigami.Units.largeSpacing
+                            Layout.rightMargin: Kirigami.Units.smallSpacing
                             edits: resultEdits
                             commands: window.commands
                             selectedFile: window.selectedFile

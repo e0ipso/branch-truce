@@ -74,6 +74,7 @@ Kirigami.Action {
         enabled: namedAction.enabled
         checkable: namedAction.toggle
         flat: namedAction.flat || !!containingMenu
+        highlighted: !flat && enabled
         onClicked: {
             const menu = containingMenu
             if (!namedAction.toggle)

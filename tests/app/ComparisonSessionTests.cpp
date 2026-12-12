@@ -208,7 +208,9 @@ void comparison_scene::addSessionCases(Groups groups)
         const auto text = fixture.text();
         CHECK(fixture.file().facts().undecided > 0 && fixture.file().facts().unsaved
               && !fixture.file().publication().reviewed());
-        CHECK(fixture.item("markResolved")->isVisible() && fixture.item("markResolved")->isEnabled());
+        // The toolbar creates its buttons asynchronously, independently of the editor.
+        auto *resolve = test_support::waitForLayout(fixture.window, QStringLiteral("markResolved"), 60);
+        CHECK(resolve->isVisible() && resolve->isEnabled());
         CHECK(!fixture.item("resolutionNotice")->isVisible());
         click(fixture, "markResolved");
         CHECK(controller.commands()->resolutionConfirmation());

@@ -19,10 +19,8 @@ ItemDelegate {
     required property string summary
     required property Selection selection
     readonly property bool current: fileId === row.selection.fileId
-    // Supplied by the ListView bounds, rather than a delegate x binding.
-    readonly property real plateOuterInset: Kirigami.Units.smallSpacing
     readonly property real plateHorizontalPadding: Kirigami.Units.largeSpacing
-    readonly property real plateVerticalPadding: Kirigami.Units.mediumSpacing
+    readonly property real plateVerticalPadding: Kirigami.Units.largeSpacing
     readonly property real iconTextGap: Kirigami.Units.largeSpacing
     // The list supplies both outer insets. The control fills those bounds so
     // its background, pointer target and focus frame share the same plate.
@@ -67,12 +65,11 @@ ItemDelegate {
             Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
             Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
             source: row.icon.name
-            // Keep the verified-resolution emblem's positive theme role on the selected plate.
-            selected: row.highlighted && !row.resolved
+            Accessible.ignored: true
         }
         ColumnLayout {
             Layout.fillWidth: true
-            spacing: 0
+            spacing: Kirigami.Units.smallSpacing / 2
             Item {
                 id: pathLine
                 Layout.fillWidth: true
@@ -85,8 +82,7 @@ ItemDelegate {
                     wrapMode: Text.NoWrap
                     maximumLineCount: 1
                     elide: Text.ElideMiddle
-                    font: Kirigami.Theme.defaultFont
-                    color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                    font.weight: row.current ? Font.DemiBold : Font.Normal
                 }
                 PlainLabel {
                     id: directoryLabel
@@ -100,7 +96,7 @@ ItemDelegate {
                     maximumLineCount: 1
                     elide: Text.ElideMiddle
                     font: Kirigami.Theme.smallFont
-                    color: row.highlighted ? Qt.alpha(Kirigami.Theme.highlightedTextColor, 0.8) : Kirigami.Theme.disabledTextColor
+                    color: Qt.alpha(Kirigami.Theme.textColor, 0.65)
                 }
             }
             PlainLabel {
@@ -111,15 +107,26 @@ ItemDelegate {
                 maximumLineCount: 1
                 elide: Text.ElideRight
                 font: Kirigami.Theme.smallFont
-                color: row.resolved ? Kirigami.Theme.positiveTextColor : row.highlighted ? Qt.alpha(Kirigami.Theme.highlightedTextColor, 0.8) : row.support !== FileStates.SupportKind.Supported ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.disabledTextColor
+                color: row.resolved ? Kirigami.Theme.positiveTextColor
+                    : row.support !== FileStates.SupportKind.Supported ? Kirigami.Theme.neutralTextColor
+                    : Qt.alpha(Kirigami.Theme.textColor, 0.75)
             }
         }
 
     }
     background: Rectangle {
-        radius: Kirigami.Units.cornerRadius
-        color: row.current ? Kirigami.Theme.highlightColor
-            : row.hovered ? Qt.alpha(Kirigami.Theme.hoverColor, 0.2) : "transparent"
+        radius: Kirigami.Units.cornerRadius * 2
+        color: row.current ? Qt.alpha(Kirigami.Theme.highlightColor, row.hovered ? 0.25 : 0.17)
+            : row.hovered ? Qt.alpha(Kirigami.Theme.hoverColor, 0.1) : "transparent"
+        Rectangle {
+            visible: row.current
+            anchors.left: parent.left
+            anchors.verticalCenter: parent.verticalCenter
+            width: Kirigami.Units.smallSpacing
+            height: parent.height - 2 * row.plateVerticalPadding
+            radius: width / 2
+            color: Kirigami.Theme.highlightColor
+        }
         border.width: row.activeFocus ? 1 : 0
         border.color: Kirigami.Theme.focusColor
     }

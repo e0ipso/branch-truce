@@ -12,6 +12,7 @@ RowLayout {
     id: mainToolBar
     required property FileNavigator navigator
     required property SelectedFile selectedFile
+    required property bool compact
     signal handoffRequested()
     // The selected file's unresolved Git conflicts, the count its file row shows.
     readonly property int conflicts: {
@@ -24,6 +25,13 @@ RowLayout {
     Frame {
         objectName: "conflictStepper"
         padding: 0
+        background: Rectangle {
+            radius: Kirigami.Units.cornerRadius * 2
+            color: Kirigami.Theme.backgroundColor
+            Kirigami.Theme.colorSet: Kirigami.Theme.View
+            Kirigami.Theme.inherit: false
+            border.color: Qt.alpha(Kirigami.Theme.textColor, 0.15)
+        }
         contentItem: RowLayout {
             spacing: 0
             ToolButton {
@@ -43,7 +51,10 @@ RowLayout {
                 objectName: "undecidedCounter"
                 text: mainToolBar.conflicts > 0 ? qsTr("%n conflict(s) left", "", mainToolBar.conflicts)
                                                 : qsTr("No conflicts to step through")
-                icon.name: "vcs-conflicting"
+                font.weight: Font.DemiBold
+                icon.name: mainToolBar.conflicts > 0 ? "vcs-conflicting" : "vcs-normal"
+                icon.width: Kirigami.Units.iconSizes.small
+                icon.height: Kirigami.Units.iconSizes.small
                 enabled: mainToolBar.conflicts > 0
                 Accessible.name: text
                 onClicked: mainToolBar.navigator.navigate(FileNavigator.Conflict, 1)
@@ -63,27 +74,31 @@ RowLayout {
             }
         }
     }
-    Kirigami.Separator { Layout.fillHeight: true }
-    ToolButton {
+    Item { Layout.fillWidth: true }
+    component NavigationButton: ToolButton {
+        Accessible.name: text
+        display: mainToolBar.compact ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
+        ToolTip.text: text
+        ToolTip.visible: mainToolBar.compact && hovered
+        ToolTip.delay: Kirigami.Units.toolTipDelay
+    }
+    NavigationButton {
         objectName: "previousUnfinished"
         text: qsTr("Previous file")
         icon.name: "go-previous-skip"
-        Accessible.name: text
         onClicked: mainToolBar.navigator.navigate(FileNavigator.Unfinished, -1)
     }
-    ToolButton {
+    NavigationButton {
         objectName: "nextUnfinished"
         text: qsTr("Next file")
         icon.name: "go-next-skip"
-        Accessible.name: text
         onClicked: mainToolBar.navigator.navigate(FileNavigator.Unfinished, 1)
     }
     Kirigami.Separator { Layout.fillHeight: true }
-    ToolButton {
+    NavigationButton {
         objectName: "openHandoff"
         text: qsTr("Review handoff…")
         icon.name: "documentinfo"
-        Accessible.name: text
         onClicked: mainToolBar.handoffRequested()
     }
     readonly property MenuAction applicationMenu: MenuAction {

@@ -15,29 +15,98 @@ Rectangle {
     property string description: ""
     property string identityRole: ""
     property string identityHash: ""
-    // Font-scaled native units keep the wider side inset and shared text baseline.
+    required property string pane
+    readonly property bool result: pane === "result"
+    readonly property bool sourcePane: pane === "stage2" || pane === "stage3"
+    readonly property color accent: DiffStyle.sideColor(pane === "stage2", header)
+    readonly property color secondaryText: Qt.alpha(Kirigami.Theme.textColor, 0.75)
     readonly property real sideInset: Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
-    readonly property real titleIdentitySpacing: Kirigami.Units.largeSpacing
-    readonly property real titleMinimumWidth: Math.min(Kirigami.Units.gridUnit * 2, header.width / 3)
-    implicitHeight: heading.implicitHeight + Kirigami.Units.mediumSpacing * 2 + separator.height
-    color: Kirigami.Theme.alternateBackgroundColor
-    RowLayout {
+    Kirigami.Theme.colorSet: Kirigami.Theme.View
+    Kirigami.Theme.inherit: false
+    // Reserve both native font heights even when the identity has no hash.
+    implicitHeight: heading.implicitHeight + Math.max(identityMetrics.height, roleMetrics.height)
+        + Kirigami.Units.largeSpacing * 2 + separator.height
+    color: sourcePane ? Qt.tint(Kirigami.Theme.backgroundColor, Qt.alpha(accent, 0.1))
+        : Kirigami.Theme.alternateBackgroundColor
+    FontMetrics {
+        id: identityMetrics
+        font: Kirigami.Theme.fixedWidthFont
+    }
+
+    FontMetrics { id: roleMetrics; font: Kirigami.Theme.smallFont }
+
+    // The two tracks point into the editable pane, in the same order as the choice buttons.
+    component Track: RowLayout {
+        id: track
+        required property bool fromLeft
+        readonly property color tone: DiffStyle.sideColor(fromLeft, header)
+        spacing: 0
+        layoutDirection: fromLeft ? Qt.LeftToRight : Qt.RightToLeft
+        visible: header.result && width >= Kirigami.Units.gridUnit * 2
+        Rectangle {
+            implicitWidth: Kirigami.Units.largeSpacing
+            implicitHeight: implicitWidth
+            radius: width / 2
+            color: header.color
+            border.width: Kirigami.Units.smallSpacing / 2
+            border.color: track.tone
+        }
+        Rectangle {
+            Layout.fillWidth: true
+            implicitHeight: Kirigami.Units.smallSpacing / 2
+            color: Qt.alpha(track.tone, 0.55)
+        }
+        Kirigami.Icon {
+            readonly property string iconName: track.fromLeft ? "arrow-right" : "arrow-left"
+            source: iconName
+            color: track.tone
+            implicitWidth: Kirigami.Units.iconSizes.small
+            implicitHeight: implicitWidth
+            Accessible.ignored: true
+        }
+    }
+    Track {
+        fromLeft: true
         anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.top: parent.top
-        anchors.bottom: separator.top
         anchors.leftMargin: header.sideInset
+        anchors.right: labels.left
         anchors.rightMargin: header.sideInset
-        spacing: header.titleIdentitySpacing
-        // Heading supplies the native title font; PlainLabel renders the literal title.
+        anchors.verticalCenter: parent.verticalCenter
+    }
+    Track {
+        fromLeft: false
+        anchors.right: parent.right
+        anchors.rightMargin: header.sideInset
+        anchors.left: labels.right
+        anchors.leftMargin: header.sideInset
+        anchors.verticalCenter: parent.verticalCenter
+    }
+    Kirigami.Icon {
+        id: branch
+        readonly property string iconName: "vcs-branch"
+        source: iconName
+        color: header.accent
+        visible: header.sourcePane && header.width >= Kirigami.Units.gridUnit * 12
+        anchors.left: parent.left
+        anchors.leftMargin: header.sideInset
+        anchors.verticalCenter: parent.verticalCenter
+        implicitWidth: Kirigami.Units.iconSizes.smallMedium
+        implicitHeight: implicitWidth
+        Accessible.ignored: true
+    }
+    Column {
+        id: labels
+        readonly property real inset: header.sideInset + (branch.visible ? branch.width + Kirigami.Units.largeSpacing : 0)
+        anchors.left: parent.left
+        anchors.leftMargin: header.result ? Math.round((header.width - width) / 2) : inset
+        width: Math.max(0, Math.min(header.width - inset - header.sideInset,
+            header.result ? Math.ceil(Math.max(paneTitle.implicitWidth, identityLabel.implicitWidth)) : header.width))
+        anchors.verticalCenter: parent.verticalCenter
         Kirigami.Heading {
             id: heading
             level: 5
             type: Kirigami.Heading.Type.Primary
-            Layout.alignment: Qt.AlignBaseline
-            Layout.minimumWidth: header.titleMinimumWidth
-            Layout.preferredWidth: paneTitle.implicitWidth
-            Layout.maximumWidth: header.width / 3
+            width: labels.width
             text: " "
             PlainLabel {
                 id: paneTitle
@@ -45,6 +114,7 @@ Rectangle {
                 anchors.fill: parent
                 text: header.title
                 font: heading.font
+                horizontalAlignment: header.result ? Text.AlignHCenter : Text.AlignLeft
                 Accessible.description: header.description
             }
         }
@@ -59,11 +129,8 @@ Rectangle {
             baselineOffset: Math.max(roleText.visible ? roleText.baselineOffset : 0,
                 hashText.visible ? hashText.baselineOffset : 0)
             spacing: 0
-            Layout.alignment: Qt.AlignBaseline
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            Layout.preferredWidth: implicitWidth
-            Layout.maximumWidth: implicitWidth
+            width: Math.min(labels.width, implicitWidth)
+            x: header.result ? Math.round((labels.width - width) / 2) : 0
             Accessible.role: Accessible.StaticText
             Accessible.ignored: false
             Accessible.name: text
@@ -89,7 +156,7 @@ Rectangle {
                 Layout.preferredWidth: Math.ceil(implicitWidth)
                 Layout.maximumWidth: Math.ceil(implicitWidth)
                 font: Kirigami.Theme.smallFont
-                color: Kirigami.Theme.disabledTextColor
+                color: header.secondaryText
                 Accessible.ignored: true
                 ToolTip.visible: false
             }
@@ -98,7 +165,7 @@ Rectangle {
                 visible: roleText.visible && hashText.visible
                 Layout.alignment: Qt.AlignBaseline
                 font: Kirigami.Theme.smallFont
-                color: Kirigami.Theme.disabledTextColor
+                color: header.secondaryText
                 Accessible.ignored: true
             }
             PlainLabel {
@@ -113,7 +180,7 @@ Rectangle {
                 Layout.maximumWidth: Math.ceil(implicitWidth)
                 font: Kirigami.Theme.fixedWidthFont
                 elide: Text.ElideMiddle
-                color: Kirigami.Theme.disabledTextColor
+                color: header.secondaryText
                 Accessible.ignored: true
                 ToolTip.visible: false
             }

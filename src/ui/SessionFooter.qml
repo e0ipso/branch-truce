@@ -26,7 +26,9 @@ Rectangle {
         Kirigami.Separator { Layout.fillWidth: true }
         RowLayout {
             Layout.fillWidth: true
-            Layout.margins: Kirigami.Units.smallSpacing
+            Layout.margins: Kirigami.Units.mediumSpacing
+            Layout.leftMargin: Kirigami.Units.largeSpacing + Kirigami.Units.mediumSpacing
+            Layout.rightMargin: Layout.leftMargin
             spacing: Kirigami.Units.largeSpacing
             PlainLabel {
                 id: workflowStatus
@@ -34,13 +36,14 @@ Rectangle {
                 text: qsTr("%1 of %n file(s) resolved", "", sessionFooter.files.totalFiles)
                     .arg(sessionFooter.files.resolvedFiles)
                 font: Kirigami.Theme.smallFont
-                color: Kirigami.Theme.disabledTextColor
+                color: Kirigami.Theme.textColor
                 Accessible.description: sessionFooter.loader.workflow
                 HoverHandler { id: progressHover }
                 ToolTip.text: sessionFooter.loader.workflow
                 ToolTip.visible: progressHover.hovered && ToolTip.text.length > 0
             }
             ProgressBar {
+                id: progress
                 visible: sessionFooter.width > Kirigami.Units.gridUnit * 40
                 // The bar repeats the resolved count beside it, so it carries the same words.
                 Accessible.name: workflowStatus.text
@@ -51,6 +54,37 @@ Rectangle {
                 bottomInset: 0
                 from: 0; to: Math.max(1, sessionFooter.files.totalFiles)
                 value: sessionFooter.files.resolvedFiles
+                // One segment per file in short queues. A continuous meter bounds
+                // the work and keeps exact proportions in large repositories.
+                readonly property int segments: to <= 12 ? to : 1
+                padding: 0
+                background: null
+                contentItem: Row {
+                    id: meter
+                    spacing: Kirigami.Units.smallSpacing / 2
+                    Repeater {
+                        model: progress.segments
+                        delegate: Rectangle {
+                            id: segment
+                            required property int index
+                            width: (meter.width + meter.spacing) / progress.segments - meter.spacing
+                            height: meter.height
+                            radius: height / 2
+                            color: Qt.alpha(Kirigami.Theme.disabledTextColor, 0.3)
+                            Rectangle {
+                                width: parent.width * Math.min(1, Math.max(0,
+                                    progress.position * progress.segments - segment.index))
+                                height: parent.height
+                                radius: parent.radius
+                                color: Kirigami.Theme.positiveTextColor
+                            }
+                        }
+                    }
+                }
+            }
+            Kirigami.Separator {
+                visible: sessionFooter.files.outsideAppFiles > 0
+                Layout.fillHeight: true
             }
             Kirigami.Icon {
                 visible: sessionFooter.files.outsideAppFiles > 0

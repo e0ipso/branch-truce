@@ -436,7 +436,28 @@ void addFoldRenderingCases(Group &scenes)
         }
         // In a narrow pane the actions show their icons only and the label ends before them.
         fixture.window->resize(960, 540);
+        settlePanes(fixture);
         expectLayout("the label before the actions' icons", 0, std::nullopt);
+        // Focusing an icon names its source without moving the actions or applying the choice.
+        const auto before = captureWork(fixture, *controller.selectedFile());
+        auto *useRight = fixture.item(actions.at(1).c_str());
+        const auto bounds = sceneBounds(useRight);
+        QTest::mouseMove(fixture.window, QPoint(1, 1));
+        useRight->forceActiveFocus(Qt::TabFocusReason);
+        const auto branch = fixture.item("stage3Label")->property("text").toString();
+        settleFor("the right action names its source",
+                  [&] { return label->property("text").toString() == QStringLiteral("Use right · ") + branch; });
+        auto *useLeft = fixture.item(actions.front().c_str());
+        QTest::mouseMove(fixture.window, sceneBounds(useLeft).center().toPoint());
+        const auto leftBranch = fixture.item("stage2Label")->property("text").toString();
+        settleFor("the hovered source takes precedence over focus",
+                  [&] { return label->property("text").toString() == QStringLiteral("Use left · ") + leftBranch; });
+        CHECK(sceneBounds(useRight) == bounds);
+        QTest::mouseMove(fixture.window, QPoint(1, 1));
+        fixture.item("resultText")->forceActiveFocus(Qt::TabFocusReason);
+        settleFor("the conflict status returns",
+                  [&] { return label->property("text").toString() == QStringLiteral("Unresolved conflict"); });
+        checkUnchanged(fixture, *controller.selectedFile(), before);
     });
     // Without the earlier version, the heading underline in the diff3 base
     // region reads as Git's separator and Git's own separator as an orphan
