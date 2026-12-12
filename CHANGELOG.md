@@ -1,3 +1,10 @@
+## [1.11.0](https://github.com/e0ipso/branch-truce/compare/v1.10.0...v1.11.0) (2026-12-12)
+
+### Features
+
+* make every Git conflict resolvable from the Result or side panes ([#35](https://github.com/e0ipso/branch-truce/issues/35)) ([112e049](https://github.com/e0ipso/branch-truce/commit/112e049ee01a3ef4b4c9935f90ac25b533d88707))
+* **ui:** show which branch each conflict choice uses ([#37](https://github.com/e0ipso/branch-truce/issues/37)) ([7ccac96](https://github.com/e0ipso/branch-truce/commit/7ccac96ed920a2cc34fe51ae82bb185a30b72787))
+
 ## [1.10.0](https://github.com/e0ipso/branch-truce/compare/v1.9.0...v1.10.0) (2026-12-11)
 
 ### Features
