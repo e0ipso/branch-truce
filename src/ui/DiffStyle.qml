@@ -1,4 +1,4 @@
-// The visual and spoken cues for each passage kind, using the caller's theme.
+// The visual and spoken cues for each kind of line mark, using the caller's theme.
 pragma Singleton
 
 import QtQuick
@@ -8,8 +8,6 @@ QtObject {
     id: styles
     readonly property real currentConflictTint: 0.14
     readonly property var entries: ({
-        added:    {role: "positive", glyph: "+", tint: 0.4, description: qsTr("Added line"), fill: true},
-        changed:  {role: "active", glyph: "~", tint: 0.4, description: qsTr("Changed line"), fill: true},
         removed:  {role: "disabled", glyph: "−", tint: 0.3, description: qsTr("Removed line"), fill: false},
         conflict: {role: "negative", glyph: "!", tint: 0.4, description: qsTr("Undecided conflict"), fill: true},
         manual:   {role: "neutral", glyph: "m", tint: 0.4, description: qsTr("Hand-edited line"), fill: true},
@@ -29,7 +27,6 @@ QtObject {
     function textColor(kind: string, item: Item): color {
         switch (entry(kind).role) {
         case "positive": return item.Kirigami.Theme.positiveTextColor
-        case "active": return item.Kirigami.Theme.activeTextColor
         case "negative": return item.Kirigami.Theme.negativeTextColor
         case "disabled": return item.Kirigami.Theme.disabledTextColor
         default: return item.Kirigami.Theme.neutralTextColor
@@ -38,7 +35,6 @@ QtObject {
     function background(kind: string, item: Item): color {
         switch (entry(kind).role) {
         case "positive": return item.Kirigami.Theme.positiveBackgroundColor
-        case "active": return item.Kirigami.Theme.activeBackgroundColor
         case "negative": return item.Kirigami.Theme.negativeBackgroundColor
         case "disabled": return item.Kirigami.Theme.disabledTextColor
         default: return item.Kirigami.Theme.neutralBackgroundColor

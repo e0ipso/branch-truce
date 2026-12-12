@@ -140,6 +140,10 @@ public:
     // Invalid scopes return false; metadata admission throws std::length_error
     // before copying identifiers or allocating the result line index.
     [[nodiscard]] bool bind(const SourceAnchor &source);
+    // Removes the anchor `id` and gives back the metadata its bind() took. A
+    // launch binds candidate scopes before it knows which of them its choices
+    // keep. An unknown ID changes nothing.
+    void unbind(const std::string &id) noexcept;
     [[nodiscard]] std::size_t anchorCount() const noexcept { return anchors_.size(); }
     // Git copies a side's text of a conflict into that side's region only, so
     // the marker lines, base text and other side regions, passed as `dropped`,
@@ -151,6 +155,25 @@ public:
     // text holds its source unchanged: dropping a line ending Git added can
     // leave the side's text exactly as captured.
     void settle(SourceSide side, const std::vector<ByteRange> &dropped, bool exact = false);
+    // Settles the anchors of `side` that `ids` names, whatever their state,
+    // and no other anchor. An ambiguous one maps as settle() maps it. A mapped
+    // one moves only where the kept text holds its source unchanged. An empty
+    // one at a point where two `dropped` ranges meet, and no other pair meets,
+    // maps to that point. A launch binds the scopes of a conflict block's
+    // regions through the whole result, where the other region can hold the
+    // same lines, and an empty region lies between the dropped text around it.
+    // Throws as settle() does.
+    void place(SourceSide side, const std::vector<ByteRange> &dropped, const std::set<std::string> &ids);
+    // Where each of `ranges`, result text outside `dropped`, came from in the
+    // source of `side`. The source is compared with the result without
+    // `dropped`, as settle() does. A range gets a source range only where
+    // every optimal alignment agrees and the source holds its text unchanged.
+    // An empty range must have one source position. Any other range, and every
+    // range of an unavailable source, gets none. Like settle(), it throws
+    // std::invalid_argument when `dropped` ranges overlap or split a
+    // character, and otherwise only std::bad_alloc.
+    [[nodiscard]] std::vector<std::optional<ByteRange>> located(SourceSide side, const std::vector<ByteRange> &dropped,
+                                                                const std::vector<ByteRange> &ranges) const;
     [[nodiscard]] CorrespondenceMap atRevision(RevisionId revision) const;
     // Consumes an unpublished candidate; copy an immutable map explicitly.
     // The map after `edit`. Its anchors, hand edits and text follow the edit
@@ -196,6 +219,11 @@ public:
 
 private:
     void align(std::size_t cells = kMaxAlignmentCells);
+    // The metadata bytes one anchor of `captured` with this ID takes.
+    [[nodiscard]] std::size_t anchorBytes(const std::string &id, const SourceSnapshot &captured) const noexcept;
+    // settle() without `ids`, place() with them.
+    void settleAnchors(SourceSide side, const std::vector<ByteRange> &dropped, bool exact,
+                       const std::set<std::string> *ids);
     // Provisional passages after `edit` replaced its range of the old text with
     // `inserted` bytes.
     void shiftPassages(std::string_view old, ByteRange edit, std::size_t inserted);

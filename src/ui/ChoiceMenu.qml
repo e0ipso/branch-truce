@@ -1,6 +1,7 @@
 // The context menu of one source range: Accept and Ignore for each line of the range, then
-// the actions of its conflict. Source panes carry no choice buttons; this menu opens from
-// the source text's own context-menu gestures.
+// the actions of its conflict. This menu opens from the source text's own context-menu
+// gestures. Line Accept and Ignore are only here; the hover actions over the range
+// (SourceConflictActions) offer only the conflict's "Use this side" and "Both".
 pragma ComponentBehavior: Bound
 
 import QtQuick

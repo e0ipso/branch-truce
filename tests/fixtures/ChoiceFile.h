@@ -119,16 +119,34 @@ inline branch_truce::FileSession diff3File(const std::string &left, const std::s
                        {.snapshots = sources, .initializeChoices = true});
 }
 
-// What `git merge-file --diff3` writes for three versions, with the labels a merge gives them.
+// The merge.conflictStyle values Git can write a conflict in. Merge writes no
+// base region. Zdiff3 also moves lines that both sides share at the edges of a
+// conflict out of the block.
+enum class ConflictStyle { Merge, Diff3, Zdiff3 };
+
+// The `git merge-file` option that selects `style`, or nothing for Merge.
+inline std::optional<std::string> styleOption(ConflictStyle style)
+{
+    switch (style) {
+    case ConflictStyle::Merge: return std::nullopt;
+    case ConflictStyle::Diff3: return "--diff3";
+    case ConflictStyle::Zdiff3: break;
+    }
+    return "--zdiff3";
+}
+
+// What `git merge-file` writes for three versions in `style`, with the labels a merge gives them.
 // It runs the fixture Git without the user's or the system's configuration. Its exit status
 // counts the conflicts, so one above 127 or a signal is a failure.
-inline std::string gitDiff3(const std::string &left, const std::string &earlier, const std::string &right)
+inline std::string gitDiff3(const std::string &left, const std::string &earlier, const std::string &right,
+                            ConflictStyle style = ConflictStyle::Diff3)
 {
     auto pattern = (std::filesystem::temp_directory_path() / "branch-truce-diff3.XXXXXX").string();
     if (!mkdtemp(pattern.data())) throw std::runtime_error("cannot create a directory for git merge-file");
     const std::filesystem::path directory(pattern);
-    std::vector<std::string> arguments{fixtureGit(), "merge-file", "--diff3", "-p", "-L",
-                                       "ours",       "-L",         "base",    "-L", "theirs"};
+    std::vector<std::string> arguments{fixtureGit(), "merge-file"};
+    if (const auto option = styleOption(style)) arguments.push_back(*option);
+    for (const auto *argument : {"-p", "-L", "ours", "-L", "base", "-L", "theirs"}) arguments.emplace_back(argument);
     const std::pair<const char *, const std::string *> versions[] = {
         {"left", &left}, {"base", &earlier}, {"right", &right}};
     arguments.reserve(arguments.size() + std::size(versions));
@@ -153,6 +171,14 @@ inline std::string gitDiff3(const std::string &left, const std::string &earlier,
     if (merged.status == -1 || !WIFEXITED(merged.status) || WEXITSTATUS(merged.status) > 127)
         throw std::runtime_error("git merge-file failed");
     return merged.text;
+}
+
+// The file whose result is what `git merge-file` writes for three versions in
+// `style`, with the common earlier version captured.
+inline branch_truce::FileSession diff3File(const std::string &left, const std::string &right,
+                                           const std::string &earlier, ConflictStyle style)
+{
+    return diff3File(left, right, earlier, gitDiff3(left, earlier, right, style));
 }
 
 // The common earlier version underlines a heading with exactly seven '='

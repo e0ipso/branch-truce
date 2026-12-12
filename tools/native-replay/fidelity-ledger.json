@@ -29,7 +29,7 @@
     },
     {
       "behavior": "passage-kinds",
-      "requirement": "Right/result line 4 random include is added; left 16/result 22 send call is changed; only genuine conflicts are negative. Decisions remain outstanding.",
+      "requirement": "Right/result line 4 random include and left 16/result 22 send call merged cleanly and carry no glyph or fill; only genuine conflicts are negative. Decisions remain outstanding.",
       "citations": [
         "src/ui/PaneMarks.cpp",
         "src/ui/ConnectorBands.cpp",

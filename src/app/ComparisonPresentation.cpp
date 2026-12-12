@@ -274,7 +274,8 @@ QVariantMap ComparisonPresentation::conflictView(const Section &s) const
             {"useRight", !right.id.isEmpty() && right.available},
             {"both", both},
             {"edit", edit},
-            {"decided", decided}};
+            {"decided", decided},
+            {"open", left.undecided() || right.undecided()}};
 }
 QVariantMap ComparisonPresentation::resultSections(bool markersShown) const
 {

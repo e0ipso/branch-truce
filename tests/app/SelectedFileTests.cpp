@@ -594,6 +594,40 @@ int main(int argc, char **argv)
         CHECK(await(view.undo())->resultText() == QString::fromStdString(test_support::markedText()));
         CHECK(await(view.redo())->resultText() == resolved);
     });
+    // Git merges a line beside the block cleanly, so the app's own comparison
+    // of the two sides gives no section that fills the block. The block's own
+    // section maps on both sides, and its one Result row offers every action.
+    suite.run("a Git block beside a clean merge offers Use left, Use right, Both and Edit", [] {
+        using test_support::ConflictStyle;
+        const std::pair<ConflictStyle, const char *> styles[] = {
+            {ConflictStyle::Merge, "merge"}, {ConflictStyle::Diff3, "diff3"}, {ConflictStyle::Zdiff3, "zdiff3"}};
+        for (const auto &[style, label] : styles) {
+            SCOPE(label);
+            RegionView view(test_support::diff3File("title\n\nintro edited\n\nnext\n",
+                                                    "title\ntitle\n\nadded\nintro\nnext\n", "title\n\nintro\n\nnext\n",
+                                                    style));
+            const auto *file = view.file();
+            const auto sections = file->comparison()->resultSections(false);
+            CHECK(sections.value("decisions").toMap().isEmpty());
+            const auto actions = sections.value("actions").toMap();
+            CHECK(actions.size() == 1 && actions.first().toList().size() == 1);
+            CHECK(file->comparison()->resultSections(true).value("actions") == actions);
+            const auto conflict = actions.first().toList().front().toMap();
+            CHECK(conflict.value("useLeft").toBool() && conflict.value("useRight").toBool());
+            CHECK(conflict.value("both").toBool() && conflict.value("edit").toString() == conflict.value("left"));
+            for (const auto *side : {"left", "right"}) {
+                const auto choice = region(file, conflict.value(side).toString());
+                CHECK(choice.scope == "section" && choice.section == conflict.value("section"));
+                CHECK(choice.mapped && choice.available && choice.combinationAvailable);
+            }
+            CHECK(test_support::previewResult(view.controller,
+                                              view.controller.choices()->previewChoice(
+                                                  "choices", file->currentRevision(), conflict.value("left").toString(),
+                                                  ChoicePreviewFlow::Action::CombineLeftFirst)));
+            CHECK(commandResult(view.controller, view.controller.choices()->applyChoice(true)));
+            CHECK(view.file()->resultText() == "title\ntitle\n\nintro edited\n\nadded\nintro\nnext\n");
+        }
+    });
     suite.run("a hand edit marks the regions containing it in every decision state until a choice replaces it", [] {
         RegionView view;
         auto file = view.file();

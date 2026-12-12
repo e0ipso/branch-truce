@@ -1,8 +1,14 @@
-// Conflict marker recognition: marker lines, block assembly, known source text and marker length.
+// Conflict marker recognition: marker lines, block assembly, known source text, marker length and
+// where Git copied a launch block's side regions from.
 #include "TestHarness.h"
 #include "core/ConflictMarkers.h"
+#include "core/Correspondence.h"
+#include "core/ExactLineCorrespondence.h"
+#include "core/MarkerResolution.h"
 #include "core/ResourceLimits.h"
 #include <array>
+#include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,6 +20,152 @@ std::string block(std::size_t size)
 {
     return std::string(size, '<') + " ours\nleft\n" + std::string(size, '=') + "\nright\n" + std::string(size, '>')
         + " theirs\n";
+}
+
+// A launch result and the sides Git merged into it, aligned by the exact-line algorithm.
+CorrespondenceMap launchMap(const std::string &left, const std::string &right, const std::string &launch)
+{
+    FileSnapshots captured;
+    captured.path = "regions.txt";
+    captured.provenance.sessionId = "regions";
+    captured.stage2 = SourceSnapshot{"left", "100644", left, {left, left, {}}, "commit", "Left"};
+    captured.stage3 = SourceSnapshot{"right", "100644", right, {right, right, {}}, "commit", "Right"};
+    captured.launchResult.text = {launch, launch, {}};
+    return {1, std::make_shared<const FileSnapshots>(std::move(captured)), launch,
+            std::make_shared<const ExactLineCorrespondence>()};
+}
+
+// The source range Git copied into the first launch block's region of `side`.
+std::optional<ByteRange> firstRegionSource(const std::string &left, const std::string &right, const std::string &launch,
+                                           SourceSide side)
+{
+    const auto mapping = launchMap(left, right, launch);
+    const auto scan = resultMarkers(launch, kDefaultConflictMarkerSize, &mapping);
+    CHECK(scan.blocks.size() == 1 && scan.orphans.empty());
+    return launchRegionSources(mapping, scan, side).front();
+}
+
+void eachSideRegionIsFoundWhereGitCopiedItFrom()
+{
+    // Git merged the right side's second "title" line outside the block, so
+    // only the view without the right region shows the left side's text.
+    const std::string left = "title\n\nintro edited\n\nnext\n";
+    const std::string right = "title\ntitle\n\nadded\nintro\nnext\n";
+    for (const std::string base : {"", "||||||| base\nintro\n\n"}) {
+        SCOPE(base.empty() ? "merge style" : "diff3 style");
+        const auto launch =
+            "title\ntitle\n\n<<<<<<< ours\nintro edited\n\n" + base + "=======\nadded\nintro\n>>>>>>> theirs\nnext\n";
+        CHECK(firstRegionSource(left, right, launch, SourceSide::Stage2) == ByteRange{7, 21});
+        CHECK(firstRegionSource(left, right, launch, SourceSide::Stage3) == ByteRange{13, 25});
+        CHECK(!firstRegionSource(left, right, launch, SourceSide::Earlier));
+    }
+    // Several blocks: each region of one side is found in that side's source.
+    const std::string many = "a\n<<<<<<< ours\nL1\n=======\nR1\n>>>>>>> theirs\nm\n"
+                             "<<<<<<< ours\nL2\n=======\nR2\n>>>>>>> theirs\nz\n";
+    const auto mapping = launchMap("a\nL1\nm\nL2\nz\n", "a\nR1\nm\nR2\nz\n", many);
+    const auto scan = resultMarkers(many, kDefaultConflictMarkerSize, &mapping);
+    CHECK(scan.blocks.size() == 2);
+    CHECK(launchRegionSources(mapping, scan, SourceSide::Stage2)
+          == std::vector<std::optional<ByteRange>>{ByteRange{2, 5}, ByteRange{7, 10}});
+    CHECK(launchRegionSources(mapping, scan, SourceSide::Stage3)
+          == std::vector<std::optional<ByteRange>>{ByteRange{2, 5}, ByteRange{7, 10}});
+}
+
+void aRegionAtTheEndOfTheTextLeavesOutTheLineEndingGitAdded()
+{
+    // Neither side ends with a newline. Git adds one to each region before
+    // the next marker line.
+    const std::string launch = "a\n<<<<<<< ours\nours\n=======\ntheirs\n>>>>>>> theirs\n";
+    CHECK(firstRegionSource("a\nours", "a\ntheirs", launch, SourceSide::Stage2) == ByteRange{2, 6});
+    CHECK(firstRegionSource("a\nours", "a\ntheirs", launch, SourceSide::Stage3) == ByteRange{2, 8});
+    // A side that ends with a newline keeps its own.
+    CHECK(firstRegionSource("a\nours\n", "a\ntheirs", launch, SourceSide::Stage2) == ByteRange{2, 7});
+}
+
+void anEmptyRegionIsFoundOnlyAtOnePosition()
+{
+    // The left side deleted "m": its empty region lies between "a" and "z".
+    const std::string deleted = "a\n<<<<<<< ours\n=======\nm2\n>>>>>>> theirs\nz\n";
+    CHECK(firstRegionSource("a\nz\n", "a\nm2\nz\n", deleted, SourceSide::Stage2) == ByteRange{2, 2});
+    CHECK(firstRegionSource("a\nz\n", "a\nm2\nz\n", deleted, SourceSide::Stage3) == ByteRange{2, 5});
+    // The left source holds "old" next to the empty region and the result
+    // does not, so the region could lie before or after it.
+    const std::string beside = "x\n<<<<<<< ours\n=======\nT\n>>>>>>> theirs\ny\n";
+    CHECK(!firstRegionSource("x\nold\ny\n", "x\nT\ny\n", beside, SourceSide::Stage2));
+    CHECK(firstRegionSource("x\nold\ny\n", "x\nT\ny\n", beside, SourceSide::Stage3) == ByteRange{2, 4});
+}
+
+void aRegionWhoseTextRepeatsInItsSourceHasNoRange()
+{
+    // The left source has "r" twice and its region once: either copy could be Git's.
+    const std::string launch = "<<<<<<< ours\nr\n=======\nT\n>>>>>>> theirs\n";
+    CHECK(!firstRegionSource("r\nr\n", "T\n", launch, SourceSide::Stage2));
+    // Text the source does not hold unchanged is not located either.
+    CHECK(
+        !firstRegionSource("x\nr\nx\n", "T\n", "<<<<<<< ours\nr\nq\n=======\nT\n>>>>>>> theirs\n", SourceSide::Stage2));
+    // A scan without blocks gives no ranges at all.
+    const auto mapping = launchMap("r\n", "T\n", launch);
+    CHECK(launchRegionSources(mapping, MarkerScan{}, SourceSide::Stage2).empty());
+}
+
+void anOrphanMarkerLineHidesOnlyTheBlockItIsIn()
+{
+    // An orphan line outside the block is not text of either side. Each side's
+    // view drops it as it drops the block's marker lines.
+    const std::string block = "<<<<<<< ours\nr\n=======\nT\n>>>>>>> theirs\n";
+    for (const auto &orphaned : {"=======\n" + block, block + "=======\n", block + ">>>>>>> theirs\n"}) {
+        SCOPE(test_support::quoted(orphaned));
+        const auto mapping = launchMap("r\n", "T\n", orphaned);
+        const auto scan = resultMarkers(orphaned, kDefaultConflictMarkerSize, &mapping);
+        CHECK(scan.blocks.size() == 1 && scan.orphans.size() == 1);
+        for (const auto side : {SourceSide::Stage2, SourceSide::Stage3})
+            CHECK(launchRegionSources(mapping, scan, side) == std::vector<std::optional<ByteRange>>{ByteRange{0, 2}});
+    }
+    // A second separator line in the first block makes its regions uncertain:
+    // either separator line could be Git's. That block gets no range on
+    // either side, and the second block is still found.
+    const std::string doubted = "a\n<<<<<<< ours\nL1\n=======\nR1\n=======\nR2\n>>>>>>> theirs\nm\n"
+                                "<<<<<<< ours\nL2\n=======\nR3\n>>>>>>> theirs\nz\n";
+    const auto mapping = launchMap("a\nL1\nm\nL2\nz\n", "a\nR1\nR2\nm\nR3\nz\n", doubted);
+    const auto scan = resultMarkers(doubted, kDefaultConflictMarkerSize, &mapping);
+    CHECK(scan.blocks.size() == 2 && scan.orphans.size() == 1);
+    CHECK(launchRegionSources(mapping, scan, SourceSide::Stage2)
+          == std::vector<std::optional<ByteRange>>{std::nullopt, ByteRange{7, 10}});
+    CHECK(launchRegionSources(mapping, scan, SourceSide::Stage3)
+          == std::vector<std::optional<ByteRange>>{std::nullopt, ByteRange{10, 13}});
+}
+
+// The result range of the anchor `id` when it is mapped, or nothing.
+std::optional<ByteRange> mappedResult(const CorrespondenceMap &mapping, const std::string &id)
+{
+    const auto *anchor = mapping.anchor(id);
+    if (!anchor || anchor->state != AnchorState::Mapped) return std::nullopt;
+    return anchor->result;
+}
+
+void launchAnchorsSettleInTheRegionGitCopiedThemInto()
+{
+    // The block starts the text and both regions hold "x", so the whole
+    // result leaves the left "x" ambiguous. The left side's view starts with
+    // its region, after the dropped begin marker line.
+    const std::string first = "<<<<<<< ours\nx\n=======\nx\nw\n>>>>>>> theirs\ny\n";
+    auto settled = launchMap("x\ny\n", "x\nw\ny\n", first);
+    CHECK(settled.bind({"x", SourceSide::Stage2, {0, 2}}) && settled.anchor("x")->state == AnchorState::Ambiguous);
+    const auto scan = resultMarkers(first, kDefaultConflictMarkerSize, &settled);
+    settleLaunchAnchors(settled, first, kDefaultConflictMarkerSize, &scan);
+    CHECK(mappedResult(settled, "x") == ByteRange{13, 15});
+    // The whole result maps the left "a" and "x" into the right region, where
+    // the two lines follow each other, so settling leaves the left "x" there.
+    // Placing moves only the anchors it names into the left region.
+    const std::string apart = "<<<<<<< ours\nx\n=======\na\nx\n>>>>>>> theirs\n";
+    auto placed = launchMap("a\nx\n", "a\nx\n", apart);
+    CHECK(placed.bind({"named", SourceSide::Stage2, {2, 4}}) && placed.bind({"other", SourceSide::Stage2, {2, 4}}));
+    CHECK(mappedResult(placed, "named") == ByteRange{25, 27} && mappedResult(placed, "other") == ByteRange{25, 27});
+    const auto blocks = resultMarkers(apart, kDefaultConflictMarkerSize, &placed);
+    settleLaunchAnchors(placed, apart, kDefaultConflictMarkerSize, &blocks);
+    CHECK(mappedResult(placed, "named") == ByteRange{25, 27});
+    placeLaunchAnchors(placed, blocks, {"named"});
+    CHECK(mappedResult(placed, "named") == ByteRange{13, 15} && mappedResult(placed, "other") == ByteRange{25, 27});
 }
 
 void markerSizeFollowsGitsReadingOfTheAttribute()
@@ -211,5 +363,15 @@ int main()
         const auto bounded = scanMarkers(many, {.sources = RegionSources{earlier, right, {}}, .analysisBudget = 64});
         CHECK(bounded.blocks.size() == 1 && bounded.orphans.size() == 999);
     });
+    suite.run("each side region is found in its source where Git copied it from",
+              eachSideRegionIsFoundWhereGitCopiedItFrom);
+    suite.run("a region at the end of the text leaves out the line ending Git added",
+              aRegionAtTheEndOfTheTextLeavesOutTheLineEndingGitAdded);
+    suite.run("an empty region is found only at one position", anEmptyRegionIsFoundOnlyAtOnePosition);
+    suite.run("a region whose text repeats or differs in its source has no range",
+              aRegionWhoseTextRepeatsInItsSourceHasNoRange);
+    suite.run("an orphan marker line hides only the block it is in", anOrphanMarkerLineHidesOnlyTheBlockItIsIn);
+    suite.run("launch anchors settle in the region Git copied them into",
+              launchAnchorsSettleInTheRegionGitCopiedThemInto);
     return suite.report();
 }

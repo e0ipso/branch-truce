@@ -4,6 +4,7 @@
 #include "SessionCheckpoint.h"
 
 #include <algorithm>
+#include <array>
 #include <limits>
 #include <map>
 #include <new>
@@ -15,14 +16,12 @@
 
 namespace branch_truce {
 namespace {
-// Undecided decisions of Git's conflicts. A decision a recovery record kept
-// for a section Git merged never counts; any other recorded key keeps its status.
-std::size_t undecidedCount(const Draft &draft, const DecisionIds &merged)
+// The undecided decisions of a draft.
+std::size_t undecidedCount(const Draft &draft)
 {
     return static_cast<std::size_t>(
-        std::count_if(draft.decisions.begin(), draft.decisions.end(), [&](const auto &entry) {
-            return entry.second.value == DecisionValue::Undecided && !merged.contains(entry.first);
-        }));
+        std::count_if(draft.decisions.begin(), draft.decisions.end(),
+                      [](const auto &entry) { return entry.second.value == DecisionValue::Undecided; }));
 }
 
 bool editableSources(const FileSnapshots &snapshots) noexcept
@@ -70,26 +69,29 @@ std::size_t sourceLines(const FileSnapshots &snapshots, std::string_view result)
     return lines;
 }
 
-// The anchors of every candidate choice and recorded change scope, bound to
-// the launch mapping. Sections Git merged keep their anchors, so recovery
-// records that flagged them as hand edited still restore; the recorded change
-// scopes are bound for that reason only. Empty deletions have a section
-// control and one decision, without pretending that deleting several lines is
-// a line pick.
-void bindTargets(CorrespondenceMap &mapping, const std::vector<ChoiceTarget> &choices,
-                 const std::vector<SourceAnchor> &recorded)
+// The anchors a choice target needs: its own scope and, for an empty deletion
+// scope, one more for each decision. Empty deletions have a section control
+// and one decision, without pretending that deleting several lines is a line
+// pick.
+std::vector<SourceAnchor> targetAnchors(const ChoiceTarget &target)
 {
-    for (const auto &target : choices) {
-        if (!mapping.bind(target.source)) throw std::invalid_argument("Invalid choice scope");
-        if (target.source.range.begin != target.source.range.end) continue;
-        for (const auto &id : target.decisions) {
-            auto source = target.source;
-            source.contributionId = id;
-            if (!mapping.bind(source)) throw std::invalid_argument("Invalid deletion scope");
-        }
+    std::vector<SourceAnchor> anchors{target.source};
+    if (target.source.range.begin != target.source.range.end) return anchors;
+    for (const auto &id : target.decisions) {
+        auto source = target.source;
+        source.contributionId = id;
+        anchors.push_back(std::move(source));
     }
-    for (const auto &scope : recorded)
-        if (!mapping.bind(scope)) throw std::invalid_argument("Invalid recorded change scope");
+    return anchors;
+}
+
+// The anchors of every candidate choice, bound to the launch mapping. Where
+// they lie in the launch result tells which sections Git left in conflict.
+void bindTargets(CorrespondenceMap &mapping, const std::vector<ChoiceTarget> &choices)
+{
+    for (const auto &target : choices)
+        for (const auto &source : targetAnchors(target))
+            if (!mapping.bind(source)) throw std::invalid_argument("Invalid choice scope");
 }
 
 const ResultAnchor *targetOf(const EditingCommand &command, ByteRange range)
@@ -99,40 +101,73 @@ const ResultAnchor *targetOf(const EditingCommand &command, ByteRange range)
     return found == command.targets.end() ? nullptr : &*found;
 }
 
-// Only marker lines already owned by the result can trigger automatic cleanup.
-// A choice may insert marker-looking source text while passages are provisional.
-MarkerScan retainedMarkers(MarkerScan scan, std::string_view text, const std::vector<const ResultEdit *> &edits)
+// How one edit moves the result text after its range.
+struct EditShift {
+    ByteRange range;
+    std::size_t inserted = 0;
+    std::size_t removedLines = 0;
+    std::size_t insertedLines = 0;
+};
+
+// The shifts of `edits`, last range first, which change `text`.
+std::vector<EditShift> editShifts(std::string_view text, const std::vector<const ResultEdit *> &edits)
 {
-    scan.orphans.clear();
-    for (const auto *edit : edits) {
-        const auto removed = edit->range.end - edit->range.begin;
-        const auto inserted = edit->replacement.size();
-        const auto before = slice(text, edit->range);
-        const auto removedLines = static_cast<std::size_t>(std::count(before.begin(), before.end(), '\n'));
-        const auto insertedLines =
-            static_cast<std::size_t>(std::count(edit->replacement.begin(), edit->replacement.end(), '\n'));
-        const auto keep = [&](MarkerLine &line) {
-            if (edit->range.end <= line.bytes.begin) {
-                line.bytes = {line.bytes.begin - removed + inserted, line.bytes.end - removed + inserted};
-                line.line = line.line - removedLines + insertedLines;
-                return true;
-            }
-            return edit->range.begin >= line.bytes.end;
-        };
-        auto retained = scan.blocks.begin();
-        for (auto block : scan.blocks)
-            if (keep(block.begin) && (!block.base || keep(*block.base)) && keep(block.separator) && keep(block.end))
-                *retained++ = block;
-        scan.blocks.erase(retained, scan.blocks.end());
+    const auto newlines = [](std::string_view part) {
+        return static_cast<std::size_t>(std::count(part.begin(), part.end(), '\n'));
+    };
+    std::vector<EditShift> shifts;
+    shifts.reserve(edits.size());
+    for (const auto *edit : edits)
+        shifts.push_back(
+            {edit->range, edit->replacement.size(), newlines(slice(text, edit->range)), newlines(edit->replacement)});
+    return shifts;
+}
+
+// Moves `line` past the shifts. False when one of them touches it.
+bool moved(MarkerLine &line, const std::vector<EditShift> &shifts)
+{
+    for (const auto &shift : shifts) {
+        if (shift.range.end <= line.bytes.begin) {
+            const auto removed = shift.range.end - shift.range.begin;
+            line.bytes = {line.bytes.begin - removed + shift.inserted, line.bytes.end - removed + shift.inserted};
+            line.line = line.line - shift.removedLines + shift.insertedLines;
+        } else if (shift.range.begin < line.bytes.end) {
+            return false;
+        }
     }
-    return scan;
+    return true;
+}
+
+// The marker sections a command was planned with, their blocks moved by the
+// command's edits. A choice can leave a scope empty at the edge of its
+// region, where its place no longer shows that its section lies in the
+// block, so the cleanup keeps the planned ties. Only marker lines the result
+// already held can trigger the cleanup: a choice may insert marker-looking
+// source text while passages are provisional. A block with a marker line
+// that an edit touched is left out.
+std::vector<MarkerSection> retainedSections(std::vector<MarkerSection> planned, std::string_view text,
+                                            const std::vector<const ResultEdit *> &edits)
+{
+    const auto shifts = editShifts(text, edits);
+    std::vector<MarkerSection> retained;
+    retained.reserve(planned.size());
+    for (auto &section : planned) {
+        auto &block = section.block;
+        if (moved(block.begin, shifts) && (!block.base || moved(*block.base, shifts)) && moved(block.separator, shifts)
+            && moved(block.end, shifts))
+            retained.push_back(std::move(section));
+    }
+    return retained;
 }
 
 // The launch result's marker scan, counted against the frames of its complete
-// blocks, and those frames.
+// blocks, and those frames. `settled` is true when this scan is `initial`, the
+// one settleLaunchAnchors() used, so that its block regions are where the
+// launch anchors settled.
 struct LaunchScan {
     MarkerScan markers;
     LaunchFrames frames;
+    bool settled = true;
 };
 
 LaunchScan launchScan(std::string_view text, std::size_t markerSize, const CorrespondenceMap &mapping,
@@ -140,22 +175,19 @@ LaunchScan launchScan(std::string_view text, std::size_t markerSize, const Corre
 {
     auto frames = launchFrames(text, initial);
     const bool hasBase = std::any_of(frames.begin(), frames.end(), [](const auto &f) { return !f.base.empty(); });
-    auto markers = hasBase ? resultMarkers(text, markerSize, &mapping, &frames) : std::move(initial);
-    return {std::move(markers), std::move(frames)};
+    if (!hasBase) return {std::move(initial), std::move(frames)};
+    auto markers = resultMarkers(text, markerSize, &mapping, &frames);
+    const bool settled = markers == initial;
+    return {std::move(markers), std::move(frames), settled};
 }
 
-// The candidates Git left in conflict, and the decision IDs of the sections it merged.
-struct LaunchChoices {
-    std::vector<ChoiceTarget> conflicts;
-    DecisionIds merged;
-};
-
-// A launch block decides where the launch result places a section; elsewhere,
-// and in a result without blocks, a section is a conflict when both sides
-// differ from the earlier version, or always without one.
-LaunchChoices launchConflicts(std::vector<ChoiceTarget> targets, const FileSnapshots &snapshots,
-                              const CorrespondenceAlgorithm &compare, const CorrespondenceMap &mapping,
-                              const MarkerScan &scan)
+// The candidates Git left in conflict. A launch block decides where the launch
+// result places a section; elsewhere, and in a result without blocks, a section
+// is a conflict when both sides differ from the earlier version, or always
+// without one.
+std::vector<ChoiceTarget> launchConflicts(std::vector<ChoiceTarget> targets, const FileSnapshots &snapshots,
+                                          const CorrespondenceAlgorithm &compare, const CorrespondenceMap &mapping,
+                                          const MarkerScan &scan)
 {
     const auto placed = placeSections(targets, mapping, scan);
     const bool unplaced = std::any_of(targets.begin(), targets.end(), [&](const auto &target) {
@@ -166,11 +198,295 @@ LaunchChoices launchConflicts(std::vector<ChoiceTarget> targets, const FileSnaps
         return placed.inside.contains(target.section)
             || (!placed.outside.contains(target.section) && base.contains(target.section));
     };
-    DecisionIds merged;
-    for (const auto &target : targets)
-        if (!conflict(target)) merged.insert(target.decisions.begin(), target.decisions.end());
     std::erase_if(targets, [&](const auto &target) { return !conflict(target); });
-    return {std::move(targets), std::move(merged)};
+    return targets;
+}
+
+// A section made from the two regions of one launch block.
+struct BlockSection {
+    // The block's index in the launch scan.
+    std::size_t block = 0;
+    // The section scopes and line picks, as sectionTargets() gives them.
+    std::vector<ChoiceTarget> targets;
+};
+
+// Whether two scopes of one side clash: they share text, they are the same
+// place, or one is an empty place strictly inside the other. Scopes that
+// clash can have the same IDs, so only one of them can be a choice.
+bool clashes(ByteRange a, ByteRange b) noexcept
+{
+    const auto inside = [](ByteRange place, ByteRange range) {
+        return place.begin == place.end && range.begin < place.begin && place.begin < range.end;
+    };
+    return a == b || overlaps(a, b) || inside(a, b) || inside(b, a);
+}
+
+// The sections that the launch blocks tie, by the index of each block in the
+// launch scan.
+std::map<std::size_t, std::vector<std::string>> blockTies(const std::vector<ChoiceTarget> &targets,
+                                                          const LaunchScan &launched, const CorrespondenceMap &mapping,
+                                                          std::size_t markerSize)
+{
+    std::map<std::size_t, std::size_t> blocks;
+    for (std::size_t block = 0; block < launched.markers.blocks.size(); ++block)
+        blocks.emplace(launched.markers.blocks[block].begin.bytes.begin, block);
+    const ChoiceCatalogue catalogue(targets);
+    std::map<std::size_t, std::vector<std::string>> ties;
+    const MarkerPlanner planner(catalogue, launched.frames, markerSize);
+    for (auto &held : planner.sections(mapping.text(), mapping, &launched.markers))
+        if (const auto block = blocks.find(held.block.begin.bytes.begin); block != blocks.end())
+            ties.emplace(block->second, std::move(held.sections));
+    return ties;
+}
+
+// A section for each launch block that `ties` leaves out, made from the
+// source text Git copied into the block's two regions. A block gets none when
+// a region has no unique source range or both regions are empty.
+std::vector<BlockSection> regionSections(const FileSnapshots &snapshots, const CorrespondenceMap &mapping,
+                                         const MarkerScan &scan,
+                                         const std::map<std::size_t, std::vector<std::string>> &ties)
+{
+    std::vector<BlockSection> result;
+    if (ties.size() == scan.blocks.size()) return result;
+    const auto left = launchRegionSources(mapping, scan, SourceSide::Stage2);
+    const auto right = launchRegionSources(mapping, scan, SourceSide::Stage3);
+    for (std::size_t block = 0; block < scan.blocks.size(); ++block) {
+        const auto &ours = left[block];
+        const auto &theirs = right[block];
+        if (ties.contains(block) || !ours || !theirs) continue;
+        if (ours->begin == ours->end && theirs->begin == theirs->end) continue;
+        result.push_back({block, sectionTargets(snapshots, *ours, *theirs)});
+    }
+    return result;
+}
+
+// Binds the anchors of `targets` that the mapping does not have yet. A scope
+// ID names its side and range, so an anchor that a candidate bound with the
+// same ID already serves the target. False when bind() refuses a scope.
+bool bindMissing(CorrespondenceMap &mapping, const std::vector<ChoiceTarget> &targets)
+{
+    for (const auto &target : targets)
+        for (const auto &source : targetAnchors(target))
+            if (!mapping.anchor(source.contributionId) && !mapping.bind(source)) return false;
+    return true;
+}
+
+// The candidate section scopes of each side, in source text order. One
+// alignment's passages cover each side in order, so the scopes of one side do
+// not overlap and their ends also come in order.
+using SideScopes = std::array<std::vector<const ChoiceTarget *>, 2>;
+
+SideScopes sideScopes(const std::vector<ChoiceTarget> &candidates)
+{
+    SideScopes scopes;
+    for (const auto &target : candidates)
+        if (target.scope == ChoiceScope::Section && target.source.side != SourceSide::Earlier)
+            scopes[target.source.side == SourceSide::Stage3 ? 1 : 0].push_back(&target);
+    for (auto &side : scopes)
+        std::stable_sort(side.begin(), side.end(), [](const auto *a, const auto *b) {
+            return std::tie(a->source.range.begin, a->source.range.end)
+                < std::tie(b->source.range.begin, b->source.range.end);
+        });
+    return scopes;
+}
+
+// The candidate sections whose scopes clash with a scope of `derived`.
+std::set<std::string> supersededBy(const BlockSection &derived, const SideScopes &scopes)
+{
+    std::set<std::string> result;
+    for (const auto &target : derived.targets) {
+        if (target.scope != ChoiceScope::Section) continue;
+        const auto range = target.source.range;
+        const auto &side = scopes[target.source.side == SourceSide::Stage3 ? 1 : 0];
+        // A scope that ends before `range` begins cannot clash with it.
+        auto found = std::lower_bound(side.begin(), side.end(), range.begin,
+                                      [](const auto *scope, std::size_t at) { return scope->source.range.end < at; });
+        for (; found != side.end() && (*found)->source.range.begin <= range.end; ++found)
+            if (clashes(range, (*found)->source.range)) result.insert((*found)->section);
+    }
+    return result;
+}
+
+// The IDs of every anchor that the targets need.
+std::set<std::string> anchorIds(const std::vector<ChoiceTarget> &targets)
+{
+    std::set<std::string> ids;
+    for (const auto &target : targets)
+        for (const auto &source : targetAnchors(target)) ids.insert(source.contributionId);
+    return ids;
+}
+
+// The anchor IDs that targets of more than one section need.
+std::set<std::string> sharedIds(const std::vector<ChoiceTarget> &targets)
+{
+    std::map<std::string, const std::string *> owners;
+    std::set<std::string> shared;
+    for (const auto &target : targets)
+        for (const auto &source : targetAnchors(target))
+            if (const auto [owner, added] = owners.try_emplace(source.contributionId, &target.section);
+                !added && *owner->second != target.section)
+                shared.insert(source.contributionId);
+    return shared;
+}
+
+// The targets with the sections in source text order: by the left scope, then
+// by the right scope. Candidate sections already come in that order, and each
+// section keeps the order of its own targets.
+void sortSections(std::vector<ChoiceTarget> &targets)
+{
+    using Key = std::array<std::size_t, 4>;
+    std::map<std::string, Key, std::less<>> keys;
+    for (const auto &target : targets) {
+        if (target.scope != ChoiceScope::Section || target.source.side == SourceSide::Earlier) continue;
+        const std::size_t at = target.source.side == SourceSide::Stage3 ? 2 : 0;
+        auto &key = keys[target.section];
+        key[at] = target.source.range.begin;
+        key[at + 1] = target.source.range.end;
+    }
+    std::stable_sort(targets.begin(), targets.end(),
+                     [&](const auto &a, const auto &b) { return keys[a.section] < keys[b.section]; });
+}
+
+// Which block sections replace candidates, and the candidate sections each
+// of them replaces.
+struct Replacement {
+    std::vector<bool> kept;
+    std::vector<std::set<std::string>> replaced;
+
+    [[nodiscard]] std::set<std::string> superseded() const
+    {
+        std::set<std::string> result;
+        for (std::size_t i = 0; i < kept.size(); ++i)
+            if (kept[i]) result.insert(replaced[i].begin(), replaced[i].end());
+        return result;
+    }
+};
+
+// The conflicts with the kept block sections in place of the candidate
+// sections they replace.
+std::vector<ChoiceTarget> replacedConflicts(const std::vector<ChoiceTarget> &conflicts,
+                                            const std::vector<BlockSection> &derived, const Replacement &replacement)
+{
+    const auto superseded = replacement.superseded();
+    std::vector<ChoiceTarget> result;
+    for (const auto &target : conflicts)
+        if (!superseded.contains(target.section)) result.push_back(target);
+    for (std::size_t i = 0; i < derived.size(); ++i)
+        if (replacement.kept[i]) result.insert(result.end(), derived[i].targets.begin(), derived[i].targets.end());
+    sortSections(result);
+    return result;
+}
+
+// The block sections that may replace candidates, from source ranges alone.
+// A block section never replaces a section that ties a block, and two block
+// sections that need one anchor ID both stay out.
+Replacement proposeReplacement(const std::vector<BlockSection> &derived, const std::vector<ChoiceTarget> &candidates,
+                               const std::map<std::size_t, std::vector<std::string>> &ties)
+{
+    std::set<std::string> tied;
+    for (const auto &sections : ties | std::views::values) tied.insert(sections.begin(), sections.end());
+    const auto scopes = sideScopes(candidates);
+    Replacement result{std::vector<bool>(derived.size(), true), {}};
+    std::vector<ChoiceTarget> proposed;
+    for (std::size_t i = 0; i < derived.size(); ++i) {
+        const auto &replaced = result.replaced.emplace_back(supersededBy(derived[i], scopes));
+        result.kept[i] =
+            std::none_of(replaced.begin(), replaced.end(), [&](const auto &section) { return tied.contains(section); });
+        if (result.kept[i]) proposed.insert(proposed.end(), derived[i].targets.begin(), derived[i].targets.end());
+    }
+    const auto shared = sharedIds(proposed);
+    for (std::size_t i = 0; i < derived.size(); ++i) {
+        const auto ids = anchorIds(derived[i].targets);
+        if (std::any_of(ids.begin(), ids.end(), [&](const auto &id) { return shared.contains(id); }))
+            result.kept[i] = false;
+    }
+    return result;
+}
+
+// Keeps only the block sections that tie their own block alone in place of
+// the candidates they replace. Each round drops at least one, or ends. A block
+// that `ties` holds must keep its sections, or no block section stays.
+void confirmTies(Replacement &replacement, const std::vector<BlockSection> &derived,
+                 const std::vector<ChoiceTarget> &conflicts,
+                 const std::map<std::size_t, std::vector<std::string>> &ties, const LaunchScan &launched,
+                 const CorrespondenceMap &mapping, std::size_t markerSize)
+{
+    for (bool dropped = true; dropped;) {
+        const auto after = blockTies(replacedConflicts(conflicts, derived, replacement), launched, mapping, markerSize);
+        const bool kept = std::all_of(ties.begin(), ties.end(), [&](const auto &tie) {
+            const auto found = after.find(tie.first);
+            return found != after.end() && found->second == tie.second;
+        });
+        if (!kept) {
+            std::fill(replacement.kept.begin(), replacement.kept.end(), false);
+            return;
+        }
+        dropped = false;
+        for (std::size_t i = 0; i < derived.size(); ++i) {
+            const auto found = after.find(derived[i].block);
+            if (!replacement.kept[i]
+                || (found != after.end() && found->second == std::vector{derived[i].targets.front().section}))
+                continue;
+            replacement.kept[i] = false;
+            dropped = true;
+        }
+    }
+}
+
+// Binds the anchors of the kept block sections that the mapping lacks, and
+// places all of their anchors where Git copied each region's text. A block
+// section with a scope bind() refuses is not kept. An anchor a block section
+// shares with a candidate stays where it was placed, even when confirmTies()
+// drops that block section later.
+void anchorBlockSections(CorrespondenceMap &mapping, const LaunchScan &launched,
+                         const std::vector<BlockSection> &derived, Replacement &chosen)
+{
+    std::set<std::string> placed;
+    for (std::size_t i = 0; i < derived.size(); ++i) {
+        if (!chosen.kept[i]) continue;
+        if (!bindMissing(mapping, derived[i].targets)) {
+            chosen.kept[i] = false;
+            continue;
+        }
+        const auto ids = anchorIds(derived[i].targets);
+        placed.insert(ids.begin(), ids.end());
+    }
+    placeLaunchAnchors(mapping, launched.markers, placed);
+}
+
+// Unbinds each anchor of `bound` that no target of `choices` needs. A launch
+// binds every candidate scope to find the sections Git left in conflict, and
+// only the choices use their anchors after that.
+void unbindUnused(CorrespondenceMap &mapping, const std::vector<ChoiceTarget> &bound,
+                  const std::vector<ChoiceTarget> &choices)
+{
+    const auto needed = anchorIds(choices);
+    for (const auto &target : bound)
+        for (const auto &source : targetAnchors(target))
+            if (!needed.contains(source.contributionId)) mapping.unbind(source.contributionId);
+}
+
+// Gives each launch block that no candidate section ties one section made from
+// its own two regions, in place of the candidate sections whose scopes clash
+// with it. A block keeps today's candidates when a region has no unique source
+// range, or when its section would replace a section that ties a block or
+// would not tie its own block. Block section anchors that no kept choice
+// needs are unbound.
+std::vector<ChoiceTarget> withBlockSections(std::vector<ChoiceTarget> conflicts,
+                                            const std::vector<ChoiceTarget> &candidates, CorrespondenceMap &mapping,
+                                            const LaunchScan &launched, const FileSnapshots &snapshots,
+                                            std::size_t markerSize)
+{
+    if (!launched.settled || launched.markers.blocks.empty()) return conflicts;
+    const auto ties = blockTies(conflicts, launched, mapping, markerSize);
+    const auto derived = regionSections(snapshots, mapping, launched.markers, ties);
+    if (derived.empty()) return conflicts;
+    auto chosen = proposeReplacement(derived, candidates, ties);
+    anchorBlockSections(mapping, launched, derived, chosen);
+    confirmTies(chosen, derived, conflicts, ties, launched, mapping, markerSize);
+    conflicts = replacedConflicts(conflicts, derived, chosen);
+    for (const auto &section : derived) unbindUnused(mapping, section.targets, conflicts);
+    return conflicts;
 }
 
 // The conflict-marker-size of a capture, or nothing when it is over the limit.
@@ -311,14 +627,17 @@ FileSession::Launch FileSession::launch(RevisionId revision, Draft initial, Supp
         try {
             auto bound = std::make_shared<CorrespondenceMap>(revision, snapshots_, initial.text, algorithm_);
             auto candidates = choiceTargets(*snapshots_, *algorithm_);
-            bindTargets(*bound, candidates, recordedChangeScopes(*snapshots_, *algorithm_));
+            bindTargets(*bound, candidates);
             auto initialScan = resultMarkers(initial.text, markerSize_, &*bound);
             settleLaunchAnchors(*bound, initial.text, markerSize_, &initialScan);
             // Conflicts follow the launch blocks, so they are known before any
             // decision exists and never follow later result text.
             auto launched = launchScan(initial.text, markerSize_, *bound, std::move(initialScan));
-            auto split = launchConflicts(std::move(candidates), *snapshots_, *algorithm_, *bound, launched.markers);
-            auto choices = std::make_shared<const ChoiceCatalogue>(std::move(split.conflicts));
+            auto conflicts = launchConflicts(candidates, *snapshots_, *algorithm_, *bound, launched.markers);
+            // A launch block that no candidate section ties gets a section of its own regions.
+            conflicts = withBlockSections(std::move(conflicts), candidates, *bound, launched, *snapshots_, markerSize_);
+            unbindUnused(*bound, candidates, conflicts);
+            auto choices = std::make_shared<const ChoiceCatalogue>(std::move(conflicts));
             if (initializeChoices) {
                 MetadataBudget budget;
                 if (!validDecisions(initial.decisions, budget)) throw std::length_error("Decision metadata limit");
@@ -342,7 +661,6 @@ FileSession::Launch FileSession::launch(RevisionId revision, Draft initial, Supp
             correspondence = std::move(bound);
             scanned = std::move(launched.markers);
             result.choices = std::move(choices);
-            result.mergedDecisions = std::make_shared<const DecisionIds>(std::move(split.merged));
             result.launchFrames = std::make_shared<const LaunchFrames>(std::move(launched.frames));
         } catch (const std::length_error &) {
             result.support = Support::OutsideApp;
@@ -373,7 +691,6 @@ void FileSession::open(Launch opened) noexcept
     support_ = opened.support;
     loadFailure_ = opened.failure;
     choices_ = std::move(opened.choices);
-    mergedDecisions_ = std::move(opened.mergedDecisions);
     launchFrames_ = std::move(opened.launchFrames);
     launchBlocks_ = std::move(opened.launchBlocks);
     publication_ = PublicationState(opened.history.launchId());
@@ -444,7 +761,7 @@ FileSession::Conflicts FileSession::conflicts() const
     auto &regions = result.regions;
     DecisionIds open;
     for (const auto &[id, decision] : current().draft.decisions)
-        if (decision.value == DecisionValue::Undecided && !mergedDecisions_->contains(id)) open.insert(id);
+        if (decision.value == DecisionValue::Undecided) open.insert(id);
     // A block in the current result holding a section is already one conflict.
     std::set<std::string, std::less<>> held;
     std::set<std::size_t> holding;
@@ -754,9 +1071,8 @@ Transition FileSession::validateEdit(const EditingCommand &command, const Result
 Transition FileSession::cleanupMarkers(const EditingCommand &command, const std::vector<const ResultEdit *> &edits,
                                        Draft &draft, CorrespondenceMap &updated, MetadataBudget &work) const
 {
-    const auto markers = planner();
-    const auto scan = retainedMarkers(this->markers(), current().draft.text, edits);
-    const auto cleanup = markers.edits(draft, updated, command.decisions, markers.sections(draft.text, updated, &scan));
+    const auto sections = retainedSections(markerSections(), current().draft.text, edits);
+    const auto cleanup = planner().edits(draft, updated, command.decisions, sections);
     if (!work.take(cleanup.size(), correspondence()->anchorCount() + draft.text.size()))
         return Transition::TextTooLarge;
     for (const auto &edit : cleanup) {
@@ -936,8 +1252,7 @@ Transition FileSession::beginMarkResolved(RevisionId expected, bool confirmUndec
                 installed != Transition::Applied)
                 return installed;
         if (support_ != Support::Supported || current().draft.unresolvedMarkers != 0) return Transition::Blocked;
-        if (undecidedCount(current().draft, *mergedDecisions_) != 0 && !confirmUndecided)
-            return Transition::ConfirmationRequired;
+        if (undecidedCount(current().draft) != 0 && !confirmUndecided) return Transition::ConfirmationRequired;
         auto next = publication_;
         next.markResolved(current().id, confirmUndecided);
         adopt(std::move(next));
@@ -1051,6 +1366,6 @@ FileFacts FileSession::facts() const
 {
     const auto checkpoint = publication_.checkpoint();
     return publication_.facts(current(), checkpoint ? history_.find(*checkpoint) : nullptr, support_,
-                              undecidedCount(current().draft, *mergedDecisions_));
+                              undecidedCount(current().draft));
 }
 }

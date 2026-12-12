@@ -240,7 +240,6 @@ private:
         Support support = Support::Supported;
         std::optional<LoadFailure> failure;
         std::shared_ptr<const ChoiceCatalogue> choices = std::make_shared<const ChoiceCatalogue>();
-        std::shared_ptr<const DecisionIds> mergedDecisions = std::make_shared<const DecisionIds>();
         std::shared_ptr<const LaunchFrames> launchFrames = std::make_shared<const LaunchFrames>();
         std::shared_ptr<const SectionBlocks> launchBlocks = std::make_shared<const SectionBlocks>();
         RevisionHistory history = {};
@@ -287,8 +286,6 @@ private:
     // The conflict-marker-size Git used for this file.
     std::size_t markerSize_ = kDefaultConflictMarkerSize;
     std::shared_ptr<const ChoiceCatalogue> choices_;
-    // Decision IDs of the candidate sections Git merged, which never count.
-    std::shared_ptr<const DecisionIds> mergedDecisions_;
     // Marker lines and base text of each complete block in the launch result.
     std::shared_ptr<const LaunchFrames> launchFrames_;
     // The sections each launch block holds, which stay one conflict without it.

@@ -19,16 +19,16 @@ struct FileSnapshots;
 
 // Draws the word-level differences of one file's current revision
 // (fileWordDifferences) in each attached pane, through the pane document's
-// PaneHighlighter. A range gets the line's theme role as a translucent
-// background and an underline, so the cue survives without colour. The text
-// of every line marked ignored takes the disabled colour, since an ignored
-// side has no background fill. It only decorates: no text, decision or
-// revision changes.
+// PaneHighlighter. A range on a marked line gets the line's theme role as a
+// translucent background and an underline, so the cue survives without colour.
+// A range on a line without a mark gets nothing. The text of every line marked
+// ignored takes the disabled colour, since an ignored side has no background
+// fill. It only decorates: no text, decision or revision changes.
 //
 // Each pane editor declares wordDifferenceStyle, an object with:
 //   pane      "stage2", "stage3", "earlier" or "result"
 //   lines     the line kinds its backgrounds draw, keyed by 1-based line
-//   positive, active, negative, neutral, disabled
+//   positive, negative, neutral, disabled
 //             the Kirigami.Theme text colours of those roles
 // A pane draws word ranges only while its text is exactly the text they were
 // computed for; otherwise it shows none.

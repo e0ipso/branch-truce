@@ -52,8 +52,7 @@ by storage and Git adapters, always for the captured transaction ID:
 1. Ordinary Save calls `recordCheckpoint` after persisting that exact app
    draft. It does not declare review, write a repository file or stage anything.
 2. Mark resolved calls `beginMarkResolved`. Undecided decisions of Git's
-   conflicts require explicit confirmation; a decision a recovery record kept
-   for a range Git merged cleanly never does. Known remaining markers and unavailable/unsupported
+   conflicts require explicit confirmation. Known remaining markers and unavailable/unsupported
    content block it. Cancelling confirmation calls nothing.
 3. After persisting the review declaration and draft, record a successful
    checkpoint for that transaction. A failed or uncertain checkpoint blocks
@@ -113,7 +112,11 @@ blockers and settled fact built on it, count Git's conflicts only. Confirmed und
 visible as decisions; they stop blocking finish for that reviewed revision.
 `FileSession::conflictCount` is the one count of unresolved conflicts that the
 file row, its chip and summary and the conflict stepper show. Each marker block
-in the current result that holds a choice section is one conflict. A marker
+in the current result that holds a choice section is one conflict. When no
+candidate section fills a launch block, launch derives its section from the
+source text Git copied into the block's two regions, so the block counts once
+and has working actions. A block whose regions have no unique source range
+keeps the earlier behavior. A marker
 block that holds no section, such as one the scan joins from the begin and
 separator lines of one conflict and the end line of the next, counts as stray
 marker lines. Outside the section-holding blocks, a launch block whose markers

@@ -79,10 +79,32 @@ struct SectionPlacement {
 // Git writes each side's text once per block, so the launch result without
 // the marker lines and the other regions holds one side's text. A side whose
 // identical lines leave anchors ambiguous in the whole result can still map
-// them there. Only a scan that explains every marker line shows that text.
+// them there. Orphan marker lines are no side's text, so the view leaves them
+// out too. An orphan line inside a block makes Git's separator uncertain, so
+// the view leaves out that whole block, and its text maps no anchor.
 // `scan`, when given, is resultMarkers(text, markerSize, &mapping).
 void settleLaunchAnchors(CorrespondenceMap &mapping, std::string_view text, std::size_t markerSize,
                          const MarkerScan *scan = nullptr);
+
+// Places the anchors that `ids` names in the same side views, whatever their
+// state (see CorrespondenceMap::place), and leaves every other anchor as it
+// is. `scan` is resultMarkers() of mapping.text(), the launch result.
+void placeLaunchAnchors(CorrespondenceMap &mapping, const MarkerScan &scan, const std::set<std::string> &ids);
+
+// Where Git copied each launch block's region of `side` from, in block order:
+// the bytes of that side's source the region holds, without a line ending Git
+// added at the end of the text. Git copies a side's conflicting text into that
+// side's region only, so one comparison sets the source against the launch
+// result in which every block keeps only that region, as settleLaunchAnchors
+// does. A region gets a range only where that comparison maps all of it to
+// unchanged source text, and an empty region only where it has one source
+// position. The view leaves out orphan marker lines, as settleLaunchAnchors
+// does. Repeated text, a region that differs from its source, a block that
+// holds an orphan marker line and the earlier version give no range. `scan`
+// is resultMarkers() of mapping.text(), the launch result. Throws only
+// std::bad_alloc.
+[[nodiscard]] std::vector<std::optional<ByteRange>> launchRegionSources(const CorrespondenceMap &mapping,
+                                                                        const MarkerScan &scan, SourceSide side);
 
 // Ties the blocks of one file's results to its choice sections and plans the
 // edits that resolve them. It holds references, so it lives only as long as a
@@ -110,7 +132,9 @@ public:
     // section order, or whose section a combination ordered right first, is
     // rebuilt from that text and one copy of the shared lines instead. A
     // section whose ignored text holds other work keeps all.
-    // `found` is sections() of draft.text, listed once by the caller.
+    // `sections` are the marker sections of draft.text: sections() of it, or
+    // the sections of the text before a command with their blocks moved by
+    // the command's edits. The caller lists them once.
     [[nodiscard]] std::vector<MarkerEdit> edits(const Draft &draft, const CorrespondenceMap &mapping,
                                                 const std::map<std::string, Decision> &decided,
                                                 const std::vector<MarkerSection> &sections) const;

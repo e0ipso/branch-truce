@@ -39,14 +39,15 @@ smaller part of a changed line needs manual editing rather than a substring
 search.
 
 One structural fact narrows ambiguity at launch. Git copies a side's
-conflicting lines into that side's region only, so when the launch result's
-marker lines form complete blocks with none left over, `settle` aligns each
-side's source again with the result minus every block's marker lines, base
-text and other side region. A line that the other region or the base also
-holds then has one copy to match. An ambiguous anchor is mapped where every
-optimal alignment of that text agrees and its range lies inside one stretch of
-kept text. An empty anchor at the edge of removed text stays ambiguous, and so
-does everything when a marker line is left over. Git ends a side's last line
+conflicting lines into that side's region only, so when the launch result has
+complete blocks, `settle` aligns each side's source again with the result minus
+every block's marker lines, base text and other side region. A line that the
+other region or the base also holds then has one copy to match. An ambiguous
+anchor is mapped where every optimal alignment of that text agrees and its
+range lies inside one stretch of kept text. An empty anchor at the edge of
+removed text stays ambiguous. An orphan marker line is no side's text, so it is
+removed too. An orphan line inside a block makes Git's separator uncertain, so
+that whole block is removed and its text maps no anchor. Git ends a side's last line
 before it writes the next marker line, so in a block at the end of the result,
 a side whose source has no final newline has a line ending in its region that
 its source lacks. `settle` removes that line ending too. A mapped anchor whose
@@ -133,21 +134,26 @@ limit is enforced, because a lower limit would make some pairs that version 3
 aligns into one `Ambiguous` passage. A map with three sources, or a
 recomputation, can run that many compares.
 
-The algorithm identity is `exact-line/4`. Version 3 used the banded
+The algorithm identity is `exact-line/5`. Version 5 also takes choice IDs from
+the conflict marker blocks of the launch result, so a journal from version 4
+can name choices that version 5 does not make. Version 3 used the banded
 Hirschberg alone, so a pair over its cost was one `Ambiguous` passage. Version 4
-adds Myers, so some of those pairs now align. Version 2 returned one
-`Ambiguous` passage for every pair over the product limit. Journals written by
-version 3 or earlier are refused rather than replayed with different passages.
+added Myers, so some of those pairs now align. Version 2 returned one
+`Ambiguous` passage for every pair over the product limit. Journals that name
+`exact-line/4`, `exact-line/3` or an earlier version are refused rather than
+replayed with different choices.
 
 Metadata has independent limits of 65536 entries and a conservative 16 MiB byte
 estimate. Choice construction preflights each differing passage's line picks
 and sections, reserving four entries per pick or section and 512 bytes plus
 capture identity lengths per entry for choices, indexes, decision identifiers
-and anchors. It reserves every candidate section, including those Git merged:
-they keep their anchors but get no choice or decision. Recorded change scopes, which a
-launch binds only so that recovery records naming their anchors still restore, preflight
-two entries per change against a separate budget before generating IDs. Anchor binding separately charges its actual identity lengths
-before copying them. Initial and replacement decision maps are bounded by
+and anchors. It reserves every candidate section, including those Git merged.
+A launch binds every candidate to find the sections Git left in conflict, then
+unbinds the anchors no choice needs, so a section Git merged keeps no anchor,
+choice or decision. A section derived from a marker block binds only the anchors
+that no candidate bound with the same ID, and a candidate it supersedes is
+unbound with its decisions. Anchor binding separately charges its actual identity
+lengths before copying them, and unbinding gives them back. Initial and replacement decision maps are bounded by
 entry count and aggregate identifier bytes before copying; initialization
 reserves the generated IDs before copying the initial map. Line indexes and
 supported edited results are capped at 65536 lines, independently of the text
@@ -175,7 +181,8 @@ repeated IDs. `edited` and `rebuilt` consume an unpublished map; callers copy
 an immutable map explicitly, then move the candidate through its edits. Source
 alignment runs only for the final candidate. Marker cleanup uses only original
 result-owned marker lines that survive those edits, so inserted source text
-cannot acquire marker ownership from provisional passages. Final alignment or
+cannot acquire marker ownership from provisional passages. It also keeps the
+marker sections the command was planned with. Final alignment or
 allocation failure leaves history and publication unchanged.
 
 `SourceAnchor` carries the caller's stable contribution ID, immutable source

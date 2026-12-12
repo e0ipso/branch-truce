@@ -2,9 +2,11 @@
 #pragma once
 #include "TextBlocks.h"
 #include "app/ComparisonPresentation.h"
+#include <QMap>
 #include <QObject>
 #include <QVariant>
 #include <QtQmlIntegration/qqmlintegration.h>
+#include <utility>
 
 namespace branch_truce {
 class PaneMarks : public QObject {
@@ -31,8 +33,39 @@ public:
     MARKS_READ(sections)
 #undef MARKS_READ
     static int rank(const QString &kind);
-    static QVariantList decoratedPassages(const QVariantList &passages);
     static QList<ComparisonContribution> stylingRegions(const QList<ComparisonContribution> &contributions);
+    // A half-open line range [begin, end).
+    using Lines = std::pair<int, int>;
+    // What the contributions of one side give its source lines, for its marks, gaps and bands.
+    struct SideStates {
+        // The state of each source line. An empty range gives its state to its boundary line.
+        QMap<int, QString> lines, boundaries;
+        // The result lines of the conflict that holds each source line or boundary: the hull
+        // of the mapped result lines of its section on both sides.
+        QMap<int, Lines> lineExtents, boundaryExtents;
+        // The hull of the source lines of the side's contributions that map into each marker
+        // block, by the block's first result line.
+        QMap<int, Lines> blockScopes;
+    };
+    static SideStates sideStates(const QString &side, const QList<ComparisonContribution> &contributions,
+                                 const QVariantList &markerBlocks);
+    // Whether result lines [begin, end) meet the lines [first, stop). An empty range
+    // meets them only strictly inside.
+    static bool meets(int begin, int end, int first, int stop);
+    // The part of a passage of one side that its connector band joins, and the band's kind.
+    // Each empty end of the part is a gap in its pane. An empty kind means that the passage
+    // holds no conflict, because Git merged it cleanly.
+    struct ConflictPart {
+        QString kind;
+        int sourceBegin = 0, sourceEnd = 0, resultBegin = 0, resultEnd = 0;
+    };
+    // A passage that meets a marker block is a conflict. Its part keeps the block's result
+    // lines and the side's source lines that map into the block. When all its source lines
+    // are outside those, its kind is empty. Another passage takes the highest-ranked state
+    // on its source lines, or on its boundary when its source range is empty. Its part keeps
+    // the source lines that have a state and the result lines of their conflict.
+    static ConflictPart conflictPart(const QVariantMap &passage, const SideStates &states,
+                                     const QVariantList &markerBlocks);
     Q_INVOKABLE QVariantMap marks(const QString &pane, const QVariantList &passages,
                                   const QList<ComparisonContribution> &contributions, const QVariantList &edited,
                                   const QVariantList &blocks, const QVariantList &orphans) const;

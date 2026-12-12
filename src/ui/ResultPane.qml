@@ -142,7 +142,6 @@ ColumnLayout {
                     pane: "result",
                     lines: resultPane.marks.lines,
                     positive: Kirigami.Theme.positiveTextColor,
-                    active: Kirigami.Theme.activeTextColor,
                     negative: Kirigami.Theme.negativeTextColor,
                     neutral: Kirigami.Theme.neutralTextColor,
                     disabled: Kirigami.Theme.disabledTextColor
@@ -179,6 +178,7 @@ ColumnLayout {
                 }
             }
             FoldedRows {
+                id: resultFolds
                 objectName: "resultFoldedRows"
                 width: Math.max(resultEditor.width, resultViewport.width)
                 height: resultGutter.height
@@ -187,6 +187,7 @@ ColumnLayout {
                 conflicts: resultPane.conflicts
                 leftName: resultPane.leftName
                 rightName: resultPane.rightName
+                actionRows: resultActions
             }
             ResolvedBands {
                 objectName: "resultResolvedBands"
@@ -214,6 +215,7 @@ ColumnLayout {
                 actions: resultPane.offerChoices ? resultPane.conflicts : ({})
                 choosing: resultPane.choosing
                 trailingInset: resultBar.visible ? resultBar.width : 0
+                labelWidth: resultFolds.labelMinimum
                 onChosen: (target, action) => resultPane.choiceChosen(target, action)
                 onFocused: (target, active) => resultPane.choiceFocused(target, active)
             }

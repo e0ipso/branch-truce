@@ -11,15 +11,17 @@
 #include "fixtures/AppSession.h"
 #include "fixtures/Await.h"
 #include <algorithm>
+#include <iostream>
+#include <limits>
+#include <optional>
 #include <tuple>
+#include <vector>
 
 using test_support::commandResult;
 
 using namespace comparison_scene;
 
 namespace {
-QRectF sceneBounds(QQuickItem *item) { return item->mapRectToScene(item->boundingRect()); }
-
 QMap<int, QRectF> visibleMarks(QQuickItem *layer, QQuickItem *viewport)
 {
     QMap<int, QRectF> marks;
@@ -345,7 +347,102 @@ void addFoldRenderingCases(Group &scenes)
             expectLook(fixture, "with the markers folded again", folded);
             checkUnchanged(fixture, *controller.selectedFile(), before);
         });
-    scenes.run("unmapped recognized markers fold without offering unsafe choices", [] {
+    scenes.run("a Git block beside a clean merge folds and offers working Result actions", [] {
+        // Git writes the block on lines 4-13 and merges the line above it
+        // cleanly. The block's own section maps on both sides.
+        Application controller(test_support::windowConfig());
+        Fixture fixture(controller,
+                        test_support::diff3File("title\n\nintro edited\n\nnext\n",
+                                                "title\ntitle\n\nadded\nintro\nnext\n", "title\n\nintro\n\nnext\n",
+                                                test_support::ConflictStyle::Diff3));
+        settlePanes(fixture);
+        CHECK(fixture.file().markers().blocks.size() == 1 && fixture.file().markerSections().size() == 1);
+        CHECK(fixture.file().conflictCount() == 1);
+        const auto section = fixture.file().markerSections().front().sections.front();
+        const auto blocks = controller.selectedFile()->comparison()->markerBlocks();
+        CHECK(blocks.size() == 1 && blocks.front().toMap().value("folded").toBool());
+        CHECK(blocks.front().toMap().value("sections").toStringList() == QStringList{QString::fromStdString(section)});
+        settle([&] { return foldedLines(fixture) == numbers(5, 14); });
+        CHECK(foldParts(fixture.item("resultFoldedRows")).keys() == QList<int>({4}));
+        CHECK(fixture.item("resultConflictRow-4")->property("text").toString() == "Unresolved conflict");
+        const auto left = fixture.file().catalogue().section(section, SourceSide::Stage2)->source.contributionId;
+        const auto right = fixture.file().catalogue().section(section, SourceSide::Stage3)->source.contributionId;
+        for (const auto &name :
+             {"resultUseLeft-" + left, "resultUseRight-" + right, "resultBoth-" + left, "resultEdit-" + left}) {
+            auto *action = fixture.item(name.c_str());
+            CHECK(action->isVisible() && action->isEnabled());
+        }
+        // Use right applies at once: it replaces no hand edit.
+        clickItem(fixture, waitForLayout(fixture, QString::fromStdString("resultUseRight-" + right)));
+        fixture.settleCommand();
+        settle([&] { return fixture.text() == "title\ntitle\n\nadded\nintro\nnext\n"; });
+        CHECK(foldedLines(fixture).isEmpty() && fixture.file().conflictCount() == 0);
+    });
+    scenes.run("a folded row's label keeps clear of its Result actions in a narrow and a wide pane", [] {
+        Application controller(test_support::windowConfig());
+        Fixture fixture(controller,
+                        test_support::diff3File("title\n\nintro edited\n\nnext\n",
+                                                "title\ntitle\n\nadded\nintro\nnext\n", "title\n\nintro\n\nnext\n",
+                                                test_support::ConflictStyle::Diff3));
+        settlePanes(fixture);
+        settle([&] { return foldedLines(fixture) == numbers(5, 14); });
+        const auto section = fixture.file().markerSections().front().sections.front();
+        const auto left = fixture.file().catalogue().section(section, SourceSide::Stage2)->source.contributionId;
+        const auto right = fixture.file().catalogue().section(section, SourceSide::Stage3)->source.contributionId;
+        const std::vector<std::string> actions{"resultUseLeft-" + left, "resultUseRight-" + right, "resultBoth-" + left,
+                                               "resultEdit-" + left};
+        auto *label = fixture.item("resultConflictRow-4");
+        // How far the label's right edge is before the leftmost action on its row,
+        // and how the actions and the label show.
+        const auto layout = [&] {
+            auto leftmost = std::numeric_limits<qreal>::max();
+            for (const auto &name : actions)
+                leftmost = std::min(leftmost, sceneBounds(fixture.item(name.c_str())).left());
+            return std::tuple{leftmost - sceneBounds(label).right(),
+                              fixture.item(actions.front().c_str())->property("display").toInt(),
+                              label->property("truncated").toBool()};
+        };
+        const auto describe = [&] {
+            const auto [gap, display, truncated] = layout();
+            return "gap " + std::to_string(gap) + ", display " + std::to_string(display) + ", truncated "
+                + std::to_string(truncated) + ", label width " + std::to_string(label->width()) + ", pane width "
+                + std::to_string(fixture.item("resultViewport")->width());
+        };
+        // Waits until the label ends before the actions, the actions' display is want, and the
+        // label's truncation is wantTruncated when that is given; on timeout, reports the layout.
+        const auto expectLayout = [&](const std::string &what, int want, std::optional<bool> wantTruncated) {
+            try {
+                settleFor(what, [&] {
+                    const auto [gap, display, truncated] = layout();
+                    return gap >= 0 && display == want && (!wantTruncated || truncated == *wantTruncated);
+                });
+            } catch (const std::exception &) {
+                std::cerr << what << ": " << describe() << '\n';
+                throw;
+            }
+        };
+        // In a wide pane the whole label and the actions with their text fit on the row.
+        fixture.window->resize(2400, 1100);
+        expectLayout("the whole label beside the actions' text", 2, false);
+        // Between them, the actions keep their text only while the whole label fits beside it,
+        // and the label never reaches them.
+        for (int width = 2300; width >= 1000; width -= 100) {
+            fixture.window->resize(width, 1100);
+            test_support::waitForFrames(fixture.window, "the Result row laid out");
+            const auto [gap, display, truncated] = layout();
+            if (gap < 0 || (display != 0 && truncated))
+                std::cerr << "window width " << width << ": " << describe() << '\n';
+            CHECK(gap >= 0 && (display == 0 || !truncated));
+        }
+        // In a narrow pane the actions show their icons only and the label ends before them.
+        fixture.window->resize(960, 540);
+        expectLayout("the label before the actions' icons", 0, std::nullopt);
+    });
+    // Without the earlier version, the heading underline in the diff3 base
+    // region reads as Git's separator and Git's own separator as an orphan
+    // marker line. The block's regions then match no source text, so it gets
+    // no section and offers no choice.
+    scenes.run("a block beside an orphan marker line folds without offering unsafe choices", [] {
         Application controller(test_support::windowConfig());
         Fixture fixture(controller, test_support::underlinedBaseFile(false));
         settlePanes(fixture);

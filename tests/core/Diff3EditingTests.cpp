@@ -1,5 +1,8 @@
 #include "core/EditingAssertions.h"
+#include <string>
+#include <string_view>
 #include <tuple>
+#include <utility>
 
 namespace {
 // Opens the one diff3 block Git wrote for these versions, checks that Git's
@@ -213,6 +216,156 @@ void aSplitBlockAtTheEndOfAFileWithoutAFinalNewlineKeepsItsLines()
     }
 }
 
+// Versions whose one conflict block Git writes beside lines it merged
+// cleanly, and the result text before, inside and after that block.
+struct BesideCleanMerge {
+    const char *title;
+    std::string_view earlier;
+    std::string_view left;
+    std::string_view right;
+    std::string_view before;
+    std::string_view ours;
+    std::string_view theirs;
+    std::string_view after;
+};
+
+// The lines Git merged cleanly lie outside the one block it writes. The app's
+// own comparison of the two sides gives sections that reach past the block,
+// and none of them fills it. The block gets a section made from its own two
+// regions instead. It is one conflict whose two scopes map, and all of its
+// decisions count as undecided, an empty scope's decision too. The candidate
+// sections it replaces leave the choices, and their anchors are unbound. Each
+// choice writes the chosen text in one step that undo and a replay repeat.
+void aBlockBesideACleanMergeIsOneConflictWithWorkingChoices(const BesideCleanMerge &conflict,
+                                                            test_support::ConflictStyle style)
+{
+    const std::string earlier(conflict.earlier);
+    const std::string left(conflict.left);
+    const std::string right(conflict.right);
+    const std::string before(conflict.before);
+    const std::string ours(conflict.ours);
+    const std::string theirs(conflict.theirs);
+    const std::string after(conflict.after);
+    const std::tuple<SourceSide, ChoiceAction, std::string> choices[] = {
+        {SourceSide::Stage2, ChoiceAction::ResolveUsingSide, before + ours + after},
+        {SourceSide::Stage3, ChoiceAction::ResolveUsingSide, before + theirs + after},
+        {SourceSide::Stage2, ChoiceAction::CombineLeftFirst, before + ours + theirs + after},
+        {SourceSide::Stage2, ChoiceAction::CombineRightFirst, before + theirs + ours + after},
+    };
+    for (const auto &[side, action, chosen] : choices) {
+        SCOPE(name(action));
+        auto file = test_support::diff3File(left, right, earlier, style);
+        const auto launch = file.current().draft;
+        CHECK_EQ(file.conflictCount(), std::size_t{1});
+        CHECK(file.facts().undecided == launch.decisions.size() && !launch.decisions.empty());
+        const auto sections = file.markerSections();
+        CHECK(sections.size() == 1 && sections.front().sections.size() == 1);
+        const auto &section = sections.front().sections.front();
+        for (const auto scopeSide : {SourceSide::Stage2, SourceSide::Stage3}) {
+            const auto *scope = file.catalogue().section(section, scopeSide);
+            CHECK(scope != nullptr && anchor(file, scope->source.contributionId).state == AnchorState::Mapped);
+        }
+        const auto candidates = choiceTargets(sourcesOf(file), *file.algorithm());
+        CHECK(!candidates.empty());
+        for (const auto &candidate : candidates) {
+            // A line pick with the same range as one of the block section's
+            // has the same ID, and its anchor serves that section now.
+            const auto *kept = file.catalogue().find(candidate.source.contributionId);
+            CHECK(kept ? kept->section == section
+                       : file.correspondence()->anchor(candidate.source.contributionId) == nullptr);
+        }
+        const auto &target = *file.catalogue().section(section, side);
+        const auto preview = previewChoice(file, file.current().id, target.source.contributionId, action);
+        CHECK(applyChoice(file, preview, true) == Transition::Applied);
+        const auto resolved = file.current().draft;
+        CHECK_EQ(resolved.text, chosen);
+        CHECK(resolved.unresolvedMarkers == 0 && file.conflictCount() == 0);
+        CHECK(file.undo(file.current().id) == Transition::Applied);
+        CHECK(file.current().draft == launch && file.conflictCount() == 1);
+        CHECK(file.redo(file.current().id) == Transition::Applied && file.current().draft == resolved);
+        auto replayed = test_support::diff3File(left, right, earlier, style);
+        CHECK(test_support::replay(replayed, resolved) == Transition::Applied);
+        CHECK(replayed.current().draft == resolved && replayed.conflictCount() == 0);
+    }
+}
+
+const BesideCleanMerge kBesideCleanMerges[] = {
+    {"the right side repeats the title", "title\n\nintro\n\nnext\n", "title\n\nintro edited\n\nnext\n",
+     "title\ntitle\n\nadded\nintro\nnext\n", "title\ntitle\n\n", "intro edited\n\n", "added\nintro\n", "next\n"},
+    {"the left side deletes a paragraph between blank lines", "T\n\nfirst\n\nsecond\n", "T\n\n\nsecond\n",
+     "T\n\n\nfirst\n\nsecond\n", "T\n\n", "", "\nfirst\n", "\nsecond\n"},
+};
+
+// A stray separator line after the block is an orphan marker line, text that
+// neither side has. The block's regions still have a unique source range, so
+// the block keeps its own section and the file counts the block and the
+// orphan line. Use left resolves the block and keeps the stray line.
+void aStrayMarkerLineLeavesTheBlockBesideACleanMergeTied(test_support::ConflictStyle style)
+{
+    const auto &conflict = kBesideCleanMerges[0];
+    const std::string earlier(conflict.earlier);
+    const std::string left(conflict.left);
+    const std::string right(conflict.right);
+    const std::string stray = "=======\n";
+    const auto merged = test_support::gitDiff3(left, earlier, right, style) + stray;
+    auto file = test_support::diff3File(left, right, earlier, merged);
+    const auto scan = file.markers();
+    CHECK(scan.blocks.size() == 1 && scan.orphans.size() == 1);
+    const auto sections = file.markerSections();
+    CHECK(sections.size() == 1 && sections.front().sections.size() == 1);
+    for (const auto side : {SourceSide::Stage2, SourceSide::Stage3}) {
+        const auto *scope = file.catalogue().section(sections.front().sections.front(), side);
+        CHECK(scope != nullptr && anchor(file, scope->source.contributionId).state == AnchorState::Mapped);
+    }
+    CHECK_EQ(file.conflictCount(), std::size_t{2});
+    CHECK(choose(file, SourceSide::Stage2, ChoiceAction::ResolveUsingSide) == Transition::Applied);
+    CHECK_EQ(file.current().draft.text,
+             std::string(conflict.before) + std::string(conflict.ours) + std::string(conflict.after) + stray);
+    CHECK(file.markers().blocks.empty() && file.markers().orphans.size() == 1);
+    CHECK_EQ(file.conflictCount(), std::size_t{1});
+}
+
+// Both sides add the same blank line above the line they change. In diff3
+// style Git copies that line into both regions, so the section from the
+// app's own comparison of the sides follows shared text in each region and
+// ties the block without filling it. A combination writes both texts into the
+// ours region and leaves the theirs scope empty at the edge of its region.
+// The marker cleanup keeps the tie that the choice was planned with, so it
+// removes the block in the same step, from either scope and in either order.
+void bothOrdersResolveABlockWhoseRegionsShareALine(test_support::ConflictStyle style)
+{
+    const std::string earlier = "old\n";
+    const std::string left = "\nold\n";
+    const std::string right = "\nnew\n";
+    const std::pair<ChoiceAction, std::string> combinations[] = {
+        {ChoiceAction::CombineLeftFirst, "\nold\nnew\n"},
+        {ChoiceAction::CombineRightFirst, "\nnew\nold\n"},
+    };
+    for (const auto side : {SourceSide::Stage2, SourceSide::Stage3}) {
+        for (const auto &[action, chosen] : combinations) {
+            SCOPE(std::string(name(action)) + " from the " + name(side));
+            auto file = test_support::diff3File(left, right, earlier, style);
+            const auto launch = file.current().draft;
+            CHECK_EQ(file.conflictCount(), std::size_t{1});
+            const auto sections = file.markerSections();
+            CHECK(sections.size() == 1 && sections.front().sections.size() == 1);
+            const auto &target = *file.catalogue().section(sections.front().sections.front(), side);
+            const auto preview = previewChoice(file, file.current().id, target.source.contributionId, action);
+            CHECK(preview.state == Transition::ConfirmationRequired && preview.markers == MarkerEffect::Removed);
+            CHECK(applyChoice(file, preview, true) == Transition::Applied);
+            const auto resolved = file.current().draft;
+            CHECK_EQ(resolved.text, chosen);
+            CHECK(resolved.unresolvedMarkers == 0 && file.conflictCount() == 0);
+            CHECK(file.undo(file.current().id) == Transition::Applied);
+            CHECK(file.current().draft == launch && file.conflictCount() == 1);
+            CHECK(file.redo(file.current().id) == Transition::Applied && file.current().draft == resolved);
+            auto replayed = test_support::diff3File(left, right, earlier, style);
+            CHECK(test_support::replay(replayed, resolved) == Transition::Applied);
+            CHECK(replayed.current().draft == resolved && replayed.conflictCount() == 0);
+        }
+    }
+}
+
 const EndOfFileConflict kEndOfFileConflicts[] = {
     {"neither side ends with a newline", "one\n", "one\ntwo", "one\ntwo\nthree", "one\ntwo\nTHREE",
      "one\n<<<<<<< ours\ntwo\n||||||| base\ntwo\nthree\n=======\ntwo\nTHREE\n>>>>>>> theirs\n", 6},
@@ -247,5 +400,19 @@ int main()
                   [&] { aDiff3BlockAtTheEndOfAFileWithoutAFinalNewlineResolves(conflict); });
     suite.run("a split diff3 block at the end of a file without a final newline keeps its lines",
               aSplitBlockAtTheEndOfAFileWithoutAFinalNewlineKeepsItsLines);
+    using test_support::ConflictStyle;
+    const std::pair<ConflictStyle, const char *> styles[] = {
+        {ConflictStyle::Merge, "merge"}, {ConflictStyle::Diff3, "diff3"}, {ConflictStyle::Zdiff3, "zdiff3"}};
+    for (const auto &conflict : kBesideCleanMerges)
+        for (const auto &[style, label] : styles)
+            suite.run(
+                titled("a block beside a clean merge is one conflict with working choices", {conflict.title, label}),
+                [&conflict, style] { aBlockBesideACleanMergeIsOneConflictWithWorkingChoices(conflict, style); });
+    for (const auto &[style, label] : styles) {
+        suite.run(titled("a stray marker line leaves the block beside a clean merge tied", {label}),
+                  [style] { aStrayMarkerLineLeavesTheBlockBesideACleanMergeTied(style); });
+        suite.run(titled("both orders resolve a block whose regions share a line", {label}),
+                  [style] { bothOrdersResolveABlockWhoseRegionsShareALine(style); });
+    }
     return suite.report();
 }

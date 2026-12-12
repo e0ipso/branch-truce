@@ -202,7 +202,10 @@ void addWordWorkerCases(test_support::Suite &suite)
         PaneHighlighter highlighter(&document);
         highlighter.attach();
         QObject editor;
-        editor.setProperty("wordDifferenceStyle", QVariantMap{{"pane", "stage2"}, {"active", QColor(Qt::blue)}});
+        // Word ranges show only on a marked line, in the role of its mark.
+        const QVariantMap marked{
+            {"pane", "stage2"}, {"lines", QVariantMap{{"1", "conflict"}}}, {"negative", QColor(Qt::blue)}};
+        editor.setProperty("wordDifferenceStyle", marked);
         WordDifferenceDecorations decorations(store, workers);
         workers.beforeCompute = [gate](bool words) {
             if (words) gate->hold();
@@ -236,6 +239,12 @@ void addWordWorkerCases(test_support::Suite &suite)
         cursor.setCharFormat(independent);
         decorations.refresh();
         CHECK(cursor.charFormat().fontItalic() && document.toPlainText() == before);
+        // A line that Git merged cleanly carries no mark, so its words are not highlighted.
+        auto unmarked = marked;
+        unmarked.remove("lines");
+        editor.setProperty("wordDifferenceStyle", unmarked);
+        decorations.refresh();
+        CHECK(highlighter.decorations().isEmpty());
     });
     for (const int terminal : {0, 1, 2})
         suite.run("word computation releases its terminal reservation " + std::to_string(terminal), [=] {
@@ -251,7 +260,10 @@ void addWordWorkerCases(test_support::Suite &suite)
             PaneHighlighter highlighter(&document);
             highlighter.attach();
             QObject editor;
-            editor.setProperty("wordDifferenceStyle", QVariantMap{{"pane", "stage2"}, {"active", QColor(Qt::blue)}});
+            editor.setProperty("wordDifferenceStyle",
+                               QVariantMap{{"pane", "stage2"},
+                                           {"lines", QVariantMap{{"1", "conflict"}}},
+                                           {"negative", QColor(Qt::blue)}});
             auto decorations = std::make_unique<WordDifferenceDecorations>(store, workers);
             workers.beforeCompute = [gate, terminal](bool words) {
                 if (!words) return;

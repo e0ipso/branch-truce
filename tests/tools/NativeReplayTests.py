@@ -28,7 +28,7 @@ import reports
 from processes import OutputLimitError, OwnedProcess, OwnedResources, run, stop_group
 from collection import replay_lock
 from desktop import NativeClient, application, await_compositor, private_environment, write_kdeglobals
-from scene import item, verify_line_cue
+from scene import item, verify_line_cue, verify_no_cue
 
 
 class PrivateBaseTestCase(unittest.TestCase):
@@ -608,6 +608,14 @@ class AcceptanceEvidenceTests(PrivateBaseTestCase):
         for details, valid in [([glyph], True), ([], False), ([glyph, glyph], False), ([glyph, fill], False)]:
             with self.subTest(details=details), nullcontext() if valid else self.assertRaises(RuntimeError):
                 verify_line_cue(dict(renderedDetails=details), 'stage3', 20, 'ignored', fill=False)
+
+    def test_clean_merge_lines_reject_any_glyph_or_fill(self):
+        glyph = dict(line=4, kind='added', ancestors=['stage3GutterMarkerSlot'])
+        fill = dict(line=4, kind='added', ancestors=['stage3BackgroundsLines'])
+        other = dict(line=5, kind='conflict', ancestors=['stage3GutterMarkerSlot'])
+        for details, valid in [([], True), ([other], True), ([glyph], False), ([fill], False)]:
+            with self.subTest(details=details), nullcontext() if valid else self.assertRaises(RuntimeError):
+                verify_no_cue(dict(renderedDetails=details), 'stage3', 4)
 
     def test_artifact_collection_keeps_originals_metadata_crops_and_residuals(self):
         profile = capture_profile.load()

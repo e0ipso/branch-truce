@@ -100,9 +100,9 @@ class ComparisonPresentation : public QObject {
     PRESENTATION_PROPERTY(QString, generation)
     // Each conflict's actions by section ID: {section, label, left, right} with
     // the scope ID of each side, whether Use left, Use right and Both are
-    // available, edit, the scope Edit targets, or empty, and decided, the
-    // side ("left" or "right") already decided while the other is open, or
-    // empty.
+    // available, edit, the scope Edit targets, or empty, decided, the side
+    // ("left" or "right") already decided while the other is open, or empty,
+    // and open, set while a side of the conflict is undecided.
     PRESENTATION_PROPERTY(QVariantMap, conflicts)
 #undef PRESENTATION_PROPERTY
 public:

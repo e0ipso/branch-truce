@@ -19,10 +19,28 @@ decision references.
 
 New repository loads scan the launch conflict markers, then initialize decisions
 for conflicts only, before the first recovery record. Conflict identity follows
-the launch blocks, not the current result text. Earlier recovery records retain
-their existing decisions and status; scopes absent from those records are
-unavailable rather than silently adding new judgments. Direct editing remains
-available for supported results.
+the launch blocks, not the current result text. Recovery refuses a journal
+made with an older correspondence algorithm, so it never mixes old and new
+choice IDs. Direct editing remains available for supported results.
+
+Every complete launch block has a section. Git can merge a neighbouring line
+cleanly with the help of the earlier version, so a section made from the
+left-versus-right diff can reach past the block and have scopes that do not map
+into the launch result. A block that no such candidate section fills gets a
+derived one instead. Its left scope is the range of the left source that Git
+copied into the ours region, and its right scope is the range of the right
+source that Git copied into the theirs region. Each range is found by
+comparing the source with the launch result in which every block keeps only that
+region, and it counts only when it is unique. That view leaves out orphan
+marker lines. A block that holds an orphan line gets no derived section, and
+an orphan line elsewhere does not stop the other blocks from getting one. The
+derived section uses the
+same IDs as any other section, so line picks and decisions work unchanged. A
+candidate section whose scope clashes with a derived scope is superseded: it
+leaves the catalogue, gets no decision and keeps no anchor. A block with
+no unique source range, or whose two regions are both empty, keeps the candidate
+sections. Blocks that candidates already fill, including blocks that hold
+several sections, keep their sections and IDs. A block counts as one conflict.
 
 Every conflict action reaches the engine through one path: the QML
 `window.choose` request, `ChoicePreviewFlow::previewChoice` and `applyChoice`,
@@ -44,6 +62,8 @@ CombineLeftFirst or CombineRightFirst. When the first side's text ends without
 a line ending, the combination adds one before the second side's text, so no
 two lines join. Edit takes the same path, places the
 cursor in the conflict's result range for manual editing and changes no text.
+The hover actions on an unresolved conflict's source range, "Use this side" and
+"Both" in either order, act on that side's section and use the same path.
 Line-level Accept and Ignore come only from the source context menus and use the
 same path. `previewChoice` binds the action to the current revision and
 registered source anchor. Accept changes only its mapped range. Ignore changes
@@ -54,7 +74,7 @@ competing line ranges. Ambiguous or invalidated mappings require direct editing.
 A marker section is a complete conflict-marker block whose marker lines and
 base text match a block in the launch result, together with the choice
 sections it encloses. Either its two side regions hold exactly the mapped
-scopes of one section, or Git wrote several sections into one block around
+scopes of one section, a derived section included, or Git wrote several sections into one block around
 lines both sides share: then each side region holds one mapped scope of every
 section, in the same order and with the same lines around them on both sides.
 A deletion counts only strictly inside its region, between lines both regions
@@ -64,7 +84,10 @@ decides the last open contribution of a marker section and each of its
 sections has an accepted contribution, the same history entry deletes the
 block's marker lines, its base text and the text of its ignored contributions.
 Of the shared lines Git copied into both sides, one copy goes. One undo brings
-back the markers, text and decisions together. The markers stay while any
+back the markers, text and decisions together. The cleanup uses the sections
+that the command was planned with. A combination can leave the theirs scope
+empty at the edge of its region, where the edited text alone no longer shows
+the tie. The markers stay while any
 contribution of the block is undecided, and when both sides of any section are
 ignored. Deleting text cannot reorder
 it, so it works only while the left text kept comes before the right text

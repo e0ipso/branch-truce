@@ -124,9 +124,9 @@ QString utf8(const QByteArray &bytes) { return QString::fromUtf8(bytes); }
 
 void clickChoice(Scene &scene, const QString &label, const char *kind, int menuKey)
 {
-    // Source panes carry no choice buttons. Every source choice is an entry of the range's context
-    // menu, choice<kind>-<target ID>, opened with the requested source line's public context-menu
-    // gesture.
+    // Every source choice is an entry of the range's context menu, choice<kind>-<target ID>, opened
+    // with the requested source line's public context-menu gesture. The hover actions of a source
+    // range offer only its conflict's "Use this side" and "Both".
     const auto region = scene.regionFor(label);
     const auto name = QStringLiteral("choice") + QLatin1String(kind) + QLatin1Char('-') + region.id;
     const auto side = region.side.toStdString();

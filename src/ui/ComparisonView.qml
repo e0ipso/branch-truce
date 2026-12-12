@@ -1,6 +1,6 @@
 // The comparison of one file: the reading controls, the source and result panes with the
 // connector bands between them, each conflict's actions on the result, the source range
-// menus, and the earlier version below.
+// menus and hover actions, and the earlier version below.
 pragma ComponentBehavior: Bound
 
 import QtQuick
@@ -28,7 +28,7 @@ ColumnLayout {
     property bool showMarkers: false
     // Asks for showMarkers, because something the user asked for is on a folded line.
     signal markersRevealed()
-    // Enables the conflicts' Result actions and the source range menus.
+    // Enables the conflicts' Result actions, the source range menus and the source hover actions.
     property bool showChoices: true
     // A choice of action for a scope; the owner previews it when it needs confirming.
     signal choiceChosen(target: string, action: int)
@@ -320,7 +320,7 @@ ColumnLayout {
         onScrolled: byUser => panesByRole.paneScrolled(paneName, byUser)
         onEditorCompleted: comparison.editorAdapter.attachSource(sourcePane.editor)
     }
-    // The source range menus reserve no pane space.
+    // The source range menus and hover actions reserve no pane space.
     Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -384,7 +384,10 @@ ColumnLayout {
                 presentation: comparison.presentation
                 rows: comparison.presentation.leftRows
                 rowModel: comparison.presentation.leftRowModel
+                rowHeight: comparison.rowHeight
                 choosing: comparison.choosing
+                onHovered: target => comparison.setHover(leftPane.paneName + "Choice",
+                    target ? comparison.presentation.choiceTarget(target) : null)
                 onFocused: (target, active) => comparison.setFocus(target, active)
                 onChosen: (target, action) => comparison.choiceChosen(target, action)
             }
@@ -394,7 +397,10 @@ ColumnLayout {
                 presentation: comparison.presentation
                 rows: comparison.presentation.rightRows
                 rowModel: comparison.presentation.rightRowModel
+                rowHeight: comparison.rowHeight
                 choosing: comparison.choosing
+                onHovered: target => comparison.setHover(rightPane.paneName + "Choice",
+                    target ? comparison.presentation.choiceTarget(target) : null)
                 onFocused: (target, active) => comparison.setFocus(target, active)
                 onChosen: (target, action) => comparison.choiceChosen(target, action)
             }

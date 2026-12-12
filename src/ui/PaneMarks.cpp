@@ -5,6 +5,7 @@
 #include <QMap>
 #include <QSet>
 #include <algorithm>
+#include <optional>
 
 namespace branch_truce {
 namespace {
@@ -55,8 +56,6 @@ int PaneMarks::rank(const QString &kind)
     if (kind == QLatin1String("conflict")) return 5;
     if (kind == QLatin1String("manual")) return 4;
     if (kind == QLatin1String("accepted") || kind == QLatin1String("ignored")) return 3;
-    if (kind == QLatin1String("changed")) return 2;
-    if (kind == QLatin1String("added")) return 1;
     return 0;
 }
 namespace {
@@ -81,53 +80,117 @@ QList<ComparisonContribution> PaneMarks::stylingRegions(const QList<ComparisonCo
     }
     return styled;
 }
-QVariantList PaneMarks::decoratedPassages(const QVariantList &passages)
+namespace {
+// Widens the hull under key to hold lines.
+template <typename Key> void widen(QMap<Key, PaneMarks::Lines> &hulls, const Key &key, const PaneMarks::Lines &lines)
 {
-    // A source can already match an automatically merged result. Its equal
-    // correspondence still carries the result's change against the earlier
-    // version. Keep that change separate from source-decision state.
-    QMap<int, QString> resultKinds;
-    for (const auto &value : passages) {
-        const auto p = value.toMap();
-        if (string(p, "side") != QLatin1String("earlier")) continue;
-        const auto kind = string(p, "kind");
-        if (kind == QLatin1String("equal") || kind == QLatin1String("source-only")) continue;
-        const auto decoration =
-            kind == QLatin1String("result-only") ? QStringLiteral("added") : QStringLiteral("changed");
-        for (int line = number(p, "resultLineBegin"); line < number(p, "resultLineEnd"); ++line)
-            resultKinds.insert(line, decoration);
+    const auto hull = hulls.find(key);
+    if (hull == hulls.end())
+        hulls.insert(key, lines);
+    else
+        *hull = {std::min(hull->first, lines.first), std::max(hull->second, lines.second)};
+}
+}
+PaneMarks::SideStates PaneMarks::sideStates(const QString &side, const QList<ComparisonContribution> &contributions,
+                                            const QVariantList &markerBlocks)
+{
+    SideStates states;
+    const auto decide = [](QMap<int, QString> &byLine, int line, const QString &kind) {
+        if (!byLine.contains(line) || rank(byLine.value(line)) < rank(kind)) byLine.insert(line, kind);
+    };
+    // Contributions exist only for sections Git left in conflict, so an undecided one is a conflict.
+    for (const auto &region : stylingRegions(contributions)) {
+        if (region.side != side) continue;
+        const auto kind = region.state == QLatin1String("undecided") ? QStringLiteral("conflict") : region.state;
+        const int begin = region.sourceLineBegin, end = region.sourceLineEnd;
+        if (begin == end) decide(states.boundaries, begin, kind);
+        for (int line = begin; line < end; ++line) decide(states.lines, line, kind);
     }
-    QVariantList decorated;
-    for (const auto &value : passages) {
-        const auto p = value.toMap();
-        const int begin = number(p, "resultLineBegin"), end = number(p, "resultLineEnd");
-        if (string(p, "side") == QLatin1String("earlier") || string(p, "kind") != QLatin1String("equal") || begin >= end
-            || resultKinds.isEmpty()) {
-            decorated.append(value);
-            continue;
-        }
-        int first = begin;
-        while (first < end) {
-            const auto kind = resultKinds.value(first, QStringLiteral("equal"));
-            int stop = first + 1;
-            while (stop < end && resultKinds.value(stop, QStringLiteral("equal")) == kind) ++stop;
-            // These are line-only decoration ranges, never editing targets.
-            decorated.append(
-                QVariantMap{{QStringLiteral("side"), p.value(QStringLiteral("side"))},
-                            {QStringLiteral("kind"), kind},
-                            {QStringLiteral("comparisonKind"), QStringLiteral("equal")},
-                            {QStringLiteral("sourceLineBegin"), number(p, "sourceLineBegin") + first - begin},
-                            {QStringLiteral("sourceLineEnd"), number(p, "sourceLineBegin") + stop - begin},
-                            {QStringLiteral("resultLineBegin"), first},
-                            {QStringLiteral("resultLineEnd"), stop}});
-            first = stop;
-        }
+    QMap<QString, Lines> extents;
+    for (const auto &c : contributions)
+        if (c.mapped) widen(extents, c.section, {c.resultLineBegin, c.resultLineEnd});
+    QList<Lines> blocks;
+    for (const auto &value : markerBlocks) {
+        const auto block = value.toMap();
+        blocks.append({number(block, "resultLineBegin"), number(block, "resultLineEnd")});
     }
-    return decorated;
+    for (const auto &c : contributions) {
+        if (c.side != side) continue;
+        const int begin = c.sourceLineBegin, end = c.sourceLineEnd;
+        if (const auto extent = extents.constFind(c.section); extent != extents.cend()) {
+            if (begin == end) widen(states.boundaryExtents, begin, *extent);
+            for (int line = begin; line < end; ++line) widen(states.lineExtents, line, *extent);
+        }
+        if (!c.mapped) continue;
+        for (const auto &[first, stop] : blocks)
+            if (meets(c.resultLineBegin, c.resultLineEnd, first, stop)) widen(states.blockScopes, first, {begin, end});
+    }
+    return states;
+}
+bool PaneMarks::meets(int begin, int end, int first, int stop)
+{
+    return begin < end ? begin < stop && first < end : begin > first && begin < stop;
+}
+PaneMarks::ConflictPart PaneMarks::conflictPart(const QVariantMap &passage, const SideStates &states,
+                                                const QVariantList &markerBlocks)
+{
+    const int sb = number(passage, "sourceLineBegin"), se = number(passage, "sourceLineEnd");
+    const int rb = number(passage, "resultLineBegin"), re = number(passage, "resultLineEnd");
+    ConflictPart part{{}, sb, se, rb, re};
+    for (const auto &value : markerBlocks) {
+        const auto block = value.toMap();
+        const int first = number(block, "resultLineBegin"), stop = number(block, "resultLineEnd");
+        if (!meets(rb, re, first, stop)) continue;
+        if (rb < re) {
+            part.resultBegin = std::max(rb, first);
+            part.resultEnd = std::min(re, stop);
+        }
+        // With no contribution of the side in the block, nothing tells its lines apart.
+        if (const auto scope = states.blockScopes.constFind(first); scope != states.blockScopes.cend()) {
+            const auto [begin, end] = *scope;
+            if (sb < se ? sb >= end || begin >= se : sb < begin || sb > end) return {};
+            part.sourceBegin = std::max(sb, begin);
+            part.sourceEnd = std::max(part.sourceBegin, std::min(se, end));
+        }
+        part.kind = QStringLiteral("conflict");
+        return part;
+    }
+    const bool empty = sb == se;
+    const auto &byLine = empty ? states.boundaries : states.lines;
+    const auto &extents = empty ? states.boundaryExtents : states.lineExtents;
+    int held = -1, last = -1;
+    std::optional<Lines> extent;
+    for (int line = sb; line < std::max(se, sb + 1); ++line) {
+        const auto state = byLine.constFind(line);
+        if (state == byLine.cend() || rank(*state) == 0) continue;
+        if (rank(*state) > rank(part.kind)) part.kind = *state;
+        held = held < 0 ? line : held;
+        last = line;
+        if (const auto lines = extents.constFind(line); lines != extents.cend())
+            extent =
+                extent ? Lines{std::min(extent->first, lines->first), std::max(extent->second, lines->second)} : *lines;
+    }
+    if (part.kind.isEmpty()) return part;
+    if (!empty) {
+        part.sourceBegin = held;
+        part.sourceEnd = last + 1;
+    }
+    // An empty result end stays on its gap; a result range that misses the conflict's lines stays whole.
+    if (extent && rb < re && std::max(rb, extent->first) < std::min(re, extent->second)) {
+        part.resultBegin = std::max(rb, extent->first);
+        part.resultEnd = std::min(re, extent->second);
+    }
+    return part;
 }
 namespace {
 struct MarkedLines {
-    explicit MarkedLines(const QString &selected) : pane(selected), result(selected == QLatin1String("result")) {}
+    MarkedLines(const QString &selected, const QList<ComparisonContribution> &contributions,
+                const QVariantList &markerBlocks)
+        : pane(selected), result(selected == QLatin1String("result")), blocks(markerBlocks)
+    {
+        for (const auto &side : {QStringLiteral("stage2"), QStringLiteral("stage3")})
+            if (result || side == pane) sides.insert(side, PaneMarks::sideStates(side, contributions, blocks));
+    }
     void mark(int first, int end, const QString &kind)
     {
         for (int line = first; line < end; ++line) {
@@ -136,26 +199,28 @@ struct MarkedLines {
                 lines.insert(key, kind);
         }
     }
+    // Passages put no mark on a line. In the result, an equal passage records which
+    // sources a line matches, for inspection. Where the part of a passage that carries a
+    // conflict is empty in this pane, it leaves a gap: the empty end of its connector band.
     void passage(const QVariantMap &p)
     {
-        const auto side = string(p, "side"), kind = string(p, "kind");
-        if (result ? side == QLatin1String("earlier") : side != pane) return;
-        const int first = number(p, result ? "resultLineBegin" : "sourceLineBegin");
-        const int end = number(p, result ? "resultLineEnd" : "sourceLineEnd");
-        if (p.value(QStringLiteral("comparisonKind"), kind).toString() == QLatin1String("equal")) {
+        const auto side = string(p, "side");
+        const auto states = sides.constFind(side);
+        if (states == sides.cend()) return;
+        if (string(p, "kind") == QLatin1String("equal")) {
             if (result)
-                for (int line = first; line < end; ++line) from[line] |= side == QLatin1String("stage2") ? 1U : 2U;
-            if (kind != QLatin1String("equal")) mark(first, end, kind);
-        } else if (kind == QLatin1String(result ? "source-only" : "result-only"))
-            gaps.insert(QString::number(first), true);
-        else
-            mark(first, end,
-                 kind == QLatin1String("changed") || kind == QLatin1String("ambiguous") ? QStringLiteral("changed")
-                                                                                        : QStringLiteral("added"));
+                for (int line = number(p, "resultLineBegin"); line < number(p, "resultLineEnd"); ++line)
+                    from[line] |= side == QLatin1String("stage2") ? 1U : 2U;
+            return;
+        }
+        const auto part = PaneMarks::conflictPart(p, *states, blocks);
+        const int begin = result ? part.resultBegin : part.sourceBegin;
+        if (!part.kind.isEmpty() && begin == (result ? part.resultEnd : part.sourceEnd))
+            gaps.insert(QString::number(begin), true);
     }
     // Every contribution belongs to a section Git left in conflict, so an
-    // undecided one needs a decision. Git's merged ranges have none and keep
-    // their passage style.
+    // undecided one needs a decision. Git's merged ranges have none, so they
+    // carry no mark.
     void contribution(const ComparisonContribution &r)
     {
         const auto state = r.state;
@@ -202,6 +267,9 @@ struct MarkedLines {
     }
     const QString &pane;
     bool result;
+    const QVariantList &blocks;
+    // The contribution states of each source side whose passages this pane reads.
+    QMap<QString, PaneMarks::SideStates> sides;
     QVariantMap lines, gaps;
     QMap<int, unsigned> from;
 };
@@ -210,8 +278,8 @@ QVariantMap PaneMarks::marks(const QString &pane, const QVariantList &passages,
                              const QList<ComparisonContribution> &contributions, const QVariantList &edited,
                              const QVariantList &blocks, const QVariantList &orphans) const
 {
-    MarkedLines projection(pane);
-    for (const auto &value : decoratedPassages(passages)) projection.passage(value.toMap());
+    MarkedLines projection(pane, contributions, blocks);
+    for (const auto &value : passages) projection.passage(value.toMap());
     for (const auto &region : stylingRegions(contributions)) projection.contribution(region);
     if (projection.result) projection.resultMarks(edited, blocks, orphans);
     return projection.data();

@@ -1,6 +1,5 @@
 // Computes connector passages and their visible geometry for a pair of panes.
 #include "ConnectorBands.h"
-#include "PaneMarks.h"
 #include <QMap>
 #include <QPainterPath>
 #include <algorithm>
@@ -9,10 +8,6 @@ namespace branch_truce {
 namespace {
 int number(const QVariantMap &m, const char *key) { return m.value(QLatin1String(key)).toInt(); }
 QString string(const QVariantMap &m, const char *key) { return m.value(QLatin1String(key)).toString(); }
-bool meets(int begin, int end, int first, int stop)
-{
-    return begin < end ? begin < stop && first < end : begin > first && begin < stop;
-}
 }
 ConnectorBands::ConnectorBands(QObject *parent) : QObject(parent) {}
 void ConnectorBands::setSourceBlocks(TextBlocks *blocks)
@@ -81,23 +76,19 @@ QVariantMap ConnectorBands::bandAt(qreal x, qreal y, qreal width, bool leftSide)
 QVariantList ConnectorBands::projectPassages(const QMap<int, QString> &lines) const
 {
     QVariantList projected;
-    for (const auto &value : PaneMarks::decoratedPassages(passages_)) {
+    for (const auto &value : passages_) {
         const auto passage = value.toMap();
         if (string(passage, "side") != side_) continue;
         const int sb = number(passage, "sourceLineBegin"), se = number(passage, "sourceLineEnd");
         const int rb = number(passage, "resultLineBegin"), re = number(passage, "resultLineEnd");
         const auto kind = string(passage, "kind");
-        const bool equal = passage.value(QStringLiteral("comparisonKind"), kind).toString() == QLatin1String("equal");
-        if (!equal || sb >= se || se - sb != re - rb) {
+        if (kind != QLatin1String("equal") || sb >= se || se - sb != re - rb) {
             projected.append(value);
             continue;
         }
         // Equal correspondence is exact line by line. Split it at decision
         // boundaries so accepting one line never tints its equal neighbours.
-        const auto kindAt = [&](int line) {
-            const auto state = lines.value(line);
-            return PaneMarks::rank(state) > PaneMarks::rank(kind) ? state : kind;
-        };
+        const auto kindAt = [&](int line) { return lines.value(line, kind); };
         for (int first = sb; first < se;) {
             const auto state = kindAt(first);
             int stop = first + 1;
@@ -115,81 +106,60 @@ QVariantList ConnectorBands::projectPassages(const QMap<int, QString> &lines) co
     return projected;
 }
 
-void ConnectorBands::appendBand(const QVariantMap &passage, const QVariantMap &rows, const QMap<int, QString> &lines,
-                                const QMap<int, QString> &boundaries, QVariantList &all, QMap<int, int> &folded) const
+void ConnectorBands::appendBand(const QVariantMap &passage, const QVariantMap &rows,
+                                const PaneMarks::SideStates &states, QVariantList &all, QMap<int, int> &folded) const
 {
     if (string(passage, "side") != side_) return;
-    const auto passageKind = string(passage, "kind");
-    const int sb = number(passage, "sourceLineBegin"), se = number(passage, "sourceLineEnd");
+    const bool equal = string(passage, "kind") == QLatin1String("equal");
     const int rb = number(passage, "resultLineBegin"), re = number(passage, "resultLineEnd");
     int row = 0, stop = 0;
     for (auto it = rows.cbegin(); it != rows.cend(); ++it) {
         const int first = it.key().toInt(), last = number(it.value().toMap(), "last") + 1;
-        if (meets(rb, re, first, last)) {
+        if (PaneMarks::meets(rb, re, first, last)) {
             row = first;
             stop = last;
             break;
         }
     }
-    if (row > 0 && (passageKind != QLatin1String("equal") || (rb > row && re <= stop))) {
-        if (folded.contains(row)) {
-            const int i = folded.value(row);
-            auto band = all.at(i).toMap();
-            band[QStringLiteral("sourceBegin")] = std::min(number(band, "sourceBegin"), sb);
-            band[QStringLiteral("sourceEnd")] = std::max(number(band, "sourceEnd"), se);
-            band[QStringLiteral("resultBegin")] = std::min(number(band, "resultBegin"), rb);
-            band[QStringLiteral("resultEnd")] = std::max(number(band, "resultEnd"), re);
-            all[i] = band;
-        } else {
-            folded[row] = static_cast<int>(all.size());
-            all.append(QVariantMap{{"kind", "conflict"},
-                                   {"sourceBegin", sb},
-                                   {"sourceEnd", se},
-                                   {"resultBegin", std::min(row, rb)},
-                                   {"resultEnd", std::max(stop, re)}});
-        }
+    const bool inRow = row > 0 && (!equal || (rb > row && re <= stop));
+    if (!inRow && equal) return;
+    // A range Git merged cleanly carries no conflict, so it gets no band. The part leaves out
+    // the clean lines that the passage holds beside its conflict.
+    const auto part = PaneMarks::conflictPart(passage, states, markerBlocks_);
+    if (part.kind.isEmpty()) return;
+    if (!inRow) {
+        all.append(QVariantMap{{"kind", part.kind},
+                               {"sourceBegin", part.sourceBegin},
+                               {"sourceEnd", part.sourceEnd},
+                               {"resultBegin", part.resultBegin},
+                               {"resultEnd", part.resultEnd}});
         return;
     }
-    if (passageKind == QLatin1String("equal")) return;
-    QString kind = passageKind == QLatin1String("result-only") || passageKind == QLatin1String("added")
-        ? QStringLiteral("added")
-        : passageKind == QLatin1String("source-only") ? QStringLiteral("removed")
-                                                      : QStringLiteral("changed");
-    const auto &states = sb == se ? boundaries : lines;
-    for (int line = sb; line < std::max(se, sb + 1); ++line)
-        if (states.contains(line) && PaneMarks::rank(states.value(line)) > PaneMarks::rank(kind))
-            kind = states.value(line);
-    for (const auto &blockValue : markerBlocks_) {
-        const auto block = blockValue.toMap();
-        if (meets(rb, re, number(block, "resultLineBegin"), number(block, "resultLineEnd"))) {
-            kind = QStringLiteral("conflict");
-            break;
-        }
+    // The passages in a folded block share one band, which ends on the block's one row.
+    if (folded.contains(row)) {
+        const int i = folded.value(row);
+        auto band = all.at(i).toMap();
+        band[QStringLiteral("sourceBegin")] = std::min(number(band, "sourceBegin"), part.sourceBegin);
+        band[QStringLiteral("sourceEnd")] = std::max(number(band, "sourceEnd"), part.sourceEnd);
+        all[i] = band;
+        return;
     }
-    all.append(
-        QVariantMap{{"kind", kind}, {"sourceBegin", sb}, {"sourceEnd", se}, {"resultBegin", rb}, {"resultEnd", re}});
+    folded[row] = static_cast<int>(all.size());
+    all.append(QVariantMap{{"kind", "conflict"},
+                           {"sourceBegin", part.sourceBegin},
+                           {"sourceEnd", part.sourceEnd},
+                           {"resultBegin", row},
+                           {"resultEnd", stop}});
 }
 
 QVariantList ConnectorBands::projectBands() const
 {
-    QMap<int, QString> lines, boundaries;
-    const auto decide = [](QMap<int, QString> &states, int line, const QString &kind) {
-        if (!states.contains(line) || PaneMarks::rank(states.value(line)) < PaneMarks::rank(kind)) states[line] = kind;
-    };
-    // Contributions exist only for sections Git left in conflict, so an
-    // undecided one is a conflict. Git's merged ranges keep their passage kind.
-    for (const auto &region : PaneMarks::stylingRegions(contributions_)) {
-        if (region.side != side_) continue;
-        const auto state = region.state;
-        const auto kind = state == QLatin1String("undecided") ? QStringLiteral("conflict") : state;
-        const int begin = region.sourceLineBegin, end = region.sourceLineEnd;
-        if (begin == end) decide(boundaries, begin, kind);
-        for (int line = begin; line < end; ++line) decide(lines, line, kind);
-    }
+    // Only the passages of Git's conflicts get bands. Git's merged ranges have no contribution.
+    const auto states = PaneMarks::sideStates(side_, contributions_, markerBlocks_);
     const auto rows = fold_.value(QStringLiteral("rows")).toMap();
     QMap<int, int> folded;
     QVariantList all;
-    for (const auto &value : projectPassages(lines)) appendBand(value.toMap(), rows, lines, boundaries, all, folded);
+    for (const auto &value : projectPassages(states.lines)) appendBand(value.toMap(), rows, states, all, folded);
     return all;
 }
 

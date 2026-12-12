@@ -71,11 +71,14 @@ int main(int argc, char **argv)
         CHECK(conflict.value("left") == "left" && conflict.value("right") == "right");
         CHECK(conflict.value("useLeft").toBool() && conflict.value("useRight").toBool());
         CHECK(conflict.value("both").toBool() && conflict.value("edit") == "left");
+        CHECK(conflict.value("open").toBool());
         CHECK(p.conflicts().value("section") == conflict);
         CHECK(p.resultSections(true).value("actions") == actions);
         d.contributions[2].state = "accepted";
         d.contributions[1].state = "ignored";
         p.publish(d);
+        // The source panes offer no actions for a conflict without an undecided side.
+        CHECK(!p.conflicts().value("section").toMap().value("open").toBool());
         const auto decisions = p.resultSections(false).value("decisions").toMap();
         CHECK(decisions.value("1").toMap().value("label") == "Left accepted, Right ignored");
         CHECK(decisions.value("1").toMap().value("state") == "accepted");

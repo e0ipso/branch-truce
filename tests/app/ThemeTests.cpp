@@ -315,7 +315,8 @@ int checkCues()
 {
     selectIconThemes();
     test_support::Suite suite("ThemeTests cues");
-    // A left-only change, a right-only change and a conflict.
+    // A left-only change, a right-only change and a conflict. Git merged the two changes, so
+    // only the conflict is coloured, in each of the three panes.
     Scene scene(test_support::batchFile());
     scene.showEarlier();
     std::size_t total = 0;
@@ -347,7 +348,7 @@ int checkCues()
             total += lines.size();
         });
     }
-    suite.run("the fixture colours lines in three regions", [&] { CHECK(total >= 3); });
+    suite.run("the fixture colours its conflict in the three panes", [&] { CHECK(total >= 3); });
     return suite.report();
 }
 

@@ -3,7 +3,8 @@
 // of the conflict's range when the file has no markers. The layer sits in the pane's
 // Flickable over the text, takes its rows from the pane's gutter and scrolls with the text.
 // The actions keep to the trailing edge of the text in view and take no row of their own.
-// When the row in view has no room for the actions' text, they show their icons only.
+// When the row in view has no room for the actions' text, they show their icons only. On a
+// folded row, that room does not include the width that the row's label keeps (labelWidth).
 // ResolvedBands reads widthAt to keep a band on the same row clear of them.
 pragma ComponentBehavior: Bound
 
@@ -20,6 +21,8 @@ Item {
     property bool choosing: false
     // The width the vertical scroll bar covers at the trailing edge of the view.
     property real trailingInset: 0
+    // The width that the label of a folded row keeps at the leading edge; see FoldedRows.
+    property real labelWidth: 0
     signal chosen(target: string, action: int)
     signal focused(target: string, active: bool)
     // Counts the row slots made, so a binding on widthAt sees slots made after it.
@@ -49,6 +52,10 @@ Item {
                 readonly property var modelData: actionRows.gutter.rows[index] || actionRows.gutter.noRow
                 readonly property int line: modelData.number
                 readonly property var conflicts: actionRows.actions[line] || []
+                // The width before the actions that a folded row's label takes, with the gaps
+                // on each side of it.
+                readonly property real labelTaken: actionRows.gutter.folds[line]
+                    ? actionRows.labelWidth + Kirigami.Units.smallSpacing + Kirigami.Units.largeSpacing : 0
                 active: conflicts.length > 0
                 visible: active
                 y: modelData.top
@@ -71,7 +78,7 @@ Item {
                             required property var modelData
                             conflict: modelData
                             rowHeight: slot.modelData.height
-                            compact: row.wideWidth > actionRows.trailingEdge - actionRows.leadingEdge
+                            compact: row.wideWidth > actionRows.trailingEdge - actionRows.leadingEdge - slot.labelTaken
                             choosing: actionRows.choosing
                             onChosen: (target, action) => actionRows.chosen(target, action)
                             onFocused: (target, active) => actionRows.focused(target, active)
