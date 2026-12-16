@@ -7,6 +7,10 @@
  * packaging/scripts/package-info.sh, and every package's own metadata is read
  * by packaging/scripts/package-identity.sh, as the builders do. Linux cannot
  * read the .dmg's Info.plist, so its digest and manifest are its gate.
+ *
+ * BRANCH_TRUCE_MACOS_DEFERRED=true releases the native packages without the
+ * .dmg. CI sets it only when no macOS runner picked up the macOS job, and
+ * .github/workflows/macos-backfill.yml then attaches the image to the release.
  */
 import { run } from './metadata-command.js';
 import { createHash } from 'node:crypto';
@@ -53,7 +57,7 @@ const OUTPUT_DIR = 'dist/kde';
  * @property {string} sha256 the image's lowercase hex SHA-256 digest
  */
 
-const MACOS_MANIFEST = 'macos-dmg.json';
+export const MACOS_MANIFEST = 'macos-dmg.json';
 
 /**
  * @param {string} version
@@ -74,6 +78,19 @@ async function identities(version, context) {
     info.push(JSON.parse(await run('packaging/scripts/package-info.sh', ['--format', format, '--version', version], context)));
   }
   return info;
+}
+
+/**
+ * Whether this release goes out without the macOS image. Only 'true' defers it;
+ * an empty or 'false' value requires it, and any other value is an error.
+ * @param {Record<string, string | undefined>} env
+ */
+export function macosDeferred(env) {
+  const value = env.BRANCH_TRUCE_MACOS_DEFERRED ?? '';
+  if (!['', 'false', 'true'].includes(value)) {
+    throw new Error(`BRANCH_TRUCE_MACOS_DEFERRED must be true, false or empty, not ${JSON.stringify(value)}`);
+  }
+  return value === 'true';
 }
 
 /** @param {Context} context */
@@ -108,16 +125,51 @@ function errorMessage(error) {
  * @param {string} output
  * @param {string} manifestFile
  * @param {Record<string, string>} want
+ * @param {string} [label] the directory name for messages
  */
-function checkManifest(output, manifestFile, want) {
+function checkManifest(output, manifestFile, want, label = OUTPUT_DIR) {
   let manifest;
   try { manifest = JSON.parse(readFileSync(join(output, manifestFile), 'utf8')); }
-  catch (error) { throw new Error(`${OUTPUT_DIR}/${manifestFile} is not valid JSON: ${errorMessage(error)}`); }
+  catch (error) { throw new Error(`${label}/${manifestFile} is not valid JSON: ${errorMessage(error)}`); }
   for (const [key, value] of Object.entries(want)) {
     if (manifest?.[key] !== value) {
-      throw new Error(`${OUTPUT_DIR}/${manifestFile} has ${key} ${JSON.stringify(manifest?.[key])}, expected ${JSON.stringify(value)}`);
+      throw new Error(`${label}/${manifestFile} has ${key} ${JSON.stringify(manifest?.[key])}, expected ${JSON.stringify(value)}`);
     }
   }
+}
+
+/**
+ * Checks that OUTPUT holds exactly the EXPECTED names, each a regular file.
+ * @param {string} output
+ * @param {string[]} expected
+ * @param {string} [label] the directory name for messages
+ */
+export function checkFiles(output, expected, label = OUTPUT_DIR) {
+  /** @type {string[]} */
+  let files = [];
+  try { files = readdirSync(output).sort(); }
+  catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error; }
+  if (files.length !== expected.length || !expected.every(name => files.includes(name))) {
+    throw new Error(`Expected ${expected.join(', ')} in ${label}, found: ${files.join(', ') || 'nothing'}`);
+  }
+  for (const name of expected) {
+    if (!lstatSync(join(output, name)).isFile()) throw new Error(`${label}/${name} must be a regular file`);
+  }
+}
+
+/**
+ * Checks the macOS image in OUTPUT against its manifest: this version, built
+ * from REVISION in workflow run RUN_ID, with the recorded digest.
+ * @param {string} output
+ * @param {string} version
+ * @param {string} revision
+ * @param {string} runId
+ * @param {string} [label] the directory name for messages
+ */
+export function checkMacosImage(output, version, revision, runId, label = OUTPUT_DIR) {
+  const macos = macosIdentity(version);
+  checkManifest(output, MACOS_MANIFEST, { format: macos.format, version: macos.version,
+    architecture: macos.architecture, revision, runId, package: macos.filename, sha256: digest(join(output, macos.filename)) }, label);
 }
 
 /** @param {string} file */
@@ -140,18 +192,11 @@ async function validateArtifacts(context, info) {
   const runId = env.BRANCH_TRUCE_KDE_RELEASE_RUN_ID;
   if (!runId) throw new Error('Candidate workflow runId is required');
   const output = join(cwd, OUTPUT_DIR);
-  /** @type {string[]} */
-  let files = [];
-  try { files = readdirSync(output).sort(); }
-  catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error; }
+  const deferred = macosDeferred(env);
   const macos = macosIdentity(nextRelease.version);
-  const expected = [...info.flatMap(item => [item.filename, `kde-${item.format}.json`]), macos.filename, MACOS_MANIFEST];
-  if (files.length !== expected.length || !expected.every(name => files.includes(name))) {
-    throw new Error(`Expected ${expected.join(', ')} in ${OUTPUT_DIR}, found: ${files.join(', ') || 'nothing'}`);
-  }
-  for (const name of expected) {
-    if (!lstatSync(join(output, name)).isFile()) throw new Error(`${OUTPUT_DIR}/${name} must be a regular file`);
-  }
+  const released = [...info.map(item => item.filename), ...(deferred ? [] : [macos.filename])];
+  checkFiles(output, [...info.flatMap(item => [item.filename, `kde-${item.format}.json`]),
+    ...(deferred ? [] : [macos.filename, MACOS_MANIFEST])]);
   for (const item of info) {
     const file = join(output, item.filename);
     checkManifest(output, `kde-${item.format}.json`, { format: item.format, version: nextRelease.version,
@@ -159,10 +204,9 @@ async function validateArtifacts(context, info) {
       sha256: digest(file) });
     await checkMetadata(file, item, context);
   }
-  checkManifest(output, MACOS_MANIFEST, { format: macos.format, version: macos.version,
-    architecture: macos.architecture, revision, runId, package: macos.filename, sha256: digest(join(output, macos.filename)) });
-  logger.log('Releasing %s, built and checked from %s in run %s',
-    [...info.map(item => item.filename), macos.filename].join(', '), revision, runId);
+  if (deferred) logger.log('No macOS runner took the macOS job, so %s follows from the macOS backfill workflow', macos.filename);
+  else checkMacosImage(output, nextRelease.version, revision, runId);
+  logger.log('Releasing %s, built and checked from %s in run %s', released.join(', '), revision, runId);
 }
 
 /**

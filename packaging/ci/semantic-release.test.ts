@@ -188,6 +188,24 @@ test('accepts a matching macOS image and refuses a missing image or manifest', a
   await assert.rejects(plugin.verifyRelease({}, box.context()), /Expected .*found:/);
 });
 
+test('releases the native packages without the macOS image only when CI deferred it', async t => {
+  const box = gate(t);
+  const deferred = box.context({ BRANCH_TRUCE_MACOS_DEFERRED: 'true' });
+  await assert.rejects(plugin.verifyRelease({}, deferred), /Expected .*found:.*arm64\.dmg/, 'a deferred release must not carry an image');
+  for (const name of [box.dmg, 'macos-dmg.json']) rmSync(join(box.dist, name));
+  await plugin.verifyRelease({}, deferred);
+  await plugin.prepare({}, deferred);
+  for (const value of [undefined, '', 'false']) {
+    await assert.rejects(plugin.verifyRelease({}, box.context({ BRANCH_TRUCE_MACOS_DEFERRED: value })), /Expected .*arm64\.dmg.*found:/);
+  }
+  for (const value of ['1', 'yes', 'TRUE']) {
+    await assert.rejects(plugin.prepare({}, box.context({ BRANCH_TRUCE_MACOS_DEFERRED: value })), /BRANCH_TRUCE_MACOS_DEFERRED must be/);
+  }
+  // Deferral drops only the image: every native check still runs.
+  box.put(box.info['fedora-rpm'].filename, 'tampered');
+  await assert.rejects(plugin.verifyRelease({}, deferred), /has sha256 /);
+});
+
 test('refuses a macOS image with a wrong version, revision, run id or digest', async t => {
   const box = gate(t);
   for (const key of ['format', 'version', 'architecture', 'revision', 'runId', 'package', 'sha256']) {

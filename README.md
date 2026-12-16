@@ -70,7 +70,7 @@ Dated offscreen container results cover native package installation, smoke launc
 
 ### macOS
 
-Download `branch-truce-<version>-arm64.dmg` from the [latest release](https://github.com/e0ipso/branch-truce/releases/latest). It needs macOS 13.3 or later on Apple silicon. Open the image and drag Branch Truce to `/Applications`.
+Download `branch-truce-<version>-arm64.dmg` from the [latest release](https://github.com/e0ipso/branch-truce/releases/latest). It needs macOS 13.3 or later on Apple silicon. Open the image and drag Branch Truce to `/Applications`. When GitHub has no macOS build machine free, a new release comes out without the image and gets it later, usually within a few hours.
 
 Release images are signed with a Developer ID, notarized by Apple and stapled, so macOS opens the app after its usual confirmation for downloaded apps. Images from releases before signing started are unsigned: to open one of those, right-click `Branch Truce.app` and choose Open (macOS 13 and 14), or choose Open Anyway in System Settings → Privacy & Security (macOS 15 and later).
 

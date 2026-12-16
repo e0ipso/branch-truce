@@ -1,0 +1,122 @@
+name: macOS backfill
+run-name: macOS backfill ${{ inputs.tag || 'of the latest release' }}
+# Attaches the macOS image to a release whose CI run got no macOS runner.
+# ci.yml's release job dispatches this workflow with the new tag. The hourly
+# schedule retries the latest release until it has its image, unless an
+# earlier backfill build of it failed on a runner. Dispatch with a tag to
+# retry that release or to backfill an older one. A release that already has
+# its image is left alone.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, such as v1.12.0. Empty means the latest release.
+        type: string
+        required: false
+        default: ''
+  schedule:
+    - cron: '23 * * * *'
+
+permissions: {}
+
+# One backfill at a time; a newer pending run replaces an older pending one.
+concurrency:
+  group: macos-backfill
+  cancel-in-progress: false
+
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tag: ${{ steps.target.outputs.tag }}
+      version: ${{ steps.target.outputs.version }}
+      revision: ${{ steps.target.outputs.revision }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Find the release without a macOS image
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ -n "$TAG" ]; then
+            gh api "repos/$GH_REPO/releases/tags/$TAG" > "$RUNNER_TEMP/release.json"
+          else
+            gh api "repos/$GH_REPO/releases/latest" > "$RUNNER_TEMP/release.json"
+          fi
+          bt_backfill_args=()
+          : > "$RUNNER_TEMP/failed-jobs.jsonl"
+          if [ "$EVENT" = schedule ]; then
+            bt_backfill_args=(--scheduled)
+            gh api "repos/$GH_REPO/actions/workflows/macos-backfill.yml/runs?status=failure&per_page=10" \
+              --jq '.workflow_runs[].id' | while read -r bt_backfill_run; do
+              gh api --paginate "repos/$GH_REPO/actions/runs/$bt_backfill_run/jobs?filter=all" --jq '.jobs[]'
+            done > "$RUNNER_TEMP/failed-jobs.jsonl"
+          fi
+          node packaging/ci/macos-release.js backfill "$RUNNER_TEMP/release.json" "$RUNNER_TEMP/failed-jobs.jsonl" \
+            ${bt_backfill_args[@]+"${bt_backfill_args[@]}"} >> "$GITHUB_OUTPUT"
+
+  # The job name carries the tag, so the next scheduled run can tell that this
+  # release's build failed on a runner.
+  build:
+    name: macos ${{ needs.find.outputs.tag }}
+    needs: find
+    if: needs.find.outputs.tag != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/macos-build.yml
+    with:
+      version: ${{ needs.find.outputs.version }}
+      revision: ${{ needs.find.outputs.revision }}
+      publish: true
+
+  attach:
+    needs: [find, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kde-release-macos-dmg
+          path: ${{ runner.temp }}/macos-release
+      # The label is the one .releaserc.json gives the image, so a backfilled
+      # release looks like one that shipped the image from the start.
+      - name: Attach the disk image
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DIR: ${{ runner.temp }}/macos-release
+          TAG: ${{ needs.find.outputs.tag }}
+          VERSION: ${{ needs.find.outputs.version }}
+          REVISION: ${{ needs.find.outputs.revision }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          node packaging/ci/macos-release.js verify "$DIR" "$VERSION" "$REVISION" "$RUN_ID"
+          bt_backfill_name="branch-truce-$VERSION-arm64.dmg"
+          bt_backfill_label="$(jq -r '.plugins[] | select(type == "array" and .[0] == "@semantic-release/github")
+            | .[1].assets[] | select(.path | endswith("-arm64.dmg")) | .label' .releaserc.json)"
+          test -n "$bt_backfill_label"
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq -- "$bt_backfill_name"; then
+            echo "::notice::$TAG already has $bt_backfill_name"
+            exit 0
+          fi
+          gh release upload "$TAG" "$DIR/$bt_backfill_name#$bt_backfill_label"
+          echo "::notice::Attached $bt_backfill_name to $TAG"

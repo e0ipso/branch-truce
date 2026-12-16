@@ -237,7 +237,9 @@ The macOS build runs on Apple silicon and uses KDE Craft for Qt and KDE
 Frameworks. Craft is pinned in
 [CraftSettings.ini](../packaging/macos/CraftSettings.ini) and
 [craft-packages.txt](../packaging/macos/craft-packages.txt). The `macos` job in
-`.github/workflows/ci.yml` runs the same three scripts:
+`.github/workflows/macos-build.yml` runs the same three scripts. `ci.yml` calls
+that workflow on every run, and `macos-backfill.yml` calls it for a release
+that went out without its image:
 
 ```sh
 packaging/macos/craft.sh --root <dir>
@@ -273,11 +275,44 @@ publish nothing do not get the environment and make an unsigned image.
 | `APPLE_TEAM_ID` | variable | Apple Developer team ID |
 
 Restrict the environment's deployment branches to `main`, and do not store these
-values as repository secrets. Create the `.p12` value with
+values as repository secrets. The callers pass no secrets: the job in
+`macos-build.yml` reads them from its own environment. Create the `.p12` value with
 `base64 -w0 certificate.p12` on Linux or `base64 -i certificate.p12` on macOS.
 `make-dmg.sh` imports the certificate into a temporary keychain and deletes that
 keychain when it exits. For a local signed image, export the same six values
 before you run it.
+
+### Releases without a macOS runner
+
+GitHub sometimes has no free macOS runner. It then cancels the queued `macos`
+job after about 15 minutes, before any step runs, with the annotation "The job
+was not acquired by Runner of type hosted even after multiple attempts". That
+must not hold back the Linux packages, so the `release` job in `ci.yml` goes
+ahead without the macOS image in exactly this case:
+
+1. The release job runs when `test`, `select` and every `kde` leg succeeded,
+   whatever the macOS result. Its "Check the macOS job" step accepts a
+   successful `macos` job. Otherwise it reads the run attempt's jobs from the
+   GitHub API, and
+   [macos-release.js](../packaging/ci/macos-release.js) `deferral` passes only
+   when every macOS job was cancelled with no runner and no steps. A macOS job
+   that ran and failed, timed out or was skipped still fails the release.
+2. semantic-release gets `BRANCH_TRUCE_MACOS_DEFERRED=true`, and
+   [semantic-release.js](../packaging/ci/semantic-release.js) then requires the
+   native packages without the image and its manifest.
+3. The release job dispatches `macos-backfill.yml` with the new tag. The
+   backfill builds the parent of the tagged `chore(release)` commit, which is
+   the revision CI validated, signs and notarizes the image, checks it against
+   its manifest and uploads it with the label from `.releaserc.json`. It leaves
+   a release that already has its image alone.
+4. If that run gets no macOS runner either, the hourly schedule retries the
+   latest release. It waits 30 minutes after publication and stops after a
+   backfill build of that tag fails on a runner. To retry then, or to backfill
+   an older release, run the workflow by hand with the tag:
+
+   ```sh
+   gh workflow run macos-backfill.yml -f tag=v1.12.0
+   ```
 
 On macOS the app uses the Fusion style and Breeze icons. Craft has no
 `org.kde.desktop` style. [breeze-icons.sh](../packaging/macos/breeze-icons.sh)

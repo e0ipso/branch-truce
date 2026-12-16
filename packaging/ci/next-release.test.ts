@@ -14,6 +14,7 @@ import { main, packageable, select, UsageError } from './next-release.js';
 const require = createRequire(import.meta.url);
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const workflow = require('js-yaml').load(readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
+const macosBuild = require('js-yaml').load(readFileSync(join(ROOT, '.github/workflows/macos-build.yml'), 'utf8'));
 const selection = join(ROOT, 'packaging/ci/next-release.js');
 import { run as metadata } from './metadata-command.js';
 
@@ -135,6 +136,9 @@ test('event dependency graphs retain all validation legs, fail closed on analysi
   assert.equal(jobs['kde-release'], undefined);
   assert.deepEqual(jobs.release.needs, ['test', 'select', 'kde', 'macos']);
   assert.equal(jobs.release.concurrency, 'release');
+  assert.equal(jobs.macos.uses, './.github/workflows/macos-build.yml');
+  assert.deepEqual(jobs.macos.with, { version: '${{ needs.select.outputs.version }}',
+    revision: '${{ needs.select.outputs.revision }}', publish: "${{ needs.select.outputs.publish == 'true' }}" });
   const group = workflow.concurrency.group;
   assert.match(group, /github.event_name/);
   assert.match(group, /github.event.pull_request.number/);
@@ -143,6 +147,65 @@ test('event dependency graphs retain all validation legs, fail closed on analysi
   const core = jobs.test.steps.find((step: any) => step.name === 'Core and sanitizer CTest').run;
   assert.match(core, /ctest --test-dir build\/core/);
   assert.match(core, /ctest --test-dir build\/sanitize/);
+});
+
+test('release needs every Linux result and leaves the macOS result to its job check', () => {
+  const release = (results: Record<string, string>, event = 'push', cancelled = false) => Boolean(runInNewContext(
+    expressionForJS(workflow.jobs.release.if), { github: { event_name: event }, cancelled: () => cancelled,
+      needs: Object.fromEntries(['test', 'select', 'kde', 'macos'].map(id => [id,
+        { result: results[id] ?? 'success', outputs: { publish: 'true' } }])) }));
+  assert.equal(release({}), true);
+  for (const macos of ['success', 'cancelled', 'failure']) assert.equal(release({ macos }), true, `macOS ${macos}`);
+  for (const id of ['test', 'select', 'kde']) {
+    for (const result of ['failure', 'cancelled', 'skipped']) assert.equal(release({ [id]: result }), false, `${id} ${result}`);
+  }
+  assert.equal(release({}, 'pull_request'), false);
+  assert.equal(release({}, 'push', true), false, 'a cancelled run releases nothing');
+});
+
+test('the release job defers the macOS image only when no runner took the macOS job', t => {
+  const box = repository(t);
+  const steps = workflow.jobs.release.steps;
+  const check = steps.find((step: any) => step.name === 'Check the macOS job');
+  const releaseStep = steps.find((step: any) => step.name === 'Release');
+  const dispatch = steps.find((step: any) => step.name === 'Start the macOS backfill');
+  assert.equal(releaseStep.env.BRANCH_TRUCE_MACOS_DEFERRED, '${{ steps.macos.outputs.deferred }}');
+  assert.ok(steps.indexOf(check) < steps.indexOf(releaseStep));
+  assert.equal(dispatch.if, "steps.macos.outputs.deferred == 'true' && steps.tag.outputs.tag != ''");
+  assert.match(dispatch.run, /^gh workflow run macos-backfill\.yml --ref main -f tag="\$TAG"$/);
+  assert.equal(workflow.jobs.release.permissions.actions, 'write');
+  // gh answers from a fixture, one API job object per line.
+  const bin = join(box.cwd, 'bin');
+  const temp = join(box.cwd, 'runner-temp');
+  mkdirSync(bin);
+  mkdirSync(temp);
+  writeFileSync(join(bin, 'gh'), '#!/bin/sh\necho "$*" >> "$FIXTURE/gh.log"\ncat "$FIXTURE/jobs.jsonl"\n', { mode: 0o755 });
+  const job = (name: string, fields = {}) => JSON.stringify({ name, conclusion: 'cancelled', runner_name: '', steps: [], ...fields });
+  const runCheck = (result: string, jobs: string[]) => {
+    writeFileSync(join(box.cwd, 'jobs.jsonl'), jobs.join('\n'));
+    const output = join(box.cwd, `output-${result}-${jobs.length}`);
+    rmSync(join(box.cwd, 'gh.log'), { force: true });
+    const outcome = spawnSync('bash', ['-eo', 'pipefail', '-c', check.run], { cwd: ROOT, encoding: 'utf8', env: {
+      PATH: `${bin}:${process.env.PATH}`, FIXTURE: box.cwd, RUNNER_TEMP: temp, GITHUB_OUTPUT: output,
+      GITHUB_RUN_ATTEMPT: '3', GH_REPO: 'owner/repo', RUN_ID: '42', RESULT: result,
+    } });
+    const gh = spawnSync('cat', [join(box.cwd, 'gh.log')], { encoding: 'utf8' }).stdout;
+    return { outcome, gh, output: outcome.status === 0 ? readFileSync(output, 'utf8') : '' };
+  };
+  const success = runCheck('success', []);
+  assert.equal(success.outcome.status, 0, success.outcome.stderr);
+  assert.equal(success.output, 'deferred=false\n');
+  assert.equal(success.gh, '', 'a successful macOS job needs no API call');
+  const missing = runCheck('cancelled', [job('test', { conclusion: 'success', runner_name: 'r1', steps: [{}] }), job('macos / macos')]);
+  assert.equal(missing.outcome.status, 0, missing.outcome.stderr);
+  assert.equal(missing.output, 'deferred=true\n');
+  assert.match(missing.gh, /^api --paginate repos\/owner\/repo\/actions\/runs\/42\/attempts\/3\/jobs --jq \.jobs\[\]$/m);
+  for (const fields of [{ conclusion: 'failure', runner_name: 'GitHub Actions 7', steps: [{}] },
+    { conclusion: 'cancelled', runner_name: 'GitHub Actions 7', steps: [{}] }, { conclusion: 'skipped' }]) {
+    const ran = runCheck('failure', [job('macos / macos', fields)]);
+    assert.notEqual(ran.outcome.status, 0, `released past a macOS job that was ${JSON.stringify(fields)}`);
+  }
+  assert.notEqual(runCheck('cancelled', [job('test')]).outcome.status, 0, 'a run without a macOS job releases nothing');
 });
 
 test('matrix recording copies only the exact native candidate and binds manifest to this run', t => {
@@ -174,8 +237,8 @@ test('matrix recording copies only the exact native candidate and binds manifest
 
 test('macOS recording copies only the image and binds its manifest to this run', t => {
   const box = repository(t);
-  const step = workflow.jobs.macos.steps.find((item: any) => item.name === 'Record the disk image');
-  const upload = workflow.jobs.macos.steps.find((item: any) => item.with?.name === 'kde-release-macos-dmg');
+  const step = macosBuild.jobs.macos.steps.find((item: any) => item.name === 'Record the disk image');
+  const upload = macosBuild.jobs.macos.steps.find((item: any) => item.with?.name === 'kde-release-macos-dmg');
   assert.equal(upload.with.path, '${{ runner.temp }}/macos-release/');
   const version = '1.3.0-rc.1';
   const package_ = `branch-truce-${version}-arm64.dmg`;
