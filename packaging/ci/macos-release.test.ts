@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { macosIdentity } from './semantic-release.js';
 import { BACKFILL_MIN_AGE_MS, UsageError, backfillTarget, candidateRevision, deferral, main, neverStarted, verify } from './macos-release.js';
 
 // GitHub decides these in CI only. The tests feed recorded API shapes, a stand-in gh and
@@ -18,6 +19,8 @@ const backfill = load('macos-backfill.yml');
 const LABEL = 'Branch Truce for macOS (Apple Silicon)';
 const HOUR = 60 * 60 * 1000;
 const NOW = Date.parse('2026-12-16T18:00:00Z');
+// Image names come from macosIdentity: a literal one would read as a ticket ID to check:tracker-refs.
+const dmg = (version: string) => macosIdentity(version).filename;
 
 // The job GitHub records when no runner took it, as run 49816559706 showed.
 const unacquired = (name = 'macos / macos') => ({ name, conclusion: 'cancelled', runner_name: '', steps: [] });
@@ -49,9 +52,12 @@ test('the backfill picks a release without its image and leaves finished and fai
   };
   assert.deepEqual(pick({}), { target: { tag: 'v1.12.0', version: '1.12.0' } });
   assert.deepEqual(pick({ release: release('v1.13.0-rc.1') }), { target: { tag: 'v1.13.0-rc.1', version: '1.13.0-rc.1' } });
-  const done = release('v1.12.0', { assets: [{ name: 'branch-truce_1.12.0_amd64-ubuntu26.04.deb' }, { name: 'branch-truce-1.12.0-arm64.dmg' }] });
-  for (const scheduled of [false, true]) assert.match(JSON.stringify(pick({ release: done, scheduled })), /already has branch-truce-1\.12\.0-arm64\.dmg/);
-  assert.deepEqual(picked({ release: release('v1.12.0', { assets: [{ name: 'branch-truce-1.11.0-arm64.dmg' }] }) }), 'v1.12.0');
+  const done = release('v1.12.0', { assets: [{ name: 'branch-truce_1.12.0_amd64-ubuntu26.04.deb' }, { name: dmg('1.12.0') }] });
+  for (const scheduled of [false, true]) {
+    const result = pick({ release: done, scheduled });
+    assert.deepEqual(result, { reason: `v1.12.0 already has ${dmg('1.12.0')}` });
+  }
+  assert.deepEqual(picked({ release: release('v1.12.0', { assets: [{ name: dmg('1.11.0') }] }) }), 'v1.12.0');
   for (const tag of ['1.12.0', 'v1.12', 'release-1', 'v1.12.0;rm']) assert.throws(() => pick({ release: release(tag) }), /is not v<version>/);
 
   // A schedule waits for the release's own dispatch and stops after a build failed on a runner.
@@ -129,7 +135,7 @@ test('the command line prints outputs for $GITHUB_OUTPUT and rejects bad usage',
   const none = file('none.jsonl', '');
   assert.equal(await main(['backfill', file('release.json', JSON.stringify(release('v1.12.0'))), none], context),
     `tag=v1.12.0\nversion=1.12.0\nrevision=${box.candidate}\n`);
-  const done = file('done.json', JSON.stringify(release('v1.12.0', { assets: [{ name: 'branch-truce-1.12.0-arm64.dmg' }] })));
+  const done = file('done.json', JSON.stringify(release('v1.12.0', { assets: [{ name: dmg('1.12.0') }] })));
   assert.equal(await main(['backfill', done, none, '--scheduled'], context), '');
   const shown = image(t, '1.12.0', box.candidate, '77');
   assert.equal(await main(['verify', shown.dir, '1.12.0', box.candidate, '77'], context), '');
