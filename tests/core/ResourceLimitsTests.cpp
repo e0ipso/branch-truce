@@ -53,11 +53,10 @@ void metadataAdmissionHasIndependentCountAndByteBoundaries()
     const auto file = test_support::choiceFile("left\n", "right\n");
     const auto &sources = *file.snapshots();
     if (!sources.stage2 || !sources.stage3) throw test_support::Failure("fixture sources are absent");
-    const auto bytes = 16
-        * (512 + sources.path.size() + sources.provenance.sessionId.size() + sources.stage2->objectId.size()
-           + sources.stage3->objectId.size());
-    CHECK(choiceTargets(sources, *file.algorithm(), {16, bytes}).size() == 4);
-    for (const auto budget : {MetadataBudget{15, bytes}, MetadataBudget{16, bytes - 1}}) {
+    const auto objectId = std::max(sources.stage2->objectId.size(), sources.stage3->objectId.size());
+    const auto bytes = 4 * (512 + sources.path.size() + sources.provenance.sessionId.size() + objectId);
+    CHECK(choiceTargets(sources, *file.algorithm(), {4, bytes}).size() == 4);
+    for (const auto budget : {MetadataBudget{3, bytes}, MetadataBudget{4, bytes - 1}}) {
         bool refused = false;
         try {
             (void)choiceTargets(sources, *file.algorithm(), budget);
@@ -76,9 +75,23 @@ void metadataAdmissionHasIndependentCountAndByteBoundaries()
 
 void denseCapturesKeepTheirBytesWhenComparisonMetadataIsRefused()
 {
-    const auto left = std::string(8200, '\n');
-    const auto right = test_support::lines(8200);
+    // 8000 one-line sections: even with whole scopes, the four anchors of each
+    // pass the metadata byte budget.
+    constexpr std::size_t sections = 8000;
+    std::string left;
+    std::string right;
+    for (std::size_t section = 0; section < sections; ++section) {
+        const auto same = "same " + std::to_string(section) + "\n";
+        left += same + "left " + std::to_string(section) + "\n";
+        right += same + "right " + std::to_string(section) + "\n";
+    }
     auto file = test_support::choiceFile(left, right);
+    if (!file.snapshots() || !file.snapshots()->stage2 || !file.snapshots()->stage3)
+        throw test_support::Failure("fixture sources are absent");
+    const auto &captured = *file.snapshots();
+    const auto objectId = std::max(captured.stage2->objectId.size(), captured.stage3->objectId.size());
+    const auto entryBytes = 512 + captured.path.size() + captured.provenance.sessionId.size() + objectId;
+    CHECK(sections * 4 * entryBytes > kMaxMetadataBytes);
     CHECK(file.support() == Support::LargeFile && file.markers().count() == 0);
     CHECK(file.loadLargeFile() == Transition::Applied && file.support() == Support::OutsideApp);
     CHECK(file.loadFailure() == LoadFailure{LoadFailureReason::MetadataTooLarge});

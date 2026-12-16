@@ -466,10 +466,16 @@ void markResolvedFollowsGitToTheNextPath(Sandbox &sandbox)
 // unresolved releases Git both before and after the load.
 void heldBackLargeFileOffersLeave(Sandbox &sandbox)
 {
-    // Lines this alike put the comparison over its budget once the file loads.
-    Repository repo({{"large.txt", QByteArray("base\n"), QByteArray(8200, '\n'), QByteArray("x\n").repeated(8200),
-                      QByteArray(8200, '\n')},
-                     chosenByHand("other.txt")});
+    // 8000 one-line sections put the comparison over its metadata budget once
+    // the file loads, even with whole-side choices.
+    QByteArray ours;
+    QByteArray theirs;
+    for (int section = 0; section < 8000; ++section) {
+        const auto same = "same " + QByteArray::number(section) + "\n";
+        ours += same + "left " + QByteArray::number(section) + "\n";
+        theirs += same + "right " + QByteArray::number(section) + "\n";
+    }
+    Repository repo({{"large.txt", QByteArray("base\n"), ours, theirs, ours}, chosenByHand("other.txt")});
     Scene scene(sandbox, repo);
     auto &app = scene.app();
     const auto launchBytes = readFile(repo.path("large.txt"));

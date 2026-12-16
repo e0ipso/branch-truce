@@ -1,4 +1,5 @@
-// Line alignment: Myers' path within its changed-line cap, the banded fallback over it, and both limits.
+// Line alignment: Myers and the banded fallback give the same passages, the fallback over the cap, and unique-line
+// splits.
 #include "TestHarness.h"
 #include "core/Correspondence.h"
 #include "core/ExactLineCorrespondence.h"
@@ -17,77 +18,42 @@
 using namespace branch_truce;
 
 namespace {
-std::vector<Passage> oneAmbiguousPassage(std::string_view source, std::string_view result)
-{
-    return {{{0, source.size()}, {0, result.size()}, PassageKind::Ambiguous}};
-}
-
 void pairsOverTheChangedLineCapFallBackToTheBandedAlignment()
 {
     // 8000 fully different lines against 8000 are 16,000 changed lines, far
-    // over Myers' cap of kMaxAlignmentCells / 16,000. The banded alignment's
-    // 8000 squared cells fit, so it aligns the pair as before.
+    // over Myers' cap of 8192, the square root of kMaxAlignmentCells. The
+    // banded alignment's 8000 squared cells fit, so it aligns the pair as
+    // before.
     const auto source = uniqueLines("source line ", 8000);
     const auto result = uniqueLines("result line ", 8000);
-    CHECK(kMaxAlignmentCells / 16000 < 16000 && 8000UL * 8000UL <= kMaxAlignmentCells);
+    CHECK(8192UL * 8192UL == kMaxAlignmentCells && 8000UL * 8000UL <= kMaxAlignmentCells);
     // No line is shared, so the banded alignment makes both whole texts one
     // Changed passage, as 1.5.2 did.
     CHECK(!detail::myersPassages(source, result));
     CHECK(ExactLineCorrespondence{}.compare(source, result)
           == std::vector<Passage>{{{0, source.size()}, {0, result.size()}, PassageKind::Changed}});
-    CHECK_EQ(ExactLineCorrespondence{}.cost(source, result), 16000UL);
+    CHECK_EQ(ExactLineCorrespondence{}.cost(source, result), 1UL);
 }
 
-void pairsOverBothLimitsAreOneAmbiguousPassage()
+void pairsOverBothLimitsSplitAtUniqueLines()
 {
     // A shared first and last line around 8193 different lines against 8193
     // do not narrow the band. Its cells are still the 8195 squared line
     // pairs, over kMaxAlignmentCells, and the 16,386 changed lines are over
-    // Myers' cap too.
-    const auto source = "first\n" + uniqueLines("unique line ", 8193) + "last\n";
-    const auto result = "first\n" + uniqueLines("other line ", 8193) + "last\n";
+    // Myers' cap too. The first and last lines occur once in each text, so
+    // the fallback keeps them Equal, and the lines between share nothing.
+    const auto middle = uniqueLines("unique line ", 8193);
+    const auto other = uniqueLines("other line ", 8193);
+    const auto source = "first\n" + middle + "last\n";
+    const auto result = "first\n" + other + "last\n";
     CHECK(8195UL * 8195UL > kMaxAlignmentCells);
     CHECK(!detail::myersPassages(source, result));
-    CHECK(ExactLineCorrespondence{}.compare(source, result) == oneAmbiguousPassage(source, result));
-    CHECK_EQ(ExactLineCorrespondence{}.cost(source, result), 8193UL + 8193UL);
-}
-
-void myersAlignsUpToItsChangedLineCap()
-{
-    // 8192 lines against 8192 between a shared "head" and "tail": 2048 lines
-    // only in the source, then 6144 in both, then 2048 only in the result.
-    // The 4096 changed lines are exactly the cap.
-    const auto sourceOnly = uniqueLines("source line ", 2048);
-    const auto common = uniqueLines("common line ", 6144);
-    const auto resultOnly = uniqueLines("result line ", 2048);
-    const auto source = "head\n" + sourceOnly + common + "tail\n";
-    const auto result = "head\n" + common + resultOnly + "tail\n";
-    CHECK_EQ(kMaxAlignmentCells / (8192 + 8192), 4096UL);
-    const auto middle = 5 + sourceOnly.size();
-    const std::vector<Passage> expected{
-        {{0, 5}, {0, 5}, PassageKind::Equal},
-        {{5, middle}, {5, 5}, PassageKind::SourceOnly},
-        {{middle, source.size() - 5}, {5, 5 + common.size()}, PassageKind::Equal},
-        {{source.size() - 5, source.size() - 5}, {5 + common.size(), result.size() - 5}, PassageKind::ResultOnly},
-        {{source.size() - 5, source.size()}, {result.size() - 5, result.size()}, PassageKind::Equal}};
-    const auto atCap = detail::myersPassages(source, result);
-    CHECK(atCap && *atCap == expected);
-    // The banded fallback is over its limit for this pair, so these passages
-    // come from Myers.
-    CHECK(8194UL * 8194UL > kMaxAlignmentCells);
-    CHECK(ExactLineCorrespondence{}.compare(source, result) == expected);
-    // Without the last common line in the result, that line is changed too.
-    // That makes 4097 changed lines, and 8192 against 8191 lines keep the
-    // cap at 4096.
-    // The search above went as deep and then traced both paths, so Myers'
-    // work budget is not what stops this one. The banded fallback's 8194 by
-    // 8193 cells are still over its limit, so the pair is one Ambiguous
-    // passage.
-    const auto shorter = "head\n" + uniqueLines("common line ", 6143) + resultOnly + "tail\n";
-    CHECK_EQ(kMaxAlignmentCells / (8192 + 8191), 4096UL);
-    CHECK(!detail::myersPassages(source, shorter));
-    CHECK(8194UL * 8193UL > kMaxAlignmentCells);
-    CHECK(ExactLineCorrespondence{}.compare(source, shorter) == oneAmbiguousPassage(source, shorter));
+    CHECK(ExactLineCorrespondence{}.compare(source, result)
+          == std::vector<Passage>{
+              {{0, 6}, {0, 6}, PassageKind::Equal},
+              {{6, 6 + middle.size()}, {6, 6 + other.size()}, PassageKind::Changed},
+              {{6 + middle.size(), source.size()}, {6 + other.size(), result.size()}, PassageKind::Equal}});
+    CHECK_EQ(ExactLineCorrespondence{}.cost(source, result), 1UL);
 }
 
 // The passages of Myers' path for a pair within its cap, after checking that
@@ -158,8 +124,7 @@ int main()
     test_support::Suite suite("LineAlignmentTests");
     suite.run("pairs over the changed-line cap fall back to the banded alignment",
               pairsOverTheChangedLineCapFallBackToTheBandedAlignment);
-    suite.run("pairs over both limits are one ambiguous passage", pairsOverBothLimitsAreOneAmbiguousPassage);
-    suite.run("myers aligns up to its changed-line cap", myersAlignsUpToItsChangedLineCap);
+    suite.run("pairs over both limits split at unique lines", pairsOverBothLimitsSplitAtUniqueLines);
     suite.run("myers and the banded alignment give the same passages", myersAndTheBandedAlignmentGiveTheSamePassages);
     return suite.report();
 }

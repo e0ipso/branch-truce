@@ -22,16 +22,24 @@ inline constexpr std::size_t kMaxRecoveryPayloadBytes = 8388608;
 // projects that change it with conflict-marker-size use a few dozen.
 inline constexpr std::size_t kMaxConflictMarkerSize = 1024;
 // Work one line alignment may spend. Myers runs first and may change at most
-// kMaxAlignmentCells / (N' + M') lines, where N' and M' are the line counts
-// between the lines the texts share at their start and end. It also stops
-// after twice this many work units. A pair over either limit falls back to the
+// sqrt(kMaxAlignmentCells) = 8192 lines, the source and result lines an
+// optimal alignment skips, at any text length (for a whole pair also
+// kMaxAlignmentCells over its changed lines). It also stops after twice
+// this many work units. A pair over either limit falls back to the
 // banded Hirschberg, which runs when its band cost is at most this many line
-// pairs. A pair neither path can align is one Ambiguous passage: its anchors
-// stay unmapped and only direct editing applies there. Any pair up to 8192
+// pairs. A pair neither path can align splits at lines unique to both texts,
+// refined around its changes when at most 8192 lines stay unpaired, and only
+// a part that still cannot align is Ambiguous: its anchors stay
+// unmapped and only direct editing applies there. Any pair up to 8192
 // lines against 8192, twice the representative size in each text, fits.
-// Longer texts, up to kMaxIndexedLines, fit when few lines differ.
+// Longer texts, up to kMaxIndexedLines, fit when at most 8192 lines differ.
 inline constexpr std::size_t kMaxAlignmentCells = 67108864;
-inline constexpr std::size_t kMaxIndexedLines = 65536;
+// Lines a result or source may have: a result at the recovery payload limit
+// whose lines average 32 bytes. Generated files such as lockfiles average 35
+// to 45 bytes a line, and a conflict block Git writes over a whole file
+// repeats its lines in each region, so their results reach the byte limit
+// before this one.
+inline constexpr std::size_t kMaxIndexedLines = kMaxRecoveryPayloadBytes / 32;
 // Derived choices, anchors and decision identifiers have their own admission
 // budget. Bytes are a conservative estimate, not a process-memory quota.
 inline constexpr std::size_t kMaxMetadataEntries = 65536;

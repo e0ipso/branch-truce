@@ -35,8 +35,11 @@ struct Passage {
 //   ResourceLimits.h. CorrespondenceMap and FileSession check both first.
 // - The passages partition both texts completely and in order: each starts
 //   where the previous one ended, and the last ends at each text's end.
-// - An Equal passage covers identical bytes on both sides. Where alignments
-//   that are equally good disagree, the passage is Ambiguous, never a guess.
+// - An Equal passage covers identical bytes on both sides. Exact alignment
+//   marks ties where equally good alignments disagree as Ambiguous, never a
+//   guess; when a pair exceeds exact alignment limits and splits at lines
+//   unique to both texts, split Equal passages pair only unique lines shared
+//   by every longest common order of those unique lines.
 // - compare is deterministic, keeps no state between calls and may run on
 //   several threads at once.
 // - It fails only by throwing std::bad_alloc.
@@ -164,6 +167,12 @@ public:
     // same lines, and an empty region lies between the dropped text around it.
     // Throws as settle() does.
     void place(SourceSide side, const std::vector<ByteRange> &dropped, const std::set<std::string> &ids);
+    // Maps the anchor `id` to `result`, a range of the result that holds the
+    // anchor's source text unchanged, such as part of a launch block region
+    // that Git copied verbatim from the anchor's side. No alignment is needed,
+    // so repeated text cannot leave it ambiguous. False, changing nothing, for
+    // an unknown ID or a range whose text differs from the anchor's source.
+    bool pin(const std::string &id, ByteRange result);
     // Where each of `ranges`, result text outside `dropped`, came from in the
     // source of `side`. The source is compared with the result without
     // `dropped`, as settle() does. A range gets a source range only where

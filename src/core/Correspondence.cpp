@@ -465,6 +465,20 @@ void CorrespondenceMap::place(SourceSide side, const std::vector<ByteRange> &dro
     settleAnchors(side, dropped, false, &ids);
 }
 
+bool CorrespondenceMap::pin(const std::string &id, ByteRange result)
+{
+    const auto found = anchors_.find(id);
+    if (found == anchors_.end()) return false;
+    auto &anchor = found->second;
+    const auto *captured = source(anchor.source.side);
+    if (!captured || !validByteRange(text_, result) || slice(text_, result) != slice(*captured, anchor.source.range))
+        return false;
+    anchor.state = AnchorState::Mapped;
+    anchor.result = result;
+    anchor.manualOverlap = false;
+    return true;
+}
+
 void CorrespondenceMap::settleAnchors(SourceSide side, const std::vector<ByteRange> &dropped, bool exact,
                                       const std::set<std::string> *ids)
 {

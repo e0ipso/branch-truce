@@ -149,18 +149,20 @@ void aLongUniqueTextAlignsAsOneEqualPassage()
               {{source.size(), source.size()}, {14 + source.size(), result.size()}, PassageKind::ResultOnly}});
 }
 
-void textsOverTheCellBudgetAreOneAmbiguousPassage()
+void textsOverTheCellBudgetThatShareNoLineAreOneChangedPassage()
 {
     // No line of 8193 against 8193 is shared, so every line is changed: far
     // over the changed-line cap, and the banded fallback's 8193 squared cells
-    // are just over kMaxAlignmentCells. cost() only estimates admission: the
-    // changed lines times the difference of their counts, at least one.
+    // are just over kMaxAlignmentCells. Every alignment matches nothing, so
+    // the fallback that splits at unique lines finds the pair one Changed
+    // passage. cost() only estimates admission: a quarter of the squared
+    // difference of the changed-line counts, at least one.
     const auto source = uniqueLines("unique line ", 8193);
     const auto result = uniqueLines("other line ", 8193);
     CHECK(8193UL * 8193UL > kMaxAlignmentCells && 8192UL * 8192UL <= kMaxAlignmentCells);
-    CHECK_EQ(ExactLineCorrespondence{}.cost(source, result), 8193UL + 8193UL);
+    CHECK_EQ(ExactLineCorrespondence{}.cost(source, result), 1UL);
     CHECK(ExactLineCorrespondence{}.compare(source, result)
-          == std::vector<Passage>{{{0, source.size()}, {0, result.size()}, PassageKind::Ambiguous}});
+          == std::vector<Passage>{{{0, source.size()}, {0, result.size()}, PassageKind::Changed}});
     // Identical texts need no alignment, whatever their size.
     CHECK(ExactLineCorrespondence{}.cost(source, source) == 0);
     CHECK(ExactLineCorrespondence{}.compare(source, source)
@@ -218,9 +220,10 @@ void farApartChangesInALongTextAlignAroundEachChange()
                     {{head.size() + 7, second}, {head.size() + 15, second + 8}, PassageKind::Equal},
                     {{second, second + 11}, {second + 8, second + 27}, PassageKind::Changed},
                     {{second + 11, source.size()}, {second + 27, result.size()}, PassageKind::Equal}});
-    // Version 3 made this pair one Ambiguous passage, so the passages a
-    // journal recorded can differ and the name changes.
-    CHECK_EQ(ExactLineCorrespondence{}.identity(), std::string_view{"exact-line/5"});
+    // Version 3 made this pair one Ambiguous passage, and version 6 aligns
+    // pairs with more changed lines than version 5, so the passages a journal
+    // recorded can differ and the name changes.
+    CHECK_EQ(ExactLineCorrespondence{}.identity(), std::string_view{"exact-line/6"});
 }
 
 // Line pairs every optimal alignment of `source` and `result` matches, found
@@ -524,7 +527,8 @@ int main()
               partitionsAreDeterministicForEachKindOfPassage);
     suite.run("a long unique text aligns as one equal passage between inserted lines",
               aLongUniqueTextAlignsAsOneEqualPassage);
-    suite.run("texts over the cell budget are one ambiguous passage", textsOverTheCellBudgetAreOneAmbiguousPassage);
+    suite.run("texts over the cell budget that share no line are one changed passage",
+              textsOverTheCellBudgetThatShareNoLineAreOneChangedPassage);
     suite.run("shared edges align long texts with few changes", sharedEdgesAlignLongTextsWithFewChanges);
     suite.run("far apart changes in a long text align around each change",
               farApartChangesInALongTextAlignAroundEachChange);
