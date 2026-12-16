@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -13,8 +13,10 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = join(ROOT, 'packaging/macos/make-dmg.sh');
-const workflow = createRequire(import.meta.url)('js-yaml').load(readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8'));
-const macos = workflow.jobs.macos;
+const WORKFLOWS = join(ROOT, '.github/workflows');
+const load = (name: string) => createRequire(import.meta.url)('js-yaml').load(readFileSync(join(WORKFLOWS, name), 'utf8'));
+const workflows: Record<string, any> = Object.fromEntries(readdirSync(WORKFLOWS).map(name => [name, load(name)]));
+const macos = workflows['macos-build.yml'].jobs.macos;
 const dmgStep = macos.steps.find((step: any) => step.name === 'Make and check the disk image');
 
 const SECRETS = {
@@ -62,12 +64,18 @@ function fixture(t: { after: (fn: () => void) => void }) {
 const SIGN = 'source "$1"; sign_and_notarize "$2/Branch Truce.app" "$2/out.dmg"';
 
 test('the macOS job gets the signing environment only when it publishes, and maps every Apple value', () => {
-  assert.equal(macos.environment, "${{ needs.select.outputs.publish == 'true' && 'macos-signing' || '' }}");
-  for (const [id, job] of Object.entries<any>(workflow.jobs)) {
-    if (id === 'macos') continue;
-    assert.equal(job.environment, undefined, `${id} has no environment`);
-    assert.doesNotMatch(JSON.stringify(job), /(secrets|vars)\.APPLE_/, `${id} reads no Apple value`);
+  assert.equal(macos.environment, "${{ inputs.publish && 'macos-signing' || '' }}");
+  for (const [file, workflow] of Object.entries(workflows)) {
+    for (const [id, job] of Object.entries<any>(workflow.jobs)) {
+      if (job === macos) continue;
+      assert.equal(job.environment, undefined, `${file} ${id} has no environment`);
+      assert.equal(job.secrets, undefined, `${file} ${id} passes no secrets; the called job reads its environment's`);
+      assert.doesNotMatch(JSON.stringify(job), /(secrets|vars)\.APPLE_/, `${file} ${id} reads no Apple value`);
+    }
   }
+  // CI signs only what it publishes; the backfill builds only release images.
+  assert.equal(workflows['ci.yml'].jobs.macos.with.publish, "${{ needs.select.outputs.publish == 'true' }}");
+  assert.equal(workflows['macos-backfill.yml'].jobs.build.with.publish, true);
   const others = macos.steps.filter((step: any) => step !== dmgStep);
   assert.doesNotMatch(JSON.stringify(others), /(secrets|vars)\.APPLE_/, 'only the image step reads Apple values');
   const apple = Object.keys(dmgStep.env).filter((name) => name.startsWith('APPLE_'));
@@ -75,7 +83,7 @@ test('the macOS job gets the signing environment only when it publishes, and map
   for (const name of apple) {
     assert.equal(dmgStep.env[name], `\${{ ${PUBLIC_VALUES.includes(name) ? 'vars' : 'secrets'}.${name} }}`);
   }
-  assert.equal(dmgStep.env.PUBLISH, '${{ needs.select.outputs.publish }}');
+  assert.equal(dmgStep.env.PUBLISH, '${{ inputs.publish }}');
   assert.doesNotMatch(dmgStep.run, /\$\{\{/);
 });
 
