@@ -389,11 +389,18 @@ void leavingAnUnassignedLargeFileTellsOnlyItsLauncher()
 
 void aLargeFileThatLoadsHeldBackKeepsGitWaiting()
 {
-    // Its comparison metadata is over budget, so the load holds it outside the app.
+    // 8000 one-line sections put its comparison metadata over budget, even
+    // with whole-side choices, so the load holds it outside the app.
     const QByteArray path = "dense.txt";
     const auto id = path.toHex().toStdString();
-    Session owner(5000,
-                  {conflictAt(path, test_support::choiceFile(std::string(8200, '\n'), test_support::lines(8200)))});
+    std::string left;
+    std::string right;
+    for (std::size_t section = 0; section < 8000; ++section) {
+        const auto same = "same " + std::to_string(section) + "\n";
+        left += same + "left " + std::to_string(section) + "\n";
+        right += same + "right " + std::to_string(section) + "\n";
+    }
+    Session owner(5000, {conflictAt(path, test_support::choiceFile(left, right))});
     CHECK(owner.store.file(id)->support() == Support::LargeFile);
     Peer peer(owner, owner.attach(path));
     CHECK(std::holds_alternative<AttachedMessage>(peer.next()));

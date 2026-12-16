@@ -98,13 +98,28 @@ void placeLaunchAnchors(CorrespondenceMap &mapping, const MarkerScan &scan, cons
 // result in which every block keeps only that region, as settleLaunchAnchors
 // does. A region gets a range only where that comparison maps all of it to
 // unchanged source text, and an empty region only where it has one source
-// position. The view leaves out orphan marker lines, as settleLaunchAnchors
-// does. Repeated text, a region that differs from its source, a block that
-// holds an orphan marker line and the earlier version give no range. `scan`
+// position. A nonempty region that comparison cannot place, such as repeated
+// text, still gets the one place where its text occurs in the source on line
+// boundaries between the ranges of the blocks around it. The view leaves out
+// orphan marker lines, as settleLaunchAnchors does. A region that differs from
+// its source, a block that holds an orphan marker line and the earlier version
+// give no range. `scan`
 // is resultMarkers() of mapping.text(), the launch result. Throws only
 // std::bad_alloc.
 [[nodiscard]] std::vector<std::optional<ByteRange>> launchRegionSources(const CorrespondenceMap &mapping,
                                                                         const MarkerScan &scan, SourceSide side);
+
+// One launch block region of a side: where it is in the launch result,
+// without a line ending Git added, and the source range Git copied it from.
+// The two hold the same text.
+struct RegionSource {
+    ByteRange region;
+    ByteRange source;
+};
+
+// launchRegionSources() with the region each source range was found for.
+[[nodiscard]] std::vector<std::optional<RegionSource>> launchRegions(const CorrespondenceMap &mapping,
+                                                                     const MarkerScan &scan, SourceSide side);
 
 // Ties the blocks of one file's results to its choice sections and plans the
 // edits that resolve them. It holds references, so it lives only as long as a
@@ -127,11 +142,11 @@ public:
     // its contributions are decided and each of its sections has one
     // accepted: the marker lines, base text and ignored text to delete, each
     // with the anchor that keeps its empty range, last range first. Text both
-    // sides share around several sections stays once. Deleting keeps the left
-    // text before the right text, so a block whose kept text it cannot put in
-    // section order, or whose section a combination ordered right first, is
-    // rebuilt from that text and one copy of the shared lines instead. A
-    // section whose ignored text holds other work keeps all.
+    // sides share around a section stays once. Placed blocks with several
+    // sections (or many ignored line cuts) are rebuilt in one edit from their
+    // kept text and one copy of the shared lines, in section order and
+    // respecting right-first combinations. A section whose ignored text holds
+    // other work keeps all.
     // `sections` are the marker sections of draft.text: sections() of it, or
     // the sections of the text before a command with their blocks moved by
     // the command's edits. The caller lists them once.

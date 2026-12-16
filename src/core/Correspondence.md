@@ -74,8 +74,12 @@ mirrors it. They are the paths the banded Hirschberg traces:
   shared edges, because optimal paths can slide into the shared lines. D itself
   is the same for the whole texts and for their changed lines.
 
-Myers is capped at D <= `kMaxAlignmentCells / (N' + M')`, where N' and M' are
-the line counts between the shared start and end lines. It also stops after
+Myers is capped at D <= sqrt(`kMaxAlignmentCells`) = 8192, whatever the line
+counts. The searches extend about D * D diagonals, so the cap does not shrink
+as the texts grow: a 24,000-line lock file whose upgrade changes 6000 lines
+aligns in a few hundred milliseconds. For a whole pair the cap is also
+`kMaxAlignmentCells / (N' + M')`; a pair over it goes to the band and then the
+refined split below. It also stops after
 2 * `kMaxAlignmentCells` work units, one for each diagonal step and each line
 comparison, so long repetitive shared edges cannot run it for long. A pair over
 either limit falls back to the banded Hirschberg. The lines both texts share at
@@ -111,13 +115,44 @@ confirms it, because alignment time can grow with the product of line counts.
 Before allocating tokens or line records, `ExactLineCorrespondence` counts both
 texts and their shared edges. `cost()` is 0 for identical texts and
 `SIZE_MAX` when either text has more than `kMaxIndexedLines` lines. Otherwise it
-is `min(old alignmentCost, (N' + M') * max(|N' - M'|, 1))`: the smaller of the
-banded Hirschberg cost and a lower bound on Myers' work. It is an admission
+is `min(old alignmentCost, max(max(|N' - M'|, 1)^2 / 4, 1))`, where N' and M'
+are the line counts between the shared start and end lines: the smaller of the
+banded Hirschberg cost and a lower bound on the diagonals Myers' searches for D
+extend, and at most 32 times the lines of both texts, the bound on the
+unique-line split described below. Within the index limit that is at most
+16,777,216, so a map never refuses a source for its estimate alone. It is an admission
 estimate that takes time linear in the texts. It is never above the old band
 cost, and `compare` limits its own work as described above. More than
-`kMaxIndexedLines` lines in either text, or a pair that neither Myers nor the
-fallback can align within its limit, yields one `Ambiguous` passage. Identical
-texts need no workspace. A map charges each source's `cost()` to one cell
+`kMaxIndexedLines` lines in either text yields one `Ambiguous` passage.
+
+A pair that neither Myers nor the banded fallback can align within its limit
+is not given up as a whole. It splits as patience diff splits: the lines that
+occur exactly once in each text, keeping only the matches shared by every
+longest run in the same order on both sides, are
+`Equal`, and each part between them splits again by the lines unique within
+it. A part of at most 2048 lines in both texts together aligns exactly. A part
+that shares no line is one `Changed` passage, which every alignment agrees on.
+A longer part with no unique line aligns exactly if Myers or the band can, and
+is otherwise `Ambiguous`, alone. The unique-line passes may visit 32 times the
+lines of both texts. The parts share the limits one exact alignment of the
+whole pair has: 2 * `kMaxAlignmentCells` units of Myers' work, and band cost
+of at most `kMaxAlignmentCells`, each band charged its `alignmentCost` before
+it runs. A part left over once both are spent is
+`Ambiguous`. Equal lines from this split pair lines unique to both texts in
+every longest increasing order, not necessarily one every optimal alignment of
+the full texts shares, which is the price of not making a whole long file
+`Ambiguous` when many of its lines change.
+
+A split that leaves at most 8192 lines unpaired is refined: each cluster of
+non-`Equal` passages aligns again exactly between 8 `Equal` lines, with its own
+Myers and band limits. The split pins a moved block's unique lines, which can
+leave the larger unmoved text it passed changed; the window holds both, and the
+context that settles ties. On 98 pairs (lockfile sweep, crafted, moved, tied,
+repeated) this equals the fixed-cap whole-pair search in three quarters of the
+time. A block moved past the context, or a split with more than 8192 unpaired
+lines that the whole-pair search could still align, can differ.
+
+Identical texts need no workspace. A map charges each source's `cost()` to one cell
 budget shared across its sources; a whole-buffer recomputation also charges its
 old-to-new comparison to it.
 
@@ -131,32 +166,74 @@ four times as many cells. Without a band, each pass updates about
 2 * N * M cells over all its levels. This is the same as in version 3. So one
 compare can do up to about 6 * `kMaxAlignmentCells` units of work. No combined
 limit is enforced, because a lower limit would make some pairs that version 3
-aligns into one `Ambiguous` passage. A map with three sources, or a
-recomputation, can run that many compares.
+aligns into one `Ambiguous` passage. A unique-line split can add as much again,
+because its parts share the same two limits, plus its linear passes, and its
+refinement as much again.
+A map with
+three sources, or a recomputation, can run that many compares.
 
-The algorithm identity is `exact-line/5`. Version 5 also takes choice IDs from
-the conflict marker blocks of the launch result, so a journal from version 4
-can name choices that version 5 does not make. Version 3 used the banded
+The algorithm identity is `exact-line/6`. Version 6 caps Myers at a fixed D
+(scaled for a whole pair, with the split refined), and splits a pair that no
+exact path can align at its unique lines, so long pairs with many changed lines
+that version 5 made one `Ambiguous` passage now align. A launch also takes a
+marker block's sections from the block's own regions. Their choice IDs
+differ. Version 5 also takes choice IDs from the conflict marker blocks of
+the launch result, so a journal from version 4 can name choices that version 5
+does not make. Version 3 used the banded
 Hirschberg alone, so a pair over its cost was one `Ambiguous` passage. Version 4
 added Myers, so some of those pairs now align. Version 2 returned one
 `Ambiguous` passage for every pair over the product limit. Journals that name
-`exact-line/4`, `exact-line/3` or an earlier version are refused rather than
-replayed with different choices.
+`exact-line/5`, `exact-line/4`, `exact-line/3` or an earlier version are
+refused rather than replayed with different choices.
+
+Git already decided which text conflicts, so a launch result with complete
+marker blocks takes its choices from them. For each block, `launchRegions`
+finds the source range Git copied each region from: where the side's
+comparison with the result places all of it, or else the one place its text
+occurs in that side on line boundaries between the ranges of the blocks around
+it. `blockSectionChoices` compares only each proved block's two regions' source
+text, so a block splits into a section for each passage where they differ, and
+costs its own lines, whatever Git merged around it. A block places an empty
+scope only strictly inside its region, so a section whose scope would be empty
+at the edge of a nonempty region, such as lines only one side has at the start
+of a block, joins the next section inward with the lines both share between
+them. A region holds its source text verbatim, so `CorrespondenceMap::pin` maps
+every anchor by its offset in the region, with no alignment that repeated text
+could leave ambiguous. If any block lacks a unique source range or has two
+empty regions, the proved blocks stay pinned and fallback candidates are
+filtered before metadata admission to drop passages clashing with proved blocks
+or mapped cleanly outside all conflict blocks. When the scan has no complete
+block or is unsettled, or if a proved block fails to tie its own sections,
+nothing stays bound and the launch uses the markerless candidate path below.
 
 Metadata has independent limits of 65536 entries and a conservative 16 MiB byte
-estimate. Choice construction preflights each differing passage's line picks
-and sections, reserving four entries per pick or section and 512 bytes plus
-capture identity lengths per entry for choices, indexes, decision identifiers
-and anchors. It reserves every candidate section, including those Git merged.
-A launch binds every candidate to find the sections Git left in conflict, then
-unbinds the anchors no choice needs, so a section Git merged keeps no anchor,
-choice or decision. A section derived from a marker block binds only the anchors
+estimate. Without block sections, a launch first makes only the two section
+scopes of each differing passage of the whole sides, one entry each at 512
+bytes plus path, session ID and the longer side object ID, and binds them to
+find the sections Git left in conflict. An empty scope also binds its one
+decision. Either way only the conflict sections get line picks: choice
+construction preflights each one's anchors (section scopes, line picks or whole
+scope decisions), reserving one entry per anchor at that conservative per-anchor
+byte estimate across choices, indexes, decision identifiers and anchors. A lock
+file whose upgrade Git merged in thousands of places therefore needs line
+metadata only for its conflicts. When the line picks of all conflict sections
+still do not fit, the sections with the most lines get whole scopes instead,
+largest first, until the rest fit: each side of such a section has one decision
+for all of its lines, anchored at the scope itself as an empty scope's is, and
+no line picks. When even whole scopes do not fit, the blocks with the most
+sections, most first, become one section of their whole regions. A block that
+Git wrote over a whole file therefore costs four anchors, not one per line.
+Only a file whose blocks do not fit even then opens as `OutsideApp`.
+Settling runs per anchor, so the line picks bound after the first settle
+settle as they would have with the section scopes. The launch unbinds the
+anchors no choice needs, so a section Git merged keeps no anchor, choice or
+decision. A section derived from a marker block binds only the anchors
 that no candidate bound with the same ID, and a candidate it supersedes is
 unbound with its decisions. Anchor binding separately charges its actual identity
 lengths before copying them, and unbinding gives them back. Initial and replacement decision maps are bounded by
 entry count and aggregate identifier bytes before copying; initialization
 reserves the generated IDs before copying the initial map. Line indexes and
-supported edited results are capped at 65536 lines, independently of the text
+supported edited results are capped at 262144 lines, independently of the text
 byte envelope. The 4000-line confirmation cannot waive these limits.
 
 If comparison metadata cannot be admitted, the file opens as `OutsideApp`

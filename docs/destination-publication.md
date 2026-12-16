@@ -10,7 +10,7 @@ The root must be an absolute canonical path that round-trips through Qt's filesy
 
 Starting at `/`, capture opens every directory component with `openat`, `O_DIRECTORY` and `O_NOFOLLOW`. It opens only an existing regular destination, without following its final symlink. Descriptors pin all captured inodes. Reopening the chain and comparing device/inode, owner/group and permission bits detects root, ancestor and parent replacement. Directory timestamps are intentionally excluded because temporary publication entries change them. File checks compare identity, size, owner/group, permissions, link count, nanosecond modification/change times and exact bytes, with metadata checks around every read. Expected launch metadata is checked
 before buffer allocation. Reads use bounded chunks, retry interrupted syscalls,
-probe for unexpected growth and refuse originals larger than 16908291 bytes.
+probe for unexpected growth and refuse originals larger than 17301507 bytes.
 That raw ceiling permits the editable canonical envelope expanded to UTF-16,
 CRLF and a BOM. Deferred large files capture this same guarded baseline on the
 load worker before explicit loading, so loading cannot silently accept an outside edit.

@@ -39,15 +39,20 @@ int startup_routes::openEditAndCrash(const QString &root)
 }
 
 namespace {
-// The default alignment under the identity version 4 wrote into journals. Its choice IDs come only
-// from passages, so the current version refuses its journals.
-class VersionFourCorrespondence final : public CorrespondenceAlgorithm {
+// The default alignment under a historical identity written into older
+// journals. Choice IDs changed between versions, so the current version
+// refuses journals from earlier identities.
+class HistoricalCorrespondence final : public CorrespondenceAlgorithm {
 public:
+    explicit HistoricalCorrespondence(std::string_view identity) : identity_(identity) {}
     [[nodiscard]] std::vector<Passage> compare(std::string_view source, std::string_view result) const override
     {
         return ExactLineCorrespondence{}.compare(source, result);
     }
-    [[nodiscard]] std::string_view identity() const noexcept override { return "exact-line/4"; }
+    [[nodiscard]] std::string_view identity() const noexcept override { return identity_; }
+
+private:
+    std::string_view identity_;
 };
 
 void addRecoveryRestartCases(test_support::Suite &suite)
@@ -157,7 +162,7 @@ void addRecoveryRestartCases(test_support::Suite &suite)
     });
     for (const auto &condition :
          {QString("stale"), QString("corrupt"), QString("missing-payload"), QString("corrupt-payload"),
-          QString("schema"), QString("locked"), QString("version-4-alignment")}) {
+          QString("schema"), QString("locked"), QString("version-4-alignment"), QString("version-5-alignment")}) {
         suite.run(
             "unadopted " + condition.toStdString() + " store keeps diagnostics and every live file editable", [=] {
                 Repository repo;
@@ -168,7 +173,9 @@ void addRecoveryRestartCases(test_support::Suite &suite)
                 {
                     auto config = test_support::windowConfig();
                     if (condition == "version-4-alignment")
-                        config.correspondence = std::make_shared<const VersionFourCorrespondence>();
+                        config.correspondence = std::make_shared<const HistoricalCorrespondence>("exact-line/4");
+                    else if (condition == "version-5-alignment")
+                        config.correspondence = std::make_shared<const HistoricalCorrespondence>("exact-line/5");
                     Application controller{config};
                     openController(controller, repo);
                     const auto &selected = openedFile(controller);
@@ -194,7 +201,7 @@ void addRecoveryRestartCases(test_support::Suite &suite)
                     test_support::rewriteLastRecoveryState(abandoned,
                                                            [](QJsonObject &state) { state.insert("schema", 99); });
                     diagnostic = "schema";
-                } else if (condition == "version-4-alignment") {
+                } else if (condition == "version-4-alignment" || condition == "version-5-alignment") {
                     diagnostic = "another correspondence algorithm";
                 } else if (condition == "corrupt") {
                     QFile journal(abandoned + "/journal");

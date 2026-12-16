@@ -69,14 +69,14 @@ std::size_t sourceLines(const FileSnapshots &snapshots, std::string_view result)
     return lines;
 }
 
-// The anchors a choice target needs: its own scope and, for an empty deletion
-// scope, one more for each decision. Empty deletions have a section control
-// and one decision, without pretending that deleting several lines is a line
-// pick.
+// The anchors a choice target needs: its own scope and, when its decisions
+// have no line picks, one more for each decision at the scope's range. Empty
+// deletions and the whole scopes of sections too large for line picks have a
+// section control and one decision, without pretending that it is a line pick.
 std::vector<SourceAnchor> targetAnchors(const ChoiceTarget &target)
 {
     std::vector<SourceAnchor> anchors{target.source};
-    if (target.source.range.begin != target.source.range.end) return anchors;
+    if (!scopeDecisions(target)) return anchors;
     for (const auto &id : target.decisions) {
         auto source = target.source;
         source.contributionId = id;
@@ -489,6 +489,311 @@ std::vector<ChoiceTarget> withBlockSections(std::vector<ChoiceTarget> conflicts,
     return conflicts;
 }
 
+// The choices of a launch and its marker scan. Conflicts follow the launch
+// blocks, so they are known before any decision exists and never follow later
+// result text.
+struct LaunchChoices {
+    std::vector<ChoiceTarget> conflicts;
+    LaunchScan launched;
+};
+
+enum class PassagePlace { Uncertain, InBlock, OutsideEmpty, OutsideNonEmpty };
+
+// Fast conservative classification of `range` in `passages` against `blocks`,
+// without allocating anchors or IDs. Returns OutsideNonEmpty or OutsideEmpty
+// only when no overlapping passage is Ambiguous and the mapped result envelope
+// does not touch any block.
+PassagePlace passagePlacement(const std::vector<Passage> &passages, ByteRange range,
+                              const std::vector<MarkerRange> &blocks)
+{
+    const bool empty = range.begin == range.end;
+    auto it = std::lower_bound(passages.begin(), passages.end(), range.begin,
+                               [](const Passage &p, std::size_t at) { return p.source.end < at; });
+    std::optional<std::size_t> minResult;
+    std::optional<std::size_t> maxResult;
+    const auto record = [&](std::size_t pos) {
+        minResult = minResult ? std::min(*minResult, pos) : pos;
+        maxResult = maxResult ? std::max(*maxResult, pos) : pos;
+    };
+    const auto recordEndpoint = [&](const Passage &p, std::size_t offset) {
+        if (offset < p.source.begin || offset > p.source.end) return;
+        if (p.kind == PassageKind::Equal) {
+            record(p.result.begin + offset - p.source.begin);
+            return;
+        }
+        if (offset == p.source.begin) record(p.result.begin);
+        if (offset == p.source.end) record(p.result.end);
+        if (p.source.begin < offset && offset < p.source.end) {
+            record(p.result.begin);
+            record(p.result.end);
+        }
+    };
+    for (; it != passages.end() && it->source.begin <= range.end; ++it) {
+        const auto s = it->source;
+        const bool overlap =
+            empty ? s.begin < range.begin && range.begin < s.end : s.begin < range.end && range.begin < s.end;
+        const bool interiorInsertion = s.begin == s.end && range.begin < s.begin && s.begin < range.end;
+        if ((overlap || interiorInsertion) && it->kind == PassageKind::Ambiguous) return PassagePlace::Uncertain;
+        recordEndpoint(*it, range.begin);
+        recordEndpoint(*it, range.end);
+    }
+    if (!minResult || !maxResult) return PassagePlace::Uncertain;
+    const ByteRange mapped{*minResult, *maxResult};
+    auto block = std::lower_bound(blocks.begin(), blocks.end(), mapped.begin,
+                                  [](const MarkerRange &b, std::size_t at) { return b.end.bytes.end < at; });
+    for (; block != blocks.end() && block->begin.bytes.begin <= mapped.end; ++block) {
+        const ByteRange extent{block->begin.bytes.begin, block->end.bytes.end};
+        const bool touches = mapped.begin != mapped.end
+            ? overlaps(mapped, extent)
+            : block->begin.bytes.end <= mapped.begin && mapped.end <= block->end.bytes.begin;
+        if (touches) return PassagePlace::InBlock;
+    }
+    return mapped.begin != mapped.end ? PassagePlace::OutsideNonEmpty : PassagePlace::OutsideEmpty;
+}
+
+bool changedInPassages(const std::vector<Passage> &passages, ByteRange range)
+{
+    auto it = std::lower_bound(passages.begin(), passages.end(), range.begin,
+                               [](const Passage &p, std::size_t at) { return p.result.end < at; });
+    for (; it != passages.end() && it->result.begin <= range.end; ++it) {
+        if (it->kind == PassageKind::Equal) continue;
+        const auto r = it->result;
+        const bool competes = r.begin == r.end
+            ? range.begin <= r.begin && r.begin <= range.end
+            : (range.begin == range.end ? r.begin <= range.begin && range.begin <= r.end
+                                        : r == range || overlaps(r, range));
+        if (competes) return true;
+    }
+    return false;
+}
+
+using LaunchRegions = std::array<std::vector<std::optional<RegionSource>>, 2>;
+
+// The blocks whose regions have source ranges on both sides, not both empty,
+// with their indices in the scan. `complete` is false when a block is left out.
+struct ProvedBlocks {
+    std::vector<std::size_t> indices;
+    std::vector<BlockRegions> regions;
+    bool complete = true;
+};
+
+ProvedBlocks provedBlocks(const LaunchRegions &regions, std::size_t blockCount)
+{
+    ProvedBlocks proved;
+    proved.indices.reserve(blockCount);
+    proved.regions.reserve(blockCount);
+    for (std::size_t block = 0; block < blockCount; ++block) {
+        const auto &ours = regions[0][block];
+        const auto &theirs = regions[1][block];
+        if (!ours || !theirs
+            || (ours->source.begin == ours->source.end && theirs->source.begin == theirs->source.end)) {
+            proved.complete = false;
+            continue;
+        }
+        proved.indices.push_back(block);
+        proved.regions.push_back({ours->source, theirs->source});
+    }
+    return proved;
+}
+
+// Keeps the fallback candidates that may target an unproved block: none that
+// clashes with a proved region, and none for a change Git merged cleanly
+// outside the blocks.
+class UnprovedFilter {
+public:
+    UnprovedFilter(const CorrespondenceMap &mapping, const std::vector<MarkerRange> &blocks,
+                   const std::vector<BlockRegions> &proved, const FileSnapshots &snapshots,
+                   const CorrespondenceAlgorithm &algorithm)
+        : blocks_(blocks),
+          snapshots_(snapshots),
+          algorithm_(algorithm),
+          passages_{mapping.passages(SourceSide::Stage2), mapping.passages(SourceSide::Stage3)}
+    {
+        for (const auto &block : proved) {
+            proved_[0].push_back(block.left);
+            proved_[1].push_back(block.right);
+        }
+        for (auto &side : proved_)
+            std::sort(side.begin(), side.end(),
+                      [](ByteRange a, ByteRange b) { return std::tie(a.begin, a.end) < std::tie(b.begin, b.end); });
+    }
+
+    bool operator()(ByteRange left, ByteRange right)
+    {
+        if (clashesProved(0, left) || clashesProved(1, right)) return false;
+        if (!passages_[0] || !passages_[1]) return true;
+        const auto leftPlace = passagePlacement(*passages_[0], left, blocks_);
+        const auto rightPlace = passagePlacement(*passages_[1], right, blocks_);
+        const auto unsure = [](PassagePlace place) {
+            return place == PassagePlace::Uncertain || place == PassagePlace::InBlock;
+        };
+        if (unsure(leftPlace) || unsure(rightPlace)) return true;
+        if (leftPlace == PassagePlace::OutsideNonEmpty || rightPlace == PassagePlace::OutsideNonEmpty) return false;
+        return changedOnBothSides(left, right);
+    }
+
+private:
+    [[nodiscard]] bool clashesProved(std::size_t side, ByteRange range) const
+    {
+        const auto &list = proved_[side];
+        auto it = std::lower_bound(list.begin(), list.end(), range.begin,
+                                   [](ByteRange r, std::size_t at) { return r.end < at; });
+        for (; it != list.end() && it->begin <= range.end; ++it)
+            if (clashes(range, *it)) return true;
+        return false;
+    }
+
+    // An empty pair outside the blocks is kept only when both sides changed it
+    // since the earlier revision. True when that cannot be checked.
+    bool changedOnBothSides(ByteRange left, ByteRange right)
+    {
+        if (!snapshots_.earlier || !snapshots_.stage2 || !snapshots_.stage3) return true;
+        if (!earlier_) {
+            const auto &earlier = snapshots_.earlier->worktree.utf8;
+            earlier_.emplace(std::array{algorithm_.compare(earlier, snapshots_.stage2->worktree.utf8),
+                                        algorithm_.compare(earlier, snapshots_.stage3->worktree.utf8)});
+        }
+        return changedInPassages((*earlier_)[0], left) && changedInPassages((*earlier_)[1], right);
+    }
+
+    const std::vector<MarkerRange> &blocks_;
+    const FileSnapshots &snapshots_;
+    const CorrespondenceAlgorithm &algorithm_;
+    std::array<const std::vector<Passage> *, 2> passages_;
+    std::array<std::vector<ByteRange>, 2> proved_;
+    std::optional<std::array<std::vector<Passage>, 2>> earlier_;
+};
+
+struct UnprovedSections {
+    std::vector<ChoiceTarget> candidates;
+    std::vector<ChoiceTarget> conflicts;
+};
+
+// The fallback candidates, bound and settled, and their conflicts, for the
+// blocks that `proved` leaves out.
+UnprovedSections unprovedSections(CorrespondenceMap &mapping, std::string_view text, std::size_t markerSize,
+                                  const FileSnapshots &snapshots, const CorrespondenceAlgorithm &algorithm,
+                                  const MarkerScan &initialScan, const LaunchScan &launched,
+                                  const std::vector<BlockRegions> &proved)
+{
+    UnprovedFilter filter(mapping, launched.markers.blocks, proved, snapshots, algorithm);
+    UnprovedSections sections;
+    sections.candidates = filteredCandidateSections(
+        snapshots, algorithm, [&filter](ByteRange left, ByteRange right) { return filter(left, right); });
+    bindTargets(mapping, sections.candidates);
+    settleLaunchAnchors(mapping, text, markerSize, &initialScan);
+    sections.conflicts = launchConflicts(sections.candidates, snapshots, algorithm, mapping, launched.markers);
+    return sections;
+}
+
+// Pins each anchor of `targets` at its offset in `block`'s region on the
+// target's side. False when the region is missing or a pin fails.
+bool pinToRegions(CorrespondenceMap &mapping, const std::vector<ChoiceTarget> &targets, const LaunchRegions &regions,
+                  std::size_t block)
+{
+    for (const auto &target : targets) {
+        const auto &found = regions[target.source.side == SourceSide::Stage3 ? 1 : 0][block];
+        if (!found) return false;
+        const auto offset = found->region.begin - found->source.begin;
+        for (const auto &anchor : targetAnchors(target))
+            if (!mapping.pin(anchor.contributionId, {anchor.range.begin + offset, anchor.range.end + offset}))
+                return false;
+    }
+    return true;
+}
+
+// Whether each proved block ties exactly the sections made from its regions.
+bool tiesProvedBlocks(const std::vector<ChoiceTarget> &choices, const LaunchScan &launched,
+                      const CorrespondenceMap &mapping, std::size_t markerSize,
+                      const std::map<std::size_t, std::set<std::string>> &expectedByBlock)
+{
+    const auto ties = blockTies(choices, launched, mapping, markerSize);
+    for (const auto &[block, expected] : expectedByBlock) {
+        const auto found = ties.find(block);
+        if (found == ties.end()) return false;
+        if (std::set<std::string>(found->second.begin(), found->second.end()) != expected) return false;
+    }
+    return true;
+}
+
+// The sections of each complete launch block whose regions have unique source
+// ranges, plus filtered fallback candidates only for any unproved blocks.
+// Git decided which text conflicts, so cleanly merged changes outside blocks
+// cost no metadata. A proved region holds its source text verbatim, so each
+// anchor maps by its offset in the region, whatever the alignment made of
+// repeated text. nullopt, with nothing bound, when the scan holds no complete
+// block or is unsettled, or when a proved block's sections fail to tie it.
+std::optional<LaunchChoices> blockChoices(CorrespondenceMap &mapping, std::string_view text, std::size_t markerSize,
+                                          const FileSnapshots &snapshots, const CorrespondenceAlgorithm &algorithm,
+                                          const MarkerScan &initialScan)
+{
+    auto launched = launchScan(text, markerSize, mapping, initialScan);
+    const auto &blocks = launched.markers.blocks;
+    if (!launched.settled || blocks.empty()) return std::nullopt;
+    const LaunchRegions regions{launchRegions(mapping, launched.markers, SourceSide::Stage2),
+                                launchRegions(mapping, launched.markers, SourceSide::Stage3)};
+    const auto proved = provedBlocks(regions, blocks.size());
+    UnprovedSections fallback;
+    if (!proved.complete)
+        fallback =
+            unprovedSections(mapping, text, markerSize, snapshots, algorithm, initialScan, launched, proved.regions);
+    auto chosen = blockSectionChoices(snapshots, algorithm, proved.regions, fallback.conflicts);
+    std::vector<ChoiceTarget> choices;
+    const auto release = [&] {
+        unbindUnused(mapping, fallback.candidates, {});
+        unbindUnused(mapping, choices, {});
+        for (const auto &targets : chosen.blocks) unbindUnused(mapping, targets, {});
+        unbindUnused(mapping, chosen.extra, {});
+        return std::nullopt;
+    };
+    std::map<std::size_t, std::set<std::string>> expectedByBlock;
+    for (std::size_t i = 0; i < chosen.blocks.size(); ++i) {
+        const auto block = proved.indices[i];
+        auto &targets = chosen.blocks[i];
+        if (!bindMissing(mapping, targets) || !pinToRegions(mapping, targets, regions, block)) return release();
+        for (auto &target : targets) {
+            expectedByBlock[block].insert(target.section);
+            choices.push_back(std::move(target));
+        }
+    }
+    if (!chosen.extra.empty()) {
+        if (!bindMissing(mapping, chosen.extra)) return release();
+        settleLaunchAnchors(mapping, text, markerSize, &initialScan);
+        for (auto &target : chosen.extra) choices.push_back(std::move(target));
+        sortSections(choices);
+    }
+    unbindUnused(mapping, fallback.candidates, choices);
+    if (!tiesProvedBlocks(choices, launched, mapping, markerSize, expectedByBlock)) return release();
+    return LaunchChoices{std::move(choices), std::move(launched)};
+}
+
+// Binds the candidate section scopes to find the sections Git left in
+// conflict, and makes line picks only for those, so the changes Git merged
+// cleanly cost no line metadata. Settling is per anchor, so the picks settle
+// as they would have with the section scopes. Anchors that no choice needs
+// are unbound. A launch result whose blocks give their own sections skips
+// this and uses blockChoices().
+LaunchChoices launchChoices(CorrespondenceMap &mapping, std::string_view text, std::size_t markerSize,
+                            const FileSnapshots &snapshots, const CorrespondenceAlgorithm &algorithm)
+{
+    const auto initialScan = resultMarkers(text, markerSize, &mapping);
+    if (auto fromBlocks = blockChoices(mapping, text, markerSize, snapshots, algorithm, initialScan))
+        return std::move(*fromBlocks);
+    const auto candidates = candidateSections(snapshots, algorithm);
+    bindTargets(mapping, candidates);
+    settleLaunchAnchors(mapping, text, markerSize, &initialScan);
+    auto launched = launchScan(text, markerSize, mapping, initialScan);
+    const auto picked =
+        sectionChoices(snapshots, launchConflicts(candidates, snapshots, algorithm, mapping, launched.markers));
+    if (!bindMissing(mapping, picked)) throw std::invalid_argument("Invalid choice scope");
+    settleLaunchAnchors(mapping, text, markerSize, &initialScan);
+    // A launch block that no candidate section ties gets a section of its own regions.
+    auto conflicts = withBlockSections(picked, candidates, mapping, launched, snapshots, markerSize);
+    unbindUnused(mapping, candidates, conflicts);
+    unbindUnused(mapping, picked, conflicts);
+    return {std::move(conflicts), std::move(launched)};
+}
+
 // The conflict-marker-size of a capture, or nothing when it is over the limit.
 std::optional<std::size_t> capturedMarkerSize(const FileSnapshots *snapshots)
 {
@@ -626,17 +931,7 @@ FileSession::Launch FileSession::launch(RevisionId revision, Draft initial, Supp
     if (result.support == Support::Supported && snapshots_) {
         try {
             auto bound = std::make_shared<CorrespondenceMap>(revision, snapshots_, initial.text, algorithm_);
-            auto candidates = choiceTargets(*snapshots_, *algorithm_);
-            bindTargets(*bound, candidates);
-            auto initialScan = resultMarkers(initial.text, markerSize_, &*bound);
-            settleLaunchAnchors(*bound, initial.text, markerSize_, &initialScan);
-            // Conflicts follow the launch blocks, so they are known before any
-            // decision exists and never follow later result text.
-            auto launched = launchScan(initial.text, markerSize_, *bound, std::move(initialScan));
-            auto conflicts = launchConflicts(candidates, *snapshots_, *algorithm_, *bound, launched.markers);
-            // A launch block that no candidate section ties gets a section of its own regions.
-            conflicts = withBlockSections(std::move(conflicts), candidates, *bound, launched, *snapshots_, markerSize_);
-            unbindUnused(*bound, candidates, conflicts);
+            auto [conflicts, launched] = launchChoices(*bound, initial.text, markerSize_, *snapshots_, *algorithm_);
             auto choices = std::make_shared<const ChoiceCatalogue>(std::move(conflicts));
             if (initializeChoices) {
                 MetadataBudget budget;

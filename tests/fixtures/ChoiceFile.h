@@ -139,13 +139,16 @@ inline std::optional<std::string> styleOption(ConflictStyle style)
 // It runs the fixture Git without the user's or the system's configuration. Its exit status
 // counts the conflicts, so one above 127 or a signal is a failure.
 inline std::string gitDiff3(const std::string &left, const std::string &earlier, const std::string &right,
-                            ConflictStyle style = ConflictStyle::Diff3)
+                            ConflictStyle style = ConflictStyle::Diff3, const char *favor = nullptr)
 {
     auto pattern = (std::filesystem::temp_directory_path() / "branch-truce-diff3.XXXXXX").string();
     if (!mkdtemp(pattern.data())) throw std::runtime_error("cannot create a directory for git merge-file");
     const std::filesystem::path directory(pattern);
     std::vector<std::string> arguments{fixtureGit(), "merge-file"};
-    if (const auto option = styleOption(style)) arguments.push_back(*option);
+    if (favor)
+        arguments.emplace_back(favor);
+    else if (const auto option = styleOption(style))
+        arguments.push_back(*option);
     for (const auto *argument : {"-p", "-L", "ours", "-L", "base", "-L", "theirs"}) arguments.emplace_back(argument);
     const std::pair<const char *, const std::string *> versions[] = {
         {"left", &left}, {"base", &earlier}, {"right", &right}};
@@ -170,6 +173,7 @@ inline std::string gitDiff3(const std::string &left, const std::string &earlier,
     if (!written) throw std::runtime_error("cannot write the versions for git merge-file");
     if (merged.status == -1 || !WIFEXITED(merged.status) || WEXITSTATUS(merged.status) > 127)
         throw std::runtime_error("git merge-file failed");
+    if (favor && WEXITSTATUS(merged.status) != 0) throw std::runtime_error("git merge-file did not resolve cleanly");
     return merged.text;
 }
 

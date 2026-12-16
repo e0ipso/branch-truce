@@ -1317,6 +1317,206 @@ void aLargeFileWithScatteredChangesLoadsItsChoices()
     }
 }
 
+// A lockfile upgrade: theirs adds a requirement to every second package, and
+// Git merged all 2200 of those changes. Only the content-hash line conflicts,
+// so loading it offers that conflict's choices and only those: the sections
+// Git merged cleanly get no choices and no anchors.
+void aLockfileUpgradeWithThousandsOfMergedChangesLoadsItsConflict()
+{
+    const auto packages = [](bool upgraded) {
+        std::string text;
+        for (std::size_t line = 0; line < 4400; ++line) {
+            const auto name = "package-" + std::to_string(line);
+            text += "    \"" + name + "\": \"1.0.0\",\n";
+            if (upgraded && line % 2 == 0) text += "    \"" + name + "-requirement\": \"2.0.0\",\n";
+        }
+        return text;
+    };
+    const auto hash = [](const std::string &value) { return "    \"content-hash\": \"" + value + "\",\n"; };
+    const std::string head = "{\n";
+    const auto base = head + hash("base") + packages(false);
+    const auto ours = head + hash("ours") + packages(false);
+    const auto theirs = head + hash("theirs") + packages(true);
+    const auto result = head + "<<<<<<< ours\n" + hash("ours") + "||||||| base\n" + hash("base") + "=======\n"
+        + hash("theirs") + ">>>>>>> theirs\n" + packages(true);
+    FileSnapshots sources;
+    sources.path = "composer.lock";
+    sources.provenance.sessionId = "lockfile";
+    sources.earlier = SourceSnapshot{"base-object", "100644", base, {base, base, {}}, "base-commit", "Base"};
+    sources.stage2 = SourceSnapshot{"ours-object", "100644", ours, {ours, ours, {}}, "ours-commit", "Ours"};
+    sources.stage3 = SourceSnapshot{"theirs-object", "100644", theirs, {theirs, theirs, {}}, "theirs-commit", "Theirs"};
+    sources.launchResult.text = {result, result, {}};
+    FileSession file("lock", sources.path, {result, {}, 0}, {.snapshots = sources});
+    CHECK(file.support() == Support::LargeFile);
+    CHECK(file.loadLargeFile() == Transition::Applied);
+    CHECK(file.support() == Support::Supported && !file.loadFailure());
+    CHECK(file.choices().size() == 4 && file.conflictCount() == 1);
+    CHECK(file.correspondence()->anchorCount() == file.choices().size());
+    for (const auto &target : file.choices()) {
+        const bool stage2 = target.source.side == SourceSide::Stage2;
+        const auto &side = stage2 ? ours : theirs;
+        CHECK(target.source.range.begin == head.size());
+        CHECK(side.substr(target.source.range.begin, target.source.range.end - target.source.range.begin)
+              == hash(stage2 ? "ours" : "theirs"));
+    }
+    CHECK(choose(file, SourceSide::Stage3, ChoiceAction::ResolveUsingSide) == Transition::Applied);
+    CHECK(file.current().draft.text == theirs);
+    CHECK(file.conflictCount() == 0 && file.markers().count() == 0);
+}
+
+// Git writes one conflict block over a whole file when both sides change all
+// of it. Its line picks do not fit the metadata budget, so it gets whole
+// scopes, and a small block in the same file keeps its line picks. A long
+// path makes each entry cost more, so a block of 1000 lines a side is enough.
+FileSession wholeFileBlock(std::string &theirsOut, std::string &oursOut)
+{
+    std::string path;
+    for (std::size_t depth = 0; depth < 350; ++depth) path += "node_modules/dependency/";
+    path += "package-lock.json";
+    const auto lines = [](const std::string &name) {
+        std::string text;
+        for (std::size_t line = 0; line < 1000; ++line) text += "    \"" + name + "-" + std::to_string(line) + "\",\n";
+        return text;
+    };
+    const auto block = [](const std::string &ours, const std::string &base, const std::string &theirs) {
+        return "<<<<<<< ours\n" + ours + "||||||| base\n" + base + "=======\n" + theirs + ">>>>>>> theirs\n";
+    };
+    const std::string head = "{\n";
+    const std::string middle = "    \"shared\": true,\n";
+    const auto base = head + "small base\n" + middle + lines("base");
+    const auto ours = head + "small ours\n" + middle + lines("ours");
+    const auto theirs = head + "small theirs\n" + middle + lines("theirs");
+    const auto result = head + block("small ours\n", "small base\n", "small theirs\n") + middle
+        + block(lines("ours"), lines("base"), lines("theirs"));
+    const auto objectId = std::max(std::string_view{"ours-object"}.size(), std::string_view{"theirs-object"}.size());
+    const auto entryBytes = 512 + path.size() + std::string_view{"whole"}.size() + objectId;
+    CHECK(std::size_t{1000 + 1000 + 2} * entryBytes > kMaxMetadataBytes);
+    FileSnapshots sources;
+    sources.path = path;
+    sources.provenance.sessionId = "whole";
+    sources.earlier = SourceSnapshot{"base-object", "100644", base, {base, base, {}}, "base-commit", "Base"};
+    sources.stage2 = SourceSnapshot{"ours-object", "100644", ours, {ours, ours, {}}, "ours-commit", "Ours"};
+    sources.stage3 = SourceSnapshot{"theirs-object", "100644", theirs, {theirs, theirs, {}}, "theirs-commit", "Theirs"};
+    sources.launchResult.text = {result, result, {}};
+    FileSession file("whole", sources.path, {result, {}, 0}, {.snapshots = sources, .initializeChoices = true});
+    theirsOut = theirs;
+    oursOut = ours;
+    return file;
+}
+
+void aBlockTooLargeForLinePicksGetsWholeScopes()
+{
+    std::string theirs;
+    std::string ours;
+    auto file = wholeFileBlock(theirs, ours);
+    CHECK(file.support() == Support::Supported && !file.loadFailure());
+    CHECK(file.conflictCount() == 2);
+    std::size_t lines = 0;
+    std::size_t whole = 0;
+    for (const auto &target : file.choices()) {
+        if (target.scope == ChoiceScope::Line) {
+            ++lines;
+            continue;
+        }
+        if (!target.decisions.front().starts_with("side/")) continue;
+        ++whole;
+        CHECK(target.decisions.size() == 1);
+        const auto *anchor = file.correspondence()->anchor(target.decisions.front());
+        CHECK(anchor && anchor->state == AnchorState::Mapped && anchor->source.range == target.source.range);
+    }
+    CHECK(lines == 2 && whole == 2 && file.choices().size() == 6);
+    CHECK(choose(file, SourceSide::Stage3, ChoiceAction::ResolveUsingSide, ChoiceScope::Section, 1)
+          == Transition::Applied);
+    CHECK(choose(file, SourceSide::Stage2, ChoiceAction::ResolveUsingSide) == Transition::Applied);
+    CHECK(file.conflictCount() == 0 && file.markers().count() == 0);
+    const auto split = theirs.find("small theirs\n");
+    CHECK(file.current().draft.text == theirs.substr(0, split) + "small ours\n" + theirs.substr(split + 13));
+}
+
+void bothSidesOfAWholeScopeCombine()
+{
+    std::string theirs;
+    std::string ours;
+    auto file = wholeFileBlock(theirs, ours);
+    CHECK(choose(file, SourceSide::Stage2, ChoiceAction::ResolveUsingSide) == Transition::Applied);
+    CHECK(choose(file, SourceSide::Stage2, ChoiceAction::CombineLeftFirst, ChoiceScope::Section, 1)
+          == Transition::Applied);
+    CHECK(file.conflictCount() == 0 && file.markers().count() == 0);
+    const std::string_view middle = "    \"shared\": true,\n";
+    CHECK(file.current().draft.text == ours + theirs.substr(theirs.find(middle) + middle.size()));
+}
+
+// 500 one-line sections in one block do not fit the metadata budget even with
+// whole scopes, at the long path's entry cost, so that block becomes one
+// section of its whole regions. The small block keeps its line picks.
+void aBlockWithTooManySectionsBecomesOneWholeSection()
+{
+    std::string path;
+    for (std::size_t depth = 0; depth < 350; ++depth) path += "node_modules/dependency/";
+    path += "yarn.lock";
+    const auto lines = [](const std::string &name) {
+        std::string text;
+        for (std::size_t line = 0; line < 500; ++line) text += "same\n" + name + " " + std::to_string(line) + "\n";
+        return text;
+    };
+    const auto block = [](const std::string &ours, const std::string &base, const std::string &theirs) {
+        return "<<<<<<< ours\n" + ours + "||||||| base\n" + base + "=======\n" + theirs + ">>>>>>> theirs\n";
+    };
+    const std::string middle = "shared\n";
+    const auto base = "small base\n" + middle + lines("base");
+    const auto ours = "small ours\n" + middle + lines("ours");
+    const auto theirs = "small theirs\n" + middle + lines("theirs");
+    const auto result = block("small ours\n", "small base\n", "small theirs\n") + middle
+        + block(lines("ours"), lines("base"), lines("theirs"));
+    const auto objectId = std::max(std::string_view{"ours-object"}.size(), std::string_view{"theirs-object"}.size());
+    const auto entryBytes = 512 + path.size() + std::string_view{"sections"}.size() + objectId;
+    CHECK(std::size_t{500} * 4 * entryBytes > kMaxMetadataBytes);
+    FileSnapshots sources;
+    sources.path = path;
+    sources.provenance.sessionId = "sections";
+    sources.earlier = SourceSnapshot{"base-object", "100644", base, {base, base, {}}, "base-commit", "Base"};
+    sources.stage2 = SourceSnapshot{"ours-object", "100644", ours, {ours, ours, {}}, "ours-commit", "Ours"};
+    sources.stage3 = SourceSnapshot{"theirs-object", "100644", theirs, {theirs, theirs, {}}, "theirs-commit", "Theirs"};
+    sources.launchResult.text = {result, result, {}};
+    FileSession file("sections", sources.path, {result, {}, 0}, {.snapshots = sources, .initializeChoices = true});
+    CHECK(file.support() == Support::Supported && !file.loadFailure());
+    CHECK(file.conflictCount() == 2 && file.choices().size() == 6);
+    const auto offset = std::string_view{"small ours\n"}.size() + middle.size();
+    const auto theirsOffset = std::string_view{"small theirs\n"}.size() + middle.size();
+    const auto &left = test_support::choiceTarget(file, SourceSide::Stage2, ChoiceScope::Section, 1);
+    const auto &right = test_support::choiceTarget(file, SourceSide::Stage3, ChoiceScope::Section, 1);
+    CHECK(left.source.range == ByteRange{offset, ours.size()} && left.decisions.size() == 1);
+    CHECK(right.source.range == ByteRange{theirsOffset, theirs.size()} && right.decisions.size() == 1);
+    CHECK(choose(file, SourceSide::Stage3, ChoiceAction::ResolveUsingSide, ChoiceScope::Section, 1)
+          == Transition::Applied);
+    CHECK(choose(file, SourceSide::Stage2, ChoiceAction::ResolveUsingSide) == Transition::Applied);
+    CHECK(file.conflictCount() == 0 && file.markers().count() == 0);
+    CHECK(file.current().draft.text == "small ours\n" + middle + lines("theirs"));
+}
+
+// Lines only one side has at the start of a block would leave the other
+// side's scope empty at the edge of its region, where the block cannot place
+// it. That section joins the next one, with the lines both share between them.
+void blockSectionsHaveNoEmptyScopeAtARegionEdge()
+{
+    const std::string left = "only left\nshared\nleft middle\nshared again\nleft end\n";
+    const std::string right = "shared\nright middle\nshared again\nright end\n";
+    const auto file = test_support::choiceFile(left, right);
+    const auto sections = blockCandidates(*file.snapshots(), *file.algorithm(), {0, left.size()}, {0, right.size()});
+    CHECK(sections.size() == 4);
+    for (const auto &target : sections) {
+        const auto size = target.source.side == SourceSide::Stage2 ? left.size() : right.size();
+        CHECK(target.source.range.begin != target.source.range.end);
+        CHECK(target.source.range.end <= size);
+    }
+    const auto middleEnd = left.find("shared again");
+    CHECK(sections[0].source.range == ByteRange{0, middleEnd});
+    CHECK(sections[1].source.range == ByteRange{0, right.find("shared again")});
+    const auto onlyLeft = test_support::choiceFile("only left\nshared\n", "shared\n");
+    const auto whole = blockCandidates(*onlyLeft.snapshots(), *onlyLeft.algorithm(), {0, 17}, {0, 7});
+    CHECK(whole.size() == 2 && whole[0].source.range == ByteRange{0, 17} && whole[1].source.range == ByteRange{0, 7});
+}
+
 void textOutsideTheEnvelopeIsUnreadable()
 {
     const auto atLine = std::string(kMaxLineBytes, 'a');
@@ -1443,6 +1643,13 @@ int main()
     suite.run("a large file with one conflicting line loads its choices",
               aLargeFileWithOneConflictingLineLoadsItsChoices);
     suite.run("a large file with scattered changes loads its choices", aLargeFileWithScatteredChangesLoadsItsChoices);
+    suite.run("a lockfile upgrade with thousands of merged changes loads its conflict",
+              aLockfileUpgradeWithThousandsOfMergedChangesLoadsItsConflict);
+    suite.run("a block too large for line picks gets whole scopes", aBlockTooLargeForLinePicksGetsWholeScopes);
+    suite.run("both sides of a whole scope combine", bothSidesOfAWholeScopeCombine);
+    suite.run("a block with too many sections becomes one whole section",
+              aBlockWithTooManySectionsBecomesOneWholeSection);
+    suite.run("block sections have no empty scope at a region edge", blockSectionsHaveNoEmptyScopeAtARegionEdge);
     suite.run("only the sections Git left in conflict are choices", onlyTheSectionsGitLeftInConflictAreChoices);
     suite.run("a markerless result falls back to the earlier version", aMarkerlessResultFallsBackToTheEarlierVersion);
     suite.run("without an earlier version every section conflicts", withoutAnEarlierVersionEverySectionConflicts);
