@@ -19,6 +19,18 @@ on:
         description: Sign the image and record it as kde-release-macos-dmg for a release.
         type: boolean
         required: true
+    # A called workflow sees an environment secret only when its caller passes
+    # that secret, even though the job below names the environment. Each caller
+    # passes these four by name. Runs without the environment get empty values.
+    secrets:
+      APPLE_CERTIFICATE_P12_BASE64:
+        required: false
+      APPLE_CERTIFICATE_PASSWORD:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_APP_SPECIFIC_PASSWORD:
+        required: false
 
 permissions: {}
 
@@ -31,8 +43,8 @@ jobs:
     permissions:
       contents: read
     # Only publishing runs get the Apple signing and notarization secrets. The
-    # environment allows only main, so pull requests build without it. A job
-    # of a called workflow reads its own environment's secrets.
+    # environment allows only main, so pull requests build without it. The
+    # job reads the environment's values only for the secrets its caller passes.
     environment: ${{ inputs.publish && 'macos-signing' || '' }}
     env:
       VERSION: ${{ inputs.version }}
