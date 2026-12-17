@@ -1,3 +1,13 @@
+## [1.12.0](https://github.com/e0ipso/branch-truce/compare/v1.11.0...v1.12.0) (2026-12-17)
+
+### Features
+
+* load and resolve lockfile-sized merges in the app ([#38](https://github.com/e0ipso/branch-truce/issues/38)) ([a5c0cdf](https://github.com/e0ipso/branch-truce/commit/a5c0cdff7678e159f3b73fabb58928f54bec0e5d))
+
+### Bug Fixes
+
+* **ci:** pass the Apple signing secrets to the macOS build workflow ([#40](https://github.com/e0ipso/branch-truce/issues/40)) ([76635f5](https://github.com/e0ipso/branch-truce/commit/76635f5d2956bb620643091db929138b7cd2f300))
+
 ## [1.11.0](https://github.com/e0ipso/branch-truce/compare/v1.10.0...v1.11.0) (2026-12-12)
 
 ### Features
