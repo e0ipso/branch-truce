@@ -299,6 +299,11 @@ jobs:
       version: ${{ needs.select.outputs.version }}
       revision: ${{ needs.select.outputs.revision }}
       publish: ${{ needs.select.outputs.publish == 'true' }}
+    secrets:
+      APPLE_CERTIFICATE_P12_BASE64: ${{ secrets.APPLE_CERTIFICATE_P12_BASE64 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
 
   # Every validation result is required, with one exception: when GitHub
   # cancelled every macOS job before a runner took it, the native packages go

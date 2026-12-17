@@ -143,10 +143,16 @@ void clickChoice(Scene &scene, const QString &label, const char *kind, int menuK
     test_support::clickItem(scene.window(), entry);
 }
 
-QQuickItem *dialogButton(Scene &scene, const char *dialog, const QString &button)
+void waitForDialog(Scene &scene, const char *dialog)
 {
     auto *popup = scene.object(dialog);
     settleFor(std::string(dialog) + " opened", [&] { return popup->property("opened").toBool(); });
+}
+
+QQuickItem *dialogButton(Scene &scene, const char *dialog, const QString &button)
+{
+    waitForDialog(scene, dialog);
+    auto *popup = scene.object(dialog);
     // The whole dialog is searched, so a Kirigami.Dialog footer works too.
     auto *root = test_support::popupRoot(popup);
     return stable(scene, std::string(dialog) + " " + button.toStdString(),

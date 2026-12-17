@@ -222,6 +222,7 @@ void chooseLinesAndSections(Scene &scene, std::vector<Work> &history)
 {
     // Replacing pre-launch content asks first; cancelling changes nothing.
     clickChoice(scene, "Left line 2", "Accept");
+    waitForDialog(scene, "replacementDialog");
     CHECK(scene.item("manualReplacementNotice")->isVisible());
     expectText(scene.text("replacementBeforeText"), "base first\n", "replaced scope");
     expectText(scene.text("replacementAfterText"), "left first\n", "replacement");
@@ -270,6 +271,7 @@ void previewAndApplyOrder(Scene &scene, std::vector<Work> &history)
     CHECK(QMetaObject::invokeMethod(orderedResult, "select", Q_ARG(int, 0), Q_ARG(int, 6)));
     const auto orderedSelection = orderedResult->property("selectedText");
     clickChoice(scene, QString::fromUtf8("Right section, lines 2–2"), "BothRightFirst");
+    waitForDialog(scene, "replacementDialog");
     expectText(scene.object("replacementDialog")->property("title").toString(), "Preview Right then Left",
                "order title");
     expectText(scene.text("replacementAfterText"), "right first\nleft first\n", "ordered preview");
@@ -436,6 +438,7 @@ void typingMarksTheRegionManual(Sandbox &sandbox)
 
     // An ordered combination over that line replaces the typed text and clears the mark.
     clickChoice(scene, QString::fromUtf8("Right section, lines 2–2"), "BothLeftFirst");
+    waitForDialog(scene, "replacementDialog");
     CHECK(scene.item("manualReplacementNotice")->isVisible());
     expectText(scene.text("replacementBeforeText"), "left hand first\n", "replaced edit");
     clickDialogButton(scene, "replacementDialog", "Apply choice");

@@ -53,6 +53,9 @@ QString utf8(const QByteArray &bytes);
 // side, and BothLeftFirst, BothRightFirst or Edit for a section. menuKey opens the source line's
 // context menu with that key instead of the mouse.
 void clickChoice(Scene &scene, const QString &label, const char *kind, int menuKey = 0);
+// Wait until the dialog is open. A choice opens its preview dialog only after the preview is
+// ready, so a step that reads the dialog after clickChoice waits here first.
+void waitForDialog(Scene &scene, const char *dialog);
 // A dialog button by objectName, or a standard button such as OK, Cancel or Apply by its
 // accessible name, once the dialog is open.
 QQuickItem *dialogButton(Scene &scene, const char *dialog, const QString &button);

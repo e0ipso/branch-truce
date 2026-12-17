@@ -275,8 +275,10 @@ publish nothing do not get the environment and make an unsigned image.
 | `APPLE_TEAM_ID` | variable | Apple Developer team ID |
 
 Restrict the environment's deployment branches to `main`, and do not store these
-values as repository secrets. The callers pass no secrets: the job in
-`macos-build.yml` reads them from its own environment. Create the `.p12` value with
+values as repository secrets. The job in `macos-build.yml` names the
+environment, but a called workflow gets an environment secret only when its
+caller passes it. So `ci.yml` and `macos-backfill.yml` pass the four secrets by
+name. Without them every secret is empty and a publishing run fails. Create the `.p12` value with
 `base64 -w0 certificate.p12` on Linux or `base64 -i certificate.p12` on macOS.
 `make-dmg.sh` imports the certificate into a temporary keychain and deletes that
 keychain when it exits. For a local signed image, export the same six values

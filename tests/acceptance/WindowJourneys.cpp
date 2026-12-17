@@ -515,6 +515,7 @@ void choiceClearsHandEdits(Sandbox &sandbox)
     const auto deleted = work(scene, "pair.txt");
     // Use left on the section around it puts the line back and clears the mark.
     clickChoice(scene, QString::fromUtf8("Left section, lines 2–3"), "UseLeft");
+    waitForDialog(scene, "replacementDialog");
     CHECK(scene.item("manualReplacementNotice")->isVisible());
     clickDialogButton(scene, "replacementDialog", "Apply choice");
     expectText(scene.text("resultText"), utf8(left), "restored line");
@@ -591,6 +592,7 @@ void linesFromBothSidesKeepTheirDecisions(Sandbox &sandbox)
 
     // The middle line from the left replaces only the launch line at its position.
     clickChoice(scene, "Left line 3", "Accept", Qt::Key_Menu);
+    waitForDialog(scene, "replacementDialog");
     CHECK(scene.item("manualReplacementNotice")->isVisible());
     expectText(scene.text("replacementBeforeText"), "base two\n", "replaced left target");
     expectText(scene.text("replacementAfterText"), "left two\n", "left replacement");
@@ -601,6 +603,7 @@ void linesFromBothSidesKeepTheirDecisions(Sandbox &sandbox)
 
     // The last line from the right goes beside it in the same conflict.
     clickChoice(scene, "Right line 4", "Accept", Qt::Key_F10);
+    waitForDialog(scene, "replacementDialog");
     expectText(scene.text("replacementBeforeText"), "base three\n", "replaced right target");
     expectText(scene.text("replacementAfterText"), "right three\n", "right replacement");
     clickDialogButton(scene, "replacementDialog", "Apply choice");

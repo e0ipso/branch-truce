@@ -65,14 +65,28 @@ const SIGN = 'source "$1"; sign_and_notarize "$2/Branch Truce.app" "$2/out.dmg"'
 
 test('the macOS job gets the signing environment only when it publishes, and maps every Apple value', () => {
   assert.equal(macos.environment, "${{ inputs.publish && 'macos-signing' || '' }}");
+  // A called workflow gets an environment secret only when its caller passes it, so macos-build.yml
+  // declares the private Apple values and each caller passes exactly those, by name.
+  const privateSecrets = Object.keys(SECRETS).filter((name) => !PUBLIC_VALUES.includes(name)).sort();
+  const declared = workflows['macos-build.yml'].on.workflow_call.secrets;
+  assert.deepEqual(Object.keys(declared).sort(), privateSecrets);
+  for (const name of privateSecrets) assert.equal(declared[name].required, false, `${name} is optional for unpublished runs`);
+  const callers: string[] = [];
   for (const [file, workflow] of Object.entries(workflows)) {
     for (const [id, job] of Object.entries<any>(workflow.jobs)) {
       if (job === macos) continue;
       assert.equal(job.environment, undefined, `${file} ${id} has no environment`);
-      assert.equal(job.secrets, undefined, `${file} ${id} passes no secrets; the called job reads its environment's`);
+      if (job.uses === './.github/workflows/macos-build.yml') {
+        callers.push(`${file} ${id}`);
+        assert.deepEqual(job.secrets, Object.fromEntries(privateSecrets.map((name) => [name, `\${{ secrets.${name} }}`])),
+          `${file} ${id} passes exactly the private Apple secrets`);
+        continue;
+      }
+      assert.equal(job.secrets, undefined, `${file} ${id} passes no secrets`);
       assert.doesNotMatch(JSON.stringify(job), /(secrets|vars)\.APPLE_/, `${file} ${id} reads no Apple value`);
     }
   }
+  assert.deepEqual(callers.sort(), ['ci.yml macos', 'macos-backfill.yml build']);
   // CI signs only what it publishes; the backfill builds only release images.
   assert.equal(workflows['ci.yml'].jobs.macos.with.publish, "${{ needs.select.outputs.publish == 'true' }}");
   assert.equal(workflows['macos-backfill.yml'].jobs.build.with.publish, true);
